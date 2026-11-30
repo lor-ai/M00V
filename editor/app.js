@@ -2269,7 +2269,8 @@ function styleStandIn(src) { // the stand-in finish for one real finish, shared 
 function styleSweep() { // idempotent: anything rebuilt or re-finished since the last sweep gets the stand-in again
   const n = sty.name, lines = n === 'blueprint' || n === 'tech';
   if (lines && !sty.lineMat[n]) sty.lineMat[n] = new THREE.LineBasicMaterial({ color: n === 'tech' ? 0x111111 : 0xffffff, clippingPlanes: CLIP, transparent: n === 'blueprint', opacity: n === 'blueprint' ? 0.92 : 1 });
-  for (const top of [shellRoot, fixRoot, objRoot]) top.traverse(m => {
+  const tops = [shellRoot, fixRoot, objRoot]; try { tops.push(trunkG); } catch (e) {} // the chest is drawn in the same style as the room, once it exists
+  for (const top of tops) top.traverse(m => {
     if (!m.isMesh || m.userData.styleLine || !m.material || Array.isArray(m.material) || !m.material.color) return;
     if (n === 'real') { if (m.userData.styleMat) { if (m.material === m.userData.styleMat) m.material = m.userData.styleOrig; delete m.userData.styleMat; delete m.userData.styleOrig; } }
     else if (m.material !== m.userData.styleMat || m.userData.styleName !== n) { if (m.material !== m.userData.styleMat) m.userData.styleOrig = m.material; m.userData.styleMat = styleStandIn(m.userData.styleOrig); m.userData.styleName = n; m.material = m.userData.styleMat; m.castShadow = m.castShadow && n === 'arch'; }
@@ -2559,6 +2560,7 @@ function trunkFrame() { // lid: wide open while something is held over it or the
   if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the trunk' : trunkHot ? 'Drop to store' : trunkCount() ? 'Trunk · ' + trunkCount() : 'Trunk', trunkHot ? 'acc' : 'clr');
 }
 function initTrunk() {
+  sceneRev++;
   const css = document.createElement('style'); css.textContent = `#bTrunk { position: relative; } #bTrunk .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent, #8f7cf6); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
     #bTrunk.hot { outline: 2px solid var(--color-accent, #8f7cf6); outline-offset: 2px; transform: scale(1.15); }
     #trPanel { position: fixed; z-index: 30; width: 372px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
