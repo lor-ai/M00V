@@ -1,0 +1,4 @@
+Surface photographs in this folder are adapted (resized, brightness-normalised) from ambientCG.com,
+released under Creative Commons CC0 1.0 (public domain):
+  leather_*   Leather037          steel_*      Metal009           wood_*   Wood049
+  plaster_*   PaintedPlaster017   fabric_*     Fabric087          paintwood_*  PaintedWood009C

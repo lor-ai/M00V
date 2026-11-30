@@ -1,0 +1,3013 @@
+// RENO layout editor. Plan coordinates are inches (x right, y away, z up), matching the measured floorplan.
+// Scene is three.js meters, y-up: X=(x-CX)K, Y=zK, Z=-(y-CY)K.
+const stage = document.querySelector('three-d-stage');
+const { THREE } = await stage.ready;
+const SHELL = await (await fetch(window.__resources?.shellJson || 'data/kitchen-shell.json')).json();
+
+const K = 0.0254, CX = 66, CY = 78, D2R = Math.PI / 180;
+let sceneRev = 0; // goes up whenever something in the room changes, so the ray-traced view knows to start over
+const ROOM = { w: 132, d: 156, h: 126 };
+const $ = s => document.querySelector(s);
+const toW = (x, y, z = 0) => new THREE.Vector3((x - CX) * K, z * K, -(y - CY) * K);
+const toP = v => ({ x: v.x / K + CX, y: -v.z / K + CY, z: v.y / K });
+const uid = p => p + Math.random().toString(36).slice(2, 8);
+const slug = s => (s || 'part').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') || 'part';
+const clone = o => JSON.parse(JSON.stringify(o));
+const srgb = (hex) => new THREE.Color().setStyle(hex, THREE.SRGBColorSpace);
+const raw = (hex) => { const c = new THREE.Color(hex); c.convertLinearToSRGB(); return c; }; // for unmanaged shader output
+
+// ---------- renderer / lights ----------
+const R = stage._renderer, scene = stage._scene, controls = stage._controls;
+const persp = stage._camera;
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 200);
+R.localClippingEnabled = true;
+R.toneMapping = THREE.ACESFilmicToneMapping;
+try { // Reflections come from a rough stand-in for this room, seen from about 4 ft up in the middle: grey walls, pale ceiling, darker floor,
+  // and bright panels where the two windows and the ceiling lamp are, so gloss and steel pick up window-shaped highlights from the right directions.
+  const env = new THREE.Scene(), EY = 48 * K, flat = (c, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide, toneMapped: false });
+  const panel = (w, h, x, y, z, rx, ry, m) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w * K, h * K), m); q.position.set(x * K, y * K - EY, z * K); q.rotation.set(rx, ry, 0); env.add(q); };
+  const W = ROOM.w, D = ROOM.d, H = ROOM.h, wall = flat(0x959aa0);
+  panel(W, H, 0, H / 2, D / 2, 0, 0, wall); panel(W, H, 0, H / 2, -D / 2, 0, 0, wall); panel(D, H, W / 2, H / 2, 0, 0, Math.PI / 2, wall); panel(D, H, -W / 2, H / 2, 0, 0, Math.PI / 2, wall);
+  panel(W, D, 0, 0, 0, Math.PI / 2, 0, flat(0x3c3e42)); panel(W, D, 0, H, 0, Math.PI / 2, 0, flat(0xcfcdc6));
+  panel(41, 69, 32.5 - CX, 59.5, D / 2 - 1, 0, 0, flat(0xeaf2ff, 7)); // lightwell window, wall at the bottom of the plan
+  panel(36, 46, 23 - CX, 71.5, -D / 2 + 1, 0, 0, flat(0xeaf2ff, 6)); // window over the sink
+  panel(34, 22, 0, H - 30, 0, Math.PI / 2, 0, flat(0xfff0d8, 5)); // the lamp tent
+  const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(env, 0.02).texture; scene.environmentIntensity = 0.6; pm.dispose();
+} catch (e) { console.warn('No reflection environment:', e && e.message); }
+const hemi = scene.children.find(o => o.isHemisphereLight);
+const key = stage._key;
+const fill = scene.children.find(o => o.isDirectionalLight && o !== key);
+const bulb = new THREE.PointLight(0xffe2b8, 0, 0, 2);
+bulb.position.copy(toW(60, 76, 116)); bulb.castShadow = true; bulb.shadow.mapSize.set(1024, 1024); bulb.shadow.bias = -0.003; bulb.shadow.camera.near = 0.05;
+scene.add(bulb);
+const sun = new THREE.DirectionalLight(0xfff1dc, 0); sun.position.copy(toW(40, 330, 210)); sun.target.position.copy(toW(80, 60, 0));
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.1, far: 20 });
+scene.add(sun, sun.target);
+const CUT = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+const CLIP = [CUT];
+
+// ---------- state ----------
+const BASE_OBJECTS = [
+  { id: 'fridge', type: 'fridge', name: 'Fridge', x: 118.5, y: 10, z: 0, rot: 0, w: 27, d: 20, h: 71 },
+  { id: 'shelfA', type: 'shelf', name: 'Garage shelf A', x: 125, y: 82.75, z: 0, rot: 90, w: 39.5, d: 14, h: 71, tiers: 5, decks: [2, 22.5, 35.5, 63.5, 71] },
+  { id: 'shelfB', type: 'shelf', name: 'Garage shelf B', x: 125, y: 122.25, z: 0, rot: 90, w: 39.5, d: 14, h: 71, tiers: 5, decks: [2, 22.5, 35.5, 63.5, 71] },
+  { id: 'dividerA', type: 'shelf', name: 'Divider shelf A (flue end)', x: 42.25, y: 58.25, z: 0, rot: 0, w: 45.5, d: 20.25, h: 81, tiers: 5, decks: [19, 26.25, 40.5, 69.5, 81] },
+  { id: 'dividerB', type: 'shelf', name: 'Divider shelf B (room end)', x: 87.75, y: 58.25, z: 0, rot: 0, w: 45.5, d: 20.25, h: 81, tiers: 5, decks: [19, 26.25, 40.5, 69.5, 81] },
+  { id: 'heater', type: 'water_heater', name: 'Old water heater', x: 10.5, y: 29.5, z: 0, rot: 0, w: 15, d: 15, h: 56, plumbed: true },
+  { id: 'sink', type: 'sink_cabinet', name: 'Sink cabinet', x: 25.5, y: 141.375, z: 0, rot: 0, w: 51, d: 29.25, h: 37.8 },
+  { id: 'person', type: 'person', name: 'Person 6′', x: 17.5, y: 119, z: 0, rot: 0, w: 20, d: 12, h: 72 },
+  { id: 'islandA', type: 'island', name: 'Kitchen island A', x: 54.25, y: 100, z: 0, rot: 0, w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
+  { id: 'islandB', type: 'island', name: 'Kitchen island B', x: 77.75, y: 100, z: 0, rot: 0, w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
+  // door leaves with window grids; the first two start in their measured openings. All are free to move.
+  // double-hung sash windows set in their recesses: the lower sash is the inner one and slides up; each sash's glass sits 1.5 in behind the last
+  { id: 'windowBig', type: 'window', name: 'Lightwell window (sashes)', x: 32.5, y: -4.25, z: 25, rot: 0, w: 41, d: 3, h: 69, open: 0, locked: true },
+  { id: 'windowSink', type: 'window', name: 'Sink window (sashes)', x: 23, y: 160.25, z: 48.5, rot: 180, w: 36, d: 3, h: 46, open: 0, locked: true },
+  { id: 'doorBackRoom', type: 'door', name: 'Back-room door', x: 111, y: 164, z: 0, rot: 0, w: 35, d: 1.75, h: 80, cols: 3, rows: 5, inS: 5, inB: 11, inT: 4, gap: 1, frosted: false },
+  { id: 'doorBedRoom', type: 'door', name: 'Bed-room door', x: 88, y: -1, z: 0, rot: 0, w: 28, d: 1.75, h: 80, cols: 2, rows: 5, inS: 5, inB: 11, inT: 4, gap: 1, frosted: true, paintedGlass: true, worn: true },
+  { id: 'doorCloset', type: 'door', name: 'Closet door', x: 60, y: 30, z: 0, rot: 0, w: 33, d: 1.75, h: 80, cols: 3, rows: 5, inS: 4, inB: 11, inT: 4, gap: 1, frosted: false },
+  { id: 'doorBath', type: 'door', name: 'Bath door', x: 60, y: 40, z: 0, rot: 0, w: 29.75, d: 1.75, h: 80, cols: 1, rows: 5, inS: 4, inB: 11, inT: 4, gap: 1, frosted: false, panel: true },
+  { id: 'doorPantry', type: 'door', name: 'Pantry door', x: 66.5, y: 157, z: 0, rot: 0, w: 28, d: 1.75, h: 80, cols: 1, rows: 5, inS: 4, inB: 11, inT: 4, gap: 1, frosted: false, panel: true },
+  { id: 'doorHallway', type: 'door', name: 'Hallway door', x: 133, y: 45, z: 0, rot: 90, w: 24, d: 1.75, h: 80, cols: 1, rows: 5, inS: 4, inB: 11, inT: 4, gap: 1, frosted: false, panel: true },
+  { id: 'tankless', type: 'tankless', name: 'Rinnai RE160iN (tankless, non-condensing)', x: 5.39, y: 36, z: 50, rot: 270, w: 14.05, d: 10.77, h: 27.28 },
+  { id: 'tanklessRX', type: 'tankless_c', name: 'Rinnai RX160iN (tankless, condensing)', x: 5.7, y: 12, z: 50, rot: 270, w: 18.5, d: 11.4, h: 30.11 },
+  { id: 'chair', type: 'chair', name: 'Leather chair', x: 20, y: 88, z: 0, rot: 0, w: 32, d: 33, h: 35.5 },
+  { id: 'footstool', type: 'footstool', name: 'Leather footstool', x: 48, y: 80, z: 0, rot: 90, w: 19, d: 23, h: 17.5 },
+  { id: 'dishwasher', type: 'dishwasher', name: 'Portable dishwasher', x: 40.5, y: 141.5, z: 37.8, rot: 180, w: 21.5, d: 20.75, h: 17 },
+  { id: 'kitchenLamp', type: 'pendant', name: 'Kitchen lamp (flash tent)', x: 60, y: 76, z: 78, rot: 0, w: 36, d: 24, h: 16 },
+  // tension rods: each curtain hangs in the middle of the wall thickness, inside its window recess or door opening, rod just under the head
+  { id: 'curtainBigWindow', type: 'curtain', name: 'Curtain · lightwell window', x: 32.5, y: -2.5, z: 25, rot: 0, w: 41, d: 3, h: 67.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'curtainSinkWindow', type: 'curtain', name: 'Curtain · sink window', x: 23, y: 158.5, z: 48.5, rot: 180, w: 36, d: 3, h: 44.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'curtainBedDoor', type: 'curtain', name: 'Curtain · bed-room door', x: 88, y: -3, z: 0, rot: 0, w: 28, d: 3, h: 78.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'curtainBackDoor', type: 'curtain', name: 'Curtain · back-room door', x: 111, y: 166, z: 0, rot: 180, w: 35, d: 3, h: 78.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'curtainHallDoor', type: 'curtain', name: 'Curtain · hall door', x: 135, y: 45, z: 0, rot: 90, w: 36, d: 3, h: 78.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'curtainPantryDoor', type: 'curtain', name: 'Curtain · pantry door', x: 66.5, y: 159, z: 0, rot: 180, w: 28, d: 3, h: 78.5, left: 'tied', right: 'tied', tension: true },
+  { id: 'hoodIsland', type: 'hood_island', name: 'Hood island', x: 86, y: 132, z: 0, rot: 0, w: 39.5, d: 23.5, h: 63.5, tiers: 1, frameH: 30, frameD: 17.5 },
+];
+// Garage shelves come apart into a lower and an upper unit, at splitAt when it is set (the underside of the upper unit's first beam),
+// otherwise at mid-height. decks = measured height of each shelf top above the bottom of the piece. Each pair stays in one group.
+const SEP = ' / '; // group names nest with this: "Hood island / Hood" is a group inside "Hood island"
+// The hood island as three objects: the rolling base, the wooden hood frame standing on it, and the steel range hood hung in the frame.
+// The frame and hood share a sub-group inside the island's group, so they can move together or with the base.
+function splitHoodIsland(o) {
+  const fh = Math.min(o.frameH ?? 30, o.h - 6), bh = o.h - fh, fd = Math.min(o.frameD ?? 17.5, o.d), c = Math.cos((o.rot || 0) * D2R), sn = Math.sin((o.rot || 0) * D2R);
+  const at = lz => ({ x: +(o.x + lz * sn).toFixed(3), y: +(o.y - lz * c).toFixed(3) }); // local depth offset (toward the back) into plan
+  const common = { rot: o.rot || 0, color: o.color, locked: o.locked }, sub = o.name + SEP + 'Hood';
+  return [
+    { ...common, id: o.id + '_base', type: 'island', name: o.name + ' · base', x: o.x, y: o.y, z: o.z || 0, w: o.w, d: o.d, h: bh, tiers: o.tiers ?? 1, wheels: 'front', group: o.name },
+    { ...common, id: o.id + '_frame', type: 'hood_frame', name: o.name + ' · hood frame', ...at(o.d / 2 - fd / 2), z: (o.z || 0) + bh, w: o.w, d: fd, h: fh, group: sub },
+    { ...common, color: undefined, id: o.id + '_hood', type: 'range_hood', name: o.name + ' · range hood', ...at(o.d / 2 - fd / 2 - 1.75), z: (o.z || 0) + bh + fh - 0.75 - 10, w: Math.max(Math.min(30, o.w - 4.5), 4), d: fd + 1.5, h: 10, group: sub },
+  ].map(q => JSON.parse(JSON.stringify(q)));
+}
+function splitShelf(o) {
+  const sp = o.splitAt > 0 && o.splitAt < o.h ? o.splitAt : o.h / 2, group = o.group || o.name, base = { ...o }; delete base.splitAt; delete base.decks;
+  const t = Math.max(2, Math.round(o.tiers || 5)), lo = Math.max(2, Math.ceil(t / 2)), hi = Math.max(2, t - lo), dk = Array.isArray(o.decks) && o.decks.length ? o.decks : null;
+  const lower = { ...base, id: o.id + '_lo', name: o.name + ' · lower', z: o.z || 0, h: sp, tiers: lo, half: 'lower', group };
+  const upper = { ...base, id: o.id + '_hi', name: o.name + ' · upper', z: (o.z || 0) + sp, h: o.h - sp, tiers: hi, half: 'upper', group };
+  if (dk) { lower.decks = dk.filter(v => v <= sp); upper.decks = dk.filter(v => v > sp).map(v => +(v - sp).toFixed(3)); lower.tiers = lower.decks.length; upper.tiers = upper.decks.length; }
+  return [lower, upper];
+}
+const DEFAULT_OBJECTS = BASE_OBJECTS.flatMap(o => o.type === 'shelf' ? splitShelf(o) : o.type === 'hood_island' ? splitHoodIsland(o) : [o]);
+const LIB = [
+  { type: 'fridge', name: 'Fridge', icon: 'ph-snowflake', w: 27, d: 20, h: 71 },
+  { type: 'shelf', name: 'Garage shelf', icon: 'ph-rows', w: 36, d: 18, h: 72, tiers: 5 },
+  { type: 'water_heater', name: 'Water heater', icon: 'ph-thermometer-hot', w: 24, d: 24, h: 60 },
+  { type: 'sink_cabinet', name: 'Sink cabinet', icon: 'ph-drop', w: 51, d: 29.25, h: 37.8 },
+  { type: 'base_cabinet', name: 'Base cabinet', icon: 'ph-archive-box', w: 24, d: 24, h: 36 },
+  { type: 'box', name: 'Block', icon: 'ph-cube', w: 24, d: 24, h: 24 },
+  { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
+  { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
+  { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
+  { type: 'window', name: 'Sash window', icon: 'ph-frame-corners', w: 36, d: 3, h: 60, open: 0 },
+  { type: 'door', name: 'Door', icon: 'ph-door', w: 30, d: 1.75, h: 80, cols: 3, rows: 5, inS: 5, inB: 11, inT: 4, gap: 1, frosted: false },
+  { type: 'tankless', name: 'Rinnai RE160iN', icon: 'ph-fire', w: 14.05, d: 10.77, h: 27.28 },
+  { type: 'tankless_c', name: 'Rinnai RX160iN', icon: 'ph-fire', w: 18.5, d: 11.4, h: 30.11 },
+  { type: 'chair', name: 'Leather chair', icon: 'ph-armchair', w: 32, d: 33, h: 35.5 },
+  { type: 'footstool', name: 'Footstool', icon: 'ph-armchair', w: 19, d: 23, h: 17.5 },
+  { type: 'hood_island', name: 'Hood island', icon: 'ph-fan', w: 39.5, d: 23.5, h: 63.5, tiers: 1, frameH: 30, frameD: 17.5 },
+  { type: 'dishwasher', name: 'Portable dishwasher', icon: 'ph-archive-box', w: 21.5, d: 20.75, h: 17 },
+  { type: 'pendant', name: 'Pendant lamp', icon: 'ph-lamp', w: 36, d: 24, h: 16 },
+  { type: 'curtain', name: 'Curtain', icon: 'ph-columns', w: 36, d: 3, h: 84, left: 'closed', right: 'closed' },
+  { type: 'hood_frame', name: 'Hood frame', icon: 'ph-frame-corners', w: 39.5, d: 17.5, h: 30 },
+  { type: 'range_hood', name: 'Range hood', icon: 'ph-fan', w: 30, d: 19, h: 10 },
+];
+const ICON = { fridge: 'ph-snowflake', shelf: 'ph-rows', water_heater: 'ph-thermometer-hot', sink_cabinet: 'ph-drop', base_cabinet: 'ph-archive-box', box: 'ph-cube', clearance: 'ph-selection', person: 'ph-person', island: 'ph-cooking-pot', hood_island: 'ph-fan', door: 'ph-door', window: 'ph-frame-corners', tankless: 'ph-fire', tankless_c: 'ph-fire', hood_frame: 'ph-frame-corners', range_hood: 'ph-fan', dishwasher: 'ph-archive-box', pendant: 'ph-lamp', curtain: 'ph-columns', chair: 'ph-armchair', footstool: 'ph-armchair' };
+const FRONT_OFF = { sink_cabinet: 180 };
+
+// How the room is finished, as described: dirty whitewashed vertical slats below the molding, glossy grey paint with a slight wall texture
+// above, old whitewashed trim that is dinked rather than filthy, and a damaged black-and-white vinyl checker floor over orange wood.
+const GREY_WALL = { preset: 'paint', color: '#8d9094', gloss: 0.9, tex: 'plaster' }, TRIM = { preset: 'paint', color: '#f9f8f3', tex: 'whitewash', gloss: 0.3 };
+const DEFAULT_SHELL_MATS = {
+  wainscot: { preset: 'paint', color: '#e6e2d6', tex: 'slats_plain', dirt: 0.35, gloss: 0.25 }, // plain dirty-white slats, as first drawn
+  flue_brick: { preset: 'paint', color: '#f4f2ec', tex: 'brick', gloss: 0.4, dirt: 0.08 },
+  walls_1: GREY_WALL, walls_2: GREY_WALL, walls_3: GREY_WALL, walls_4: GREY_WALL, flue: GREY_WALL, ceiling_cove: GREY_WALL,
+  door_window_molding: TRIM, wall_band_4in_at_45: TRIM, window_lip_2in: TRIM, trim_profile: TRIM,
+  floor: { preset: 'vinyl', color: '#ffffff', tex: 'checker', gloss: 0.7 },
+};
+// the first pass of finishes, kept only so a saved session still carrying them untouched can be moved to the ones above
+const PREV_GREY_WALL = { preset: 'paint', color: '#8d9094', gloss: 0.8, tex: 'plaster' };
+const PREV_SHELL_MATS = { wainscot: { preset: 'paint', color: '#ebe7dc', tex: 'slats', gloss: 0.2, dirt: 0.12 }, floor: { preset: 'vinyl', color: '#ffffff', tex: 'checker', gloss: 0.35 } }; // second pass, superseded
+const OLD_SHELL_MATS = { grey: { preset: 'paint', color: '#8d9094', gloss: 0.8 }, trim: { preset: 'paint', color: '#e2ddcf', tex: 'chipped', scale: 10, dirt: 0.45, gloss: 0.35 }, wainscot: { preset: 'paint', color: '#e6e2d6', tex: 'slats', scale: 3.5, dirt: 0.35, gloss: 0.25 } };
+const state = {
+  objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, viewMode: 'all', trunk: [],
+  tool: 'select', view: 'persp', sel: null, units: 'ftin', snap: 1, ang: 15,
+  textures: {}, partSel: null, shellMats: JSON.parse(JSON.stringify(DEFAULT_SHELL_MATS)), texOn: true,
+  lights: { studio: { on: true, k: 1, color: '#ffffff' }, lamp: { on: false, k: 1, color: '#ffe2b8' }, sun: { on: false, k: 1, color: '#fff1dc' } },
+  grid: true, gridWalls: true, autoCut: true, magnet: true, groupMove: true, clearDims: true, light: 'studio',
+  collapsed: { 'f-shell': true, 'f-fix': true },
+};
+
+// ---------- scene roots ----------
+const root = new THREE.Group(); root.name = 'kitchen';
+const shellRoot = new THREE.Group(); shellRoot.name = 'shell';
+const fixRoot = new THREE.Group(); fixRoot.name = 'fixtures';
+const objRoot = new THREE.Group(); objRoot.name = 'furniture';
+const scanRoot = new THREE.Group(); scanRoot.name = 'scan';
+root.add(shellRoot, fixRoot, objRoot, scanRoot);
+const overlay = new THREE.Group(); scene.add(overlay); // never exported
+
+// ---------- shell from measured model ----------
+const SHELL_PARTS = { walls: 'Walls', floor: 'Floor', ceiling: 'Ceiling', ceiling_cove: 'Ceiling curve', door_window_molding: 'Door + window molding',
+  window_lip_2in: 'Window lip', wall_band_4in_at_45: 'Wall band at 45″', flue: 'Flue chase', flue_hole_5in_at_70: 'Flue chase', pantry_stub_size_assumed: 'Pantry stub (size guessed)' };
+const FIX_PARTS = { plug_right_wall: 'Plug · hall wall', light_switch: 'Light switch', plug_5x5_at_39p5: 'Plug · flue wall',
+  ceiling_light: 'Ceiling light' };
+const SINK_PARTS = ['sink_unit', 'counter_tile_3in', 'sink_cabinet_doors', 'cabinet_pulls_assumed', 'sink_basin_25x25'];
+const WALL_NAMES = { 1: 'Wall 1 · window, pantry', 2: 'Wall 2 · hall', 3: 'Wall 3 · door, window', 4: 'Wall 4 · flue' };
+const nodes = new Map(); // id -> {id, kind, name, parent, obj}
+
+function groupGeo(g, cx = CX, cy = CY, z0 = 0) {
+  const v = g.v, out = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i += 3) { out[i] = (v[i] - cx) * K; out[i + 1] = (v[i + 2] - z0) * K; out[i + 2] = -(v[i + 1] - cy) * K; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); geo.setIndex(g.i); geo.computeVertexNormals();
+  return geo;
+}
+const shellMats = {};
+function shellMat(g) {
+  if (shellMats[g.part]) return shellMats[g.part];
+  const a = g.color[3] / 255;
+  const m = new THREE.MeshStandardMaterial({ name: g.part, color: new THREE.Color().setRGB(g.color[0] / 255, g.color[1] / 255, g.color[2] / 255, THREE.SRGBColorSpace),
+    roughness: g.part === 'window_glass' ? 0.1 : 0.9, metalness: 0, flatShading: true, side: THREE.DoubleSide, transparent: a < 1, opacity: a, depthWrite: a >= 1, clippingPlanes: CLIP });
+  return (shellMats[g.part] = m);
+}
+for (const g of SHELL.groups) {
+  const isShell = g.part in SHELL_PARTS, isFix = g.part in FIX_PARTS;
+  if (!isShell && !isFix) continue;
+  const id = g.part === 'walls' ? 'walls_' + g.side : g.part === 'flue_hole_5in_at_70' ? 'flue' : g.part; // the hole is part of the flue
+  let n = nodes.get(id);
+  if (!n) {
+    const grp = new THREE.Group(); grp.name = slug(id);
+    n = { id, kind: isShell ? 'shell' : 'fixture', name: g.part === 'walls' ? WALL_NAMES[g.side] : (SHELL_PARTS[g.part] || FIX_PARTS[g.part]), obj: grp, parent: isShell ? 'f-shell' : 'f-fix' };
+    nodes.set(id, n); (isShell ? shellRoot : fixRoot).add(grp);
+  }
+  const mesh = new THREE.Mesh(groupGeo(g), shellMat(g));
+  mesh.name = slug(id) + '_' + g.side; mesh.userData.side = g.side; mesh.receiveShadow = true; mesh.castShadow = false;
+  if (g.color[3] < 255) mesh.renderOrder = 2;
+  n.obj.add(mesh);
+}
+nodes.get('ceiling').hiddenDefault = false;
+
+// ---------- materials + builders for library objects ----------
+function M(name, color, rough = 0.6, metal = 0, extra = {}) {
+  return new THREE.MeshStandardMaterial({ name, color: srgb(color), roughness: rough, metalness: metal, clippingPlanes: CLIP, ...extra });
+}
+function mk(g, geo, mat, name, x, y, z) { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x * K, y * K, z * K); g.add(m); return m; }
+// box with size in inches, centre in local inches (x, up, z) — local -z is the object's front
+const B = (g, w, h, d, x, y, z, mat, name) => mk(g, new THREE.BoxGeometry(w * K, h * K, d * K), mat, name, x, y, z);
+const C = (g, r, h, x, y, z, mat, name, seg = 48) => mk(g, new THREE.CylinderGeometry(r * K, r * K, h * K, seg), mat, name, x, y, z);
+
+const BUILD = {
+  fridge(o, g, s) {
+    const { w, d, h } = o, body = texMat(M(s + '_brushed_steel', o.color || '#d9dcdf', 0.24, 0.8), 'brushed', { rot: 90 }), trim = M(s + '_trim', '#2b2d35', 0.7), bar = M(s + '_handle', '#b9bec6', 0.3, 0.35);
+    const hb = h - 3, hl = hb * 0.66, hu = hb - hl - 0.5, fz = -d / 2;
+    B(g, w, hb, d - 1.5, 0, 3 + hb / 2, 0.75, body, s + '_cabinet');
+    B(g, w - 2, 3, d - 3, 0, 1.5, 1.5, trim, s + '_kick');
+    B(g, w - 0.2, hl, 1.5, 0, 3 + hl / 2, fz + 0.75, body, s + '_door_lower');
+    B(g, w - 0.2, hu, 1.5, 0, 3 + hl + 0.5 + hu / 2, fz + 0.75, body, s + '_door_upper');
+    B(g, w - 0.2, 0.5, 1.2, 0, 3 + hl + 0.25, fz + 0.9, trim, s + '_door_gap');
+    B(g, 1, hl * 0.42, 1.2, w / 2 - 2.4, 3 + hl * 0.72, fz - 0.6, bar, s + '_handle_lower');
+    B(g, 1, hu * 0.5, 1.2, w / 2 - 2.4, 3 + hl + 0.5 + hu * 0.3, fz - 0.6, bar, s + '_handle_upper');
+  },
+  shelf(o, g, s) {
+    const { w, d, h } = o, n = Math.max(2, Math.round(o.tiers || 5)), dk = Array.isArray(o.decks) && o.decks.length ? o.decks : null;
+    const steel = M(s + '_steel', o.color || '#17181b', 0.2, 0.45), deck = texMat(M(s + '_deck', o.color || '#17181b', 0.28, 0.4), 'dimple'); // new, shiny black; the shelves are dimpled
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      B(g, 1.5, h, 0.12, sx * (w / 2 - 0.75), h / 2, sz * (d / 2 - 0.06), steel, s + '_post');
+      B(g, 0.12, h, 1.5, sx * (w / 2 - 0.06), h / 2, sz * (d / 2 - 0.75), steel, s + '_post');
+    }
+    if (dk) { // measured: y is the top of the shelf, with a 2 in beam under it
+      dk.forEach((v, i) => {
+        const y = Math.max(0.5, Math.min(v, h)), bh = Math.min(2, y); // a shelf right at a joint keeps only the part of its beam inside this piece
+        B(g, w - 0.3, 0.5, d - 0.3, 0, y - 0.25, 0, deck, s + '_deck_' + (i + 1));
+        B(g, w, bh, 0.12, 0, y - bh / 2, -d / 2 + 0.06, steel, s + '_beam_front_' + (i + 1));
+        B(g, w, bh, 0.12, 0, y - bh / 2, d / 2 - 0.06, steel, s + '_beam_back_' + (i + 1));
+        for (const sx of [-1, 1]) B(g, 0.12, bh, d, sx * (w / 2 - 0.06), y - bh / 2, 0, steel, s + '_beam_side_' + (sx < 0 ? 'l_' : 'r_') + (i + 1));
+      });
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      const y = 3 + i * (h - 4.5) / (n - 1);
+      B(g, w - 0.3, 0.5, d - 0.3, 0, y, 0, deck, s + '_deck_' + (i + 1));
+      B(g, w, 1.5, 0.12, 0, y - 0.5, -d / 2 + 0.06, steel, s + '_beam_front_' + (i + 1));
+      B(g, w, 1.5, 0.12, 0, y - 0.5, d / 2 - 0.06, steel, s + '_beam_back_' + (i + 1));
+    }
+  },
+  water_heater(o, g, s) {
+    const r = o.w / 2, h = o.h, enamel = M(s + '_enamel', o.color || '#e4e3df', 0.4, 0.05), trim = M(s + '_trim', '#3a3d46', 0.6, 0.2), brass = M(s + '_brass', '#b48e4f', 0.35, 0.4);
+    if (o.plumbed) for (let i = 0; i < 3; i++) { const a = i * 2.0944 + 0.5; C(g, 0.8, 3, Math.cos(a) * (r - 1.6), 1.5, Math.sin(a) * (r - 1.6), trim, s + '_leg_' + (i + 1), 8); } // stands a few inches off the floor on legs
+    else C(g, r - 0.4, 3, 0, 1.5, 0, trim, s + '_base');
+    C(g, r, h - 6, 0, 3 + (h - 6) / 2, 0, enamel, s + '_tank', 64);
+    C(g, r - 0.3, 1.5, 0, h - 2.25, 0, enamel, s + '_top_band', 64);
+    const dome = mk(g, new THREE.SphereGeometry((r - 0.5) * K, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), enamel, s + '_dome', 0, h - 1.5, 0); dome.scale.y = 0.12;
+    C(g, 2.5, 5, 0, h + 2.5, 0, trim, s + '_draft_hood');
+    if (o.plumbed) {
+      // The old tank's own vent arm and water lines, fixed to it. Points are plan inches as measured with the tank at its
+      // original spot (10.5, 29.5), turned into the tank's local frame so they travel with it.
+      const L = (x, y, z) => new THREE.Vector3((x - 10.5) * K, z * K, -(y - 29.5) * K), up = new THREE.Vector3(0, 1, 0);
+      const run = (pts, rad, mat, nm) => { for (let i = 0; i < pts.length - 1; i++) {
+        const A = L(...pts[i]), Bv = L(...pts[i + 1]), dir = Bv.clone().sub(A), len = dir.length();
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(rad * K, rad * K, len + rad * K, 10), mat); m.name = s + '_' + nm + '_' + (i + 1);
+        m.position.copy(A.add(Bv).multiplyScalar(0.5)); m.quaternion.setFromUnitVectors(up, dir.normalize()); g.add(m);
+      } };
+      const galv = M(s + '_vent_arm', '#8d9095', 0.6, 0.3), foam = M(s + '_hot_line_foam', '#5a5d63', 0.95);
+      run([[10.5, 29.5, h + 5], [25.5, 58.25, 70], [19.5, 58.25, 70]], 2, galv, 'vent_arm');            // up at an angle to in front of the flue, then back into the flue hole
+      run([[8, 37, 63], [10.5, 33, 63], [10.5, 33, h]], 0.5, brass, 'cold_in');                          // from the wall valve into the top, flue side
+      run([[10.5, 26, h], [10.5, 26, h + 3], [3, 22, h + 3]], 0.4, brass, 'hot_out');                    // thin line off the other side: up a few inches, then over the edge
+      run([[3, 22, h + 3], [3, 22, 0]], 1, foam, 'hot_out_foam');                                       // foam-wrapped drop hugging the tank, into the floor
+      run([[14.5, 42.25, 43], [17.45, 35.5, 43], [17.45, 35.5, 13], [15.7, 36.5, 13]], 0.4, M(s + '_gas_line', '#2f3136', 0.6, 0.3), 'gas_line'); // from the tee at the gas valve, down the front, into the control
+    } else {
+      C(g, 0.6, 3.5, -r * 0.5, h, 0, brass, s + '_cold_in', 16);
+      C(g, 0.6, 3.5, r * 0.5, h, 0, brass, s + '_hot_out', 16);
+    }
+    if (o.plumbed) { // gas control with its dial low on the front, which is turned a little toward the room
+      const f = new THREE.Group(); f.name = s + '_front'; f.rotation.y = -Math.PI / 6; g.add(f);
+      B(f, 4, 5, 2.6, 0, 13, -r - 1.2, trim, s + '_gas_control');
+      const dial = C(f, 1.3, 0.8, 0, 13, -r - 2.9, M(s + '_dial', '#b23a2e', 0.5), s + '_dial', 16); dial.rotation.x = Math.PI / 2;
+      B(f, 1.4, 1.4, 2.4, -3.5, 6, -r - 0.4, brass, s + '_drain_valve');
+    } else {
+      B(g, 1.4, 1.4, 2.4, 0, 7, -r - 0.6, brass, s + '_drain_valve');
+      B(g, 7, 5, 0.3, 0, 10, -r + 0.3, trim, s + '_access_panel');
+    }
+    const tp = C(g, 0.6, 3, r + 1.2, h - 9, 0, brass, s + '_tp_valve', 16); tp.rotation.z = Math.PI / 2;
+  },
+  base_cabinet(o, g, s) {
+    const { w, d, h } = o, cab = M(s + '_cabinet', o.color || '#e7e3da', 0.7), top = M(s + '_counter', '#cbd2d7', 0.35), trim = M(s + '_trim', '#2b2d35', 0.7), pull = M(s + '_pull', '#a7adb5', 0.3, 0.4);
+    const hc = h - 1.5 - 4, n = w >= 30 ? 2 : 1, dw = w / n;
+    B(g, w, hc, d - 1.5, 0, 4 + hc / 2, 0.75, cab, s + '_carcass');
+    B(g, w - 1, 4, d - 4, 0, 2, 2, trim, s + '_toe_kick');
+    B(g, w + 1, 1.5, d + 1, 0, h - 0.75, -0.5, top, s + '_counter');
+    for (let i = 0; i < n; i++) {
+      const cx = -w / 2 + dw * (i + 0.5);
+      B(g, dw - 0.25, hc - 0.3, 0.75, cx, 4 + hc / 2, -d / 2 + 0.375, cab, s + '_door_' + (i + 1));
+      B(g, 0.5, 4, 0.8, cx + (n === 2 ? (i ? -1 : 1) * (dw / 2 - 2) : dw / 2 - 2), 4 + hc - 5, -d / 2 - 0.4, pull, s + '_pull_' + (i + 1));
+    }
+  },
+  box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
+  clearance(o, g, s) {
+    const c = o.color || '#9184d9';
+    const m = B(g, o.w, Math.max(o.h, 0.1), o.d, 0, Math.max(o.h, 0.1) / 2 + 0.06, 0, M(s + '_zone', c, 1, 0, { transparent: true, opacity: 0.2, depthWrite: false }), s + '_zone');
+    m.userData.noShadow = true;
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(o.w * K, 0.001, o.d * K)), new THREE.LineBasicMaterial({ color: srgb(c), transparent: true, opacity: 0.85 }));
+    e.position.y = 0.003; e.name = s + '_outline'; g.add(e);
+  },
+  // low-poly scale figure, modelled at 72″ and scaled by height; faces the object's front with both hands out at counter height
+  person(o, g, s) {
+    const inner = new THREE.Group(); inner.name = s + '_figure'; inner.scale.setScalar(o.h / 72); g.add(inner);
+    const mat = M(s + '_body', o.color || '#c9ccd3', 0.85, 0, { flatShading: true });
+    const up = new THREE.Vector3(0, 1, 0);
+    const limb = (name, a, b, ra, rb, seg = 6, sz = 1) => {
+      const A = new THREE.Vector3(...a), Bv = new THREE.Vector3(...b), dir = Bv.clone().sub(A), len = dir.length();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rb * K, ra * K, len * K, seg), mat); m.name = s + '_' + name;
+      m.position.copy(A.add(Bv).multiplyScalar(0.5 * K)); m.quaternion.setFromUnitVectors(up, dir.normalize()); m.scale.z = sz; inner.add(m); return m;
+    };
+    for (const sx of [-1, 1]) {
+      const n = sx < 0 ? 'l' : 'r', fz = sx < 0 ? -1.5 : 1; // left foot a little ahead
+      B(inner, 3.8, 2.4, 10, sx * 4.2, 1.2, fz - 1.8, mat, s + '_foot_' + n);
+      limb('shin_' + n, [sx * 4.2, 2.4, fz], [sx * 4.3, 20, fz * 0.4 - 0.4], 1.7, 2.4);
+      limb('thigh_' + n, [sx * 4.3, 20, fz * 0.4 - 0.4], [sx * 3.8, 36, 0.6], 2.5, 3.4);
+      limb('upper_arm_' + n, [sx * 8.8, 56.6, -1], [sx * 9.4, 45.5, -3.6], 2.0, 1.7);
+      limb('forearm_' + n, [sx * 9.4, 45.5, -3.6], [sx * 6.6, 40.6, -14], 1.65, 1.25);
+      const hand = B(inner, 3.2, 1.4, 4.6, sx * 6.1, 40.2, -16.6, mat, s + '_hand_' + n); hand.rotation.y = sx * 0.25;
+    }
+    limb('pelvis', [0, 33.5, 0.6], [0, 41, 0.5], 6.2, 5.7, 6, 0.62);
+    limb('torso', [0, 41, 0.5], [0, 57.2, -0.8], 5.6, 7.7, 6, 0.6);
+    limb('shoulders', [-8.6, 57.2, -1], [8.6, 57.2, -1], 2.3, 2.3, 5);
+    limb('neck', [0, 58, -1.2], [0, 62.5, -1.8], 2.1, 1.9, 6);
+    const head = mk(inner, new THREE.SphereGeometry(4.4 * K, 7, 5), mat, s + '_head', 0, 67.2, -2.2); head.scale.set(0.85, 1.08, 0.98);
+  },
+  // rolling wood island: 2x2 legs set 1.5 in from the corners, two wheels under the front legs, slat shelves below
+  island(o, g, s) { islandBase(o, g, s, o.w, o.d, o.h, o.tiers ?? 2, M(s + '_wood', o.color || '#c9a26b', 0.7), o.wheels ? o.wheels === 'end' : o.w >= o.d); },
+  // wooden hood frame on its own: 2x2 legs at the corners, slat roof, 1x4 rails hanging 4 in under the slats on all four sides
+  hood_frame(o, g, s) {
+    const { w, d, h } = o, wood = texMat(M(s + '_wood', o.color || '#c9a26b', 0.6), 'wood', { realOnly: true }), L = Math.min(2, w / 4, d / 4), lx = w / 2 - L / 2, lz = d / 2 - L / 2, ST = 0.75, RH = Math.min(4, h / 2), RT = 0.75;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, L, h - ST, L, sx * lx, (h - ST) / 2, sz * lz, wood, s + '_leg_' + (sz < 0 ? 'front_' : 'back_') + (sx < 0 ? 'l' : 'r'));
+    const ns = 5, sw = d / ns;
+    for (let i = 0; i < ns; i++) B(g, w, ST, sw - 0.6, 0, h - ST / 2, -d / 2 + sw * (i + 0.5), wood, s + '_slat_' + (i + 1));
+    const ry = h - ST - RH / 2;
+    for (const sz of [-1, 1]) B(g, w - 2 * L, RH, RT, 0, ry, sz * (d / 2 - RT / 2), wood, s + '_rail_' + (sz < 0 ? 'front' : 'back'));
+    for (const sx of [-1, 1]) B(g, RT, RH, d - 2 * L, sx * (w / 2 - RT / 2), ry, 0, wood, s + '_rail_' + (sx < 0 ? 'l' : 'r'));
+  },
+  // steel range hood on its own: straight body at the back, an angled skirt under it that flares out the front
+  range_hood(o, g, s) {
+    const { w, d, h } = o, steel = M(s + '_steel', o.color || '#b9bec6', 0.35, 0.35, { side: THREE.DoubleSide, flatShading: true }), dark = M(s + '_filter', '#3a3d46', 0.6, 0.2);
+    const out = Math.min(3.5, d * 0.3), sk = Math.min(3, h * 0.4), z0 = -d / 2 + out, z1 = d / 2;
+    B(g, w, h - sk, z1 - z0, 0, sk + (h - sk) / 2, (z0 + z1) / 2, steel, s + '_body');
+    prism(g, [[z0, sk], [z1, sk], [z1, 0], [-d / 2, 0]], -w / 2, w / 2, (a, b, e) => [e, b, a], steel, s + '_skirt');
+    B(g, w - 1.5, 0.3, d - 2, 0, -0.15, 0, dark, s + '_filter');
+  },
+  // island base with a wooden range-hood frame on top: 2x2 legs at the outer edges of the top, slat roof, 1x4 rails hanging 4 in
+  // under the slats on all four sides, and a steel hood set up inside the rails with an angled skirt out the front
+  hood_island(o, g, s) {
+    const wood = texMat(M(s + '_wood', o.color || '#c9a26b', 0.6), 'wood', { realOnly: true }), steel = M(s + '_hood_steel', '#b9bec6', 0.35, 0.35, { side: THREE.DoubleSide, flatShading: true }), dark = M(s + '_hood_filter', '#3a3d46', 0.6, 0.2);
+    const w = o.w, d = o.d, fh = Math.min(o.frameH ?? 30, o.h - 6), bh = o.h - fh, fd = Math.min(o.frameD ?? 17.5, d), L = Math.min(2, w / 4, fd / 4);
+    islandBase(o, g, s, w, d, bh, o.tiers ?? 1, wood);
+    const zc = d / 2 - fd / 2, lx = w / 2 - L / 2, lz = fd / 2 - L / 2, ST = 0.75, RH = 4, RT = 0.75, top = bh + fh, zf = zc - fd / 2; // frame sits flush with the back edge
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, L, fh - ST, L, sx * lx, bh + (fh - ST) / 2, zc + sz * lz, wood, s + '_hood_leg_' + (sz < 0 ? 'front_' : 'back_') + (sx < 0 ? 'l' : 'r'));
+    const ns = 5, sw = fd / ns;
+    for (let i = 0; i < ns; i++) B(g, w, ST, sw - 0.6, 0, top - ST / 2, zc - fd / 2 + sw * (i + 0.5), wood, s + '_hood_slat_' + (i + 1));
+    const ry = top - ST - RH / 2;
+    for (const sz of [-1, 1]) B(g, w - 2 * L, RH, RT, 0, ry, zc + sz * (fd / 2 - RT / 2), wood, s + '_hood_rail_' + (sz < 0 ? 'front' : 'back'));
+    for (const sx of [-1, 1]) B(g, RT, RH, fd - 2 * L, sx * (w / 2 - RT / 2), ry, zc, wood, s + '_hood_rail_' + (sx < 0 ? 'l' : 'r'));
+    // hood: a straight body about 7 in tall sits up inside the four rails against the slats and hangs a little below them,
+    // then an angled skirt flares out the front. Width assumed 30 in when it fits.
+    const hw = Math.max(Math.min(30, w - 2 * L - 0.5), 4), hh = 7, sk = 3, out = 3.5, yT = top - ST, yB = yT - hh, yS = yB - sk, hz0 = zf + RT + 0.25, hz1 = zc + fd / 2 - RT - 0.25;
+    B(g, hw, hh, hz1 - hz0, 0, (yT + yB) / 2, (hz0 + hz1) / 2, steel, s + '_range_hood');
+    const x0 = -hw / 2, x1 = hw / 2, P = (x, z, y) => [x * K, y * K, z * K];
+    const quad = (a, b2, c, d2) => [a, b2, c, a, c, d2];
+    const tf = x => P(x, hz0, yB), tb = x => P(x, hz1, yB), bf = x => P(x, hz0 - out, yS), bb = x => P(x, hz1, yS);
+    const tri = [quad(tf(x0), tf(x1), bf(x1), bf(x0)), quad(tb(x0), tb(x1), bb(x1), bb(x0)), quad(bf(x0), bf(x1), bb(x1), bb(x0)),
+      quad(tf(x0), tb(x0), bb(x0), bf(x0)), quad(tf(x1), tb(x1), bb(x1), bf(x1))].flat(2);
+    const skGeo = new THREE.BufferGeometry(); skGeo.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3)); skGeo.computeVertexNormals();
+    const skirt = new THREE.Mesh(skGeo, steel); skirt.name = s + '_range_hood_skirt'; g.add(skirt);
+    B(g, hw - 1.5, 0.3, hz1 - (hz0 - out) - 2, 0, yS - 0.15, (hz0 - out + hz1) / 2, dark, s + '_range_hood_filter');
+  },
+  // double-hung sash window. Front (local -z) is the room side. The upper sash is fixed at the back; the lower sash rides 1.5 in in front of it
+  // and slides up by o.open (0 shut .. 1 fully raised).
+  window(o, g, s) {
+    const { w, h } = o, wood = M(s + '_sash', o.color || '#f8f6f1', 0.6), glass = glassMat(s, o, false), S = Math.min(2, w / 6), T = 1.25, half = h / 2, lap = Math.min(1, half / 4);
+    const sash = (nm, y0, hh, z) => {
+      for (const sx of [-1, 1]) B(g, S, hh, T, sx * (w / 2 - S / 2), y0 + hh / 2, z, wood, s + '_' + nm + '_stile_' + (sx < 0 ? 'l' : 'r'));
+      B(g, w - 2 * S, S, T, 0, y0 + S / 2, z, wood, s + '_' + nm + '_rail_bottom'); B(g, w - 2 * S, S, T, 0, y0 + hh - S / 2, z, wood, s + '_' + nm + '_rail_top');
+      const m = B(g, w - 2 * S, hh - 2 * S, 0.2, 0, y0 + hh / 2, z, glass, s + '_' + nm + '_glass'); m.userData.noShadow = true; m.renderOrder = 2;
+    };
+    const lift = Math.max(0, Math.min(1, o.open || 0)) * (half - lap - 2);
+    sash('upper', half - lap / 2, half + lap / 2, 0.75);
+    sash('lower', lift, half + lap / 2, -0.75);
+    B(g, w * 0.25, 0.6, 0.8, 0, lift + 1, -0.75 - T / 2 - 0.4, M(s + '_lift', '#8a8d93', 0.4, 0.3), s + '_lower_lift_handle');
+  },
+  // door leaf: stiles, rails and muntins around a cols x rows grid of glass lites, clear or frosted
+  door(o, g, s) {
+    const { w, h } = o, t = o.d, cols = Math.max(1, Math.round(o.cols || 3)), rows = Math.max(1, Math.round(o.rows || 5));
+    const gap = Math.max(0, o.gap ?? 1), inS = Math.max(0.5, Math.min(o.inS ?? 5, w / 2 - 1)), inB = Math.max(0.5, o.inB ?? 11), inT = Math.max(0.5, o.inT ?? 4);
+    const pw = (w - 2 * inS - (cols - 1) * gap) / cols, ph = (h - inB - inT - (rows - 1) * gap) / rows;
+    const wood = texMat(M(s + '_door', o.color || '#f8f6f1', 0.4), o.worn ? 'whitewash_bad' : 'whitewash_worn', { rot: 90 }), brass = M(s + '_knob', '#b48e4f', 0.35, 0.4); // beat-up whitewashed wood, grain running up the door
+    const glass = o.panel ? wood : o.paintedGlass ? texMat(M(s + '_glass_painted_over', o.glassColor || '#e8e5dc', 0.8), 'plaster', { bump: 2.5, inches: 10 }) : glassMat(s, o, o.frosted);
+    if (pw <= 0.2 || ph <= 0.2) { B(g, w, h, t, 0, h / 2, 0, wood, s + '_slab'); return; }
+    for (const sx of [-1, 1]) B(g, inS, h, t, sx * (w / 2 - inS / 2), h / 2, 0, wood, s + '_stile_' + (sx < 0 ? 'l' : 'r'));
+    B(g, w - 2 * inS, inB, t, 0, inB / 2, 0, wood, s + '_rail_bottom');
+    B(g, w - 2 * inS, inT, t, 0, h - inT / 2, 0, wood, s + '_rail_top');
+    const gh = h - inB - inT, gy = inB + gh / 2, x0 = -w / 2 + inS;
+    { // raised bevel moulding framing the glazed or panelled field, a few inches in from the door's edges, on both faces
+      const bw = 0.9, bt = t + 0.5;
+      for (const sx of [-1, 1]) B(g, bw, gh + bw, bt, sx * (w / 2 - inS), gy, 0, wood, s + '_bevel_' + (sx < 0 ? 'l' : 'r'));
+      B(g, w - 2 * inS + bw, bw, bt, 0, inB, 0, wood, s + '_bevel_bottom'); B(g, w - 2 * inS + bw, bw, bt, 0, h - inT, 0, wood, s + '_bevel_top');
+    }
+    if (gap > 0) {
+      for (let c = 1; c < cols; c++) B(g, gap, gh, o.panel ? t : t * 0.7, x0 + c * pw + (c - 0.5) * gap, gy, 0, wood, s + '_muntin_v' + c);
+      for (let r = 1; r < rows; r++) B(g, w - 2 * inS, gap, o.panel ? t : t * 0.7, 0, inB + r * ph + (r - 0.5) * gap, 0, wood, s + '_muntin_h' + r);
+    }
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const m = B(g, pw, ph, o.panel ? t * 0.4 : 0.25, x0 + c * (pw + gap) + pw / 2, inB + r * (ph + gap) + ph / 2, 0, glass, s + (o.panel ? '_panel_' : '_lite_') + (c + 1) + '_' + (r + 1));
+      if (!o.panel) { m.userData.noShadow = !o.frosted; m.renderOrder = 2; }
+    }
+    for (const sz of [-1, 1]) { const k = C(g, 1.1, 2, w / 2 - Math.min(inS, 5) / 2, 36, sz * (t / 2 + 1), brass, s + '_knob_' + (sz < 0 ? 'front' : 'back'), 12); k.rotation.x = Math.PI / 2; k.userData.knob = true; }
+  },
+  // wall-hung gas tankless heater, sized like a compact indoor non-condensing unit; water and gas stubs below, vent collar on top
+  tankless(o, g, s) {
+    const { w, d, h } = o, body = M(s + '_case', o.color || '#eceef0', 0.4, 0.05), trim = M(s + '_trim', '#3a3d46', 0.6, 0.2), brass = M(s + '_gas_in', '#b48e4f', 0.35, 0.4), cold = M(s + '_cold_in', '#5f8fc4', 0.4, 0.2), hot = M(s + '_hot_out', '#c4635f', 0.4, 0.2);
+    B(g, w, h, d, 0, h / 2, 0, body, s + '_case');
+    B(g, w - 1.5, h - 3, 0.2, 0, h / 2, -d / 2 - 0.1, body, s + '_front_panel');
+    B(g, 3.2, 1.6, 0.25, 0, h * 0.42, -d / 2 - 0.25, trim, s + '_display');
+    C(g, 2.5, 3, 0, h + 1.5, d * 0.1, trim, s + '_vent_collar', 24);
+    C(g, 0.55, 2.5, -w * 0.3, -1.25, 0, cold, s + '_cold_in', 12);
+    C(g, 0.55, 2.5, 0, -1.25, 0, brass, s + '_gas_in', 12);
+    C(g, 0.55, 2.5, w * 0.3, -1.25, 0, hot, s + '_hot_out', 12);
+  },
+  // low modern leather armchair: arms taper 5 in at the front to 4 in at the back, seat 15 in up, arms 22 in up, 6 in legs, back leans a little
+  chair(o, g, s) {
+    const { w, d, h } = o, leather = texMat(M(s + '_leather', o.color || '#5c351d', 0.3, 0.02), 'leather'), leg = M(s + '_leg', '#2b2d35', 0.6, 0.2);
+    const hw = w / 2, zf = -d / 2, zb = d / 2, LG = 6, ST = Math.min(15, h - 4), AT = Math.min(22, h - 1), A0 = 5, A1 = 4, SD = Math.min(22, d - 8), AL = SD + 6;
+    for (const sx of [-1, 1]) for (const z of [zf + 2.5, zf + AL - 2.5]) B(g, 1.5, LG, 1.5, sx * (hw - 2.5), LG / 2, z, leg, s + '_leg');
+    softBox(g, w - 2 * A0 + 1, 4, AL, 0, LG + 2, zf + AL / 2, leather, s + '_base', 0.8);
+    softBox(g, w - 2 * A0 - 0.6, ST - LG - 3.6, SD, 0, LG + 3.6 + (ST - LG - 3.6) / 2, zf + SD / 2 + 0.25, leather, s + '_seat_cushion', 1.8);
+    for (const sx of [-1, 1]) softPrism(g, [[hw, zf], [hw, zf + AL], [hw - A1, zf + AL], [hw - A0, zf]], LG, AT, (a, b, e) => [sx * a, e, b], leather, s + '_arm_' + (sx < 0 ? 'l' : 'r'), 1.3);
+    const bw = (w - 2 * A1) / 2 + 0.3;
+    softPrism(g, [[zf + SD, LG + 4], [zf + AL, LG + 4], [zb, h], [zb - 5.2, h]], -bw, bw, (a, b, e) => [e, b, a], leather, s + '_back', 1.6);
+  },
+  footstool(o, g, s) {
+    const { w, d, h } = o, leather = texMat(M(s + '_leather', o.color || '#5c351d', 0.3, 0.02), 'leather'), leg = M(s + '_leg', '#2b2d35', 0.6, 0.2), LG = Math.min(6, h - 2);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 1.5, LG, 1.5, sx * (w / 2 - 2.25), LG / 2, sz * (d / 2 - 2.25), leg, s + '_leg');
+    softBox(g, w - 0.5, 3, d - 0.5, 0, LG + 1.5, 0, leather, s + '_base', 0.6);
+    softBox(g, w, h - LG - 2.6, d, 0, LG + 2.6 + (h - LG - 2.6) / 2, 0, leather, s + '_cushion', 1.8);
+  },
+  // countertop / portable dishwasher: a plain box on four feet with a drop-down door and a control strip. Front is local -z.
+  dishwasher(o, g, s) {
+    const { w, d, h } = o, body = texMat(M(s + '_brushed_steel', o.color || '#d9dcdf', 0.24, 0.8), 'brushed', { rot: 90 }), trim = M(s + '_trim', '#3a3d46', 0.6, 0.2), steel = M(s + '_handle', '#d0d3d7', 0.3, 0.35), F = 0.6;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) C(g, 0.7, F, sx * (w / 2 - 1.5), F / 2, sz * (d / 2 - 1.5), trim, s + '_foot', 10);
+    B(g, w, h - F, d - 0.5, 0, F + (h - F) / 2, 0.25, body, s + '_case');
+    B(g, w - 0.6, h - F - 3.2, 0.5, 0, F + (h - F - 3.2) / 2 + 0.3, -d / 2 + 0.25, body, s + '_door');
+    B(g, w - 0.6, 2.4, 0.5, 0, h - 1.5, -d / 2 + 0.25, trim, s + '_control_strip');
+    B(g, w * 0.6, 0.6, 0.9, 0, h - 3.6, -d / 2 - 0.4, steel, s + '_door_handle');
+  },
+  // hanging lamp with a tent-style photo diffuser: a square softbox flaring downward, on a solid pipe that always reaches the ceiling
+  pendant(o, g, s) {
+    const { w, d, h } = o, len = Math.max(0, ROOM.h - ((o.z || 0) + h)), lit = state.lights?.lamp?.on;
+    const nylon = M(s + '_tent_black_nylon', o.color || '#151517', 0.75, 0, { side: THREE.DoubleSide, flatShading: false });
+    const cloth = M(s + '_diffuser_face', '#f4f1e8', 0.9, 0, { side: THREE.DoubleSide, transparent: true, opacity: 0.93, emissive: srgb('#ffe9c4'), emissiveIntensity: lit ? 0.9 : 0.03 });
+    const metal = M(s + '_pipe', '#3a3d46', 0.5, 0.3);
+    // flash tent: four sides, each arching out and down from the small ring at the socket to a rectangular opening, with the translucent face across it
+    const tent = mk(g, tentGeo(w, d, h - 1), nylon, s + '_tent', 0, 1, 0);
+    const face = mk(g, new THREE.BoxGeometry((w - 0.6) * K, 0.3 * K, (d - 0.6) * K), cloth, s + '_diffuser_face', 0, 1.1, 0);
+    for (const [bw, bd, bx, bz] of [[w, 0.5, 0, d / 2 - 0.25], [w, 0.5, 0, -d / 2 + 0.25], [0.5, d, w / 2 - 0.25, 0], [0.5, d, -w / 2 + 0.25, 0]]) mk(g, new THREE.BoxGeometry(bw * K, 1.2 * K, bd * K), nylon, s + '_tent_rim', bx, 0.6, bz).userData.noShadow = true; // black lip around the opening
+    tent.userData.noShadow = true; face.userData.noShadow = true; face.userData.diffuser = true;
+    C(g, 1.6, 3, 0, h - 0.5, 0, metal, s + '_socket', 12);
+    if (len > 0) { C(g, 0.4, len, 0, h + len / 2, 0, metal, s + '_pipe', 10); C(g, 2.6, 0.6, 0, h + len - 0.3, 0, metal, s + '_ceiling_plate', 16); }
+  },
+  // curtain on a rod: w = rod length, h = drop from rod to hem, bottom at the object's elevation. Each side can be closed,
+  // tied back from the centre, bunched fully open, or absent. "left" and "right" are as seen from the front.
+  curtain(o, g, s) {
+    const { w, h } = o, half = w / 2, fabric = texMat(M(s + '_fabric', o.color || '#86c9c8', 0.95, 0, { side: THREE.DoubleSide }), 'fabric'), metal = M(s + '_rod', '#3a3d46', 0.5, 0.3);
+    const rod = C(g, o.tension ? 0.4 : 0.5, o.tension ? w : w + 4, 0, h + 0.8, 0, metal, s + '_rod', 10); rod.rotation.z = Math.PI / 2;
+    if (o.tension) for (const sx of [-1, 1]) { const cap = C(g, 0.6, 0.5, sx * (half - 0.25), h + 0.8, 0, metal, s + '_rod_end', 10); cap.rotation.z = Math.PI / 2; } // tension rod: fits between the jambs
+    else for (const sx of [-1, 1]) mk(g, new THREE.SphereGeometry(1 * K, 10, 8), metal, s + '_finial', sx * (half + 2.4), h + 0.8, 0);
+    const panel = (side, mode, nm) => {
+      if (!mode || mode === 'none') return;
+      if (mode === 'tied') {
+        const xs = side * half, ht = h * 0.45, xt = side * half * 0.72, xb = side * half * 0.66;
+        prism(g, [[xs, h], [0, h], [xt, ht], [xs, ht]], -0.5, 0.5, (a, b, e) => [a, b, e], fabric, s + '_panel_' + nm + '_upper');
+        prism(g, [[xs, ht], [xt, ht], [xb, 0], [xs, 0]], -0.5, 0.5, (a, b, e) => [a, b, e], fabric, s + '_panel_' + nm + '_lower');
+        B(g, Math.abs(xs - xt) + 0.6, 1.2, 1.6, (xs + xt) / 2, ht, 0, metal, s + '_tieback_' + nm);
+        return;
+      }
+      const span = mode === 'open' ? Math.max(3, half * 0.16) : half, n = mode === 'open' ? 4 : Math.max(3, Math.round(half / 3)), pw = span / n, wave = mode === 'open' ? 0.8 : 0.45;
+      for (let i = 0; i < n; i++) B(g, pw + 0.05, h, 0.5, side * (half - pw * (i + 0.5)), h / 2, i % 2 ? wave : -wave, fabric, s + '_panel_' + nm);
+    };
+    panel(1, o.left ?? 'tied', 'left'); panel(-1, o.right ?? 'tied', 'right');
+  },
+  sink_cabinet(o, g, s) {
+    const inner = new THREE.Group(); inner.name = s + '_measured';
+    inner.scale.set(o.w / 51, o.h / 37.8, o.d / 29.25); g.add(inner);
+    // Everything below is in the cabinet's own measured inches: x from the middle (51 wide), up from the floor, z from the middle with the wall side negative.
+    const at = (x0, x1, y0, y1, z0, z1, mat, name) => { const geo = new THREE.BoxGeometry((x1 - x0) * K, (y1 - y0) * K, (z1 - z0) * K); geo.translate((x0 + x1) / 2 * K, (y0 + y1) / 2 * K, (z0 + z1) / 2 * K); const m = new THREE.Mesh(geo, mat); m.name = name; inner.add(m); return m; };
+    const rrect = (path, w, d, r, cx = 0, cy = 0) => { const a = w / 2, b = d / 2; path.moveTo(cx - a + r, cy - b); path.lineTo(cx + a - r, cy - b); path.absarc(cx + a - r, cy - b + r, r, -Math.PI / 2, 0); path.lineTo(cx + a, cy + b - r); path.absarc(cx + a - r, cy + b - r, r, 0, Math.PI / 2); path.lineTo(cx - a + r, cy + b); path.absarc(cx - a + r, cy + b - r, r, Math.PI / 2, Math.PI); path.lineTo(cx - a, cy - b + r); path.absarc(cx - a + r, cy - b + r, r, Math.PI, Math.PI * 1.5); return path; };
+    const flatUp = (geo, x, y, z, mat, name) => { geo.rotateX(-Math.PI / 2); geo.scale(K, K, K); return mk(inner, geo, mat, name, x, y, z); }; // a drawn outline laid flat, its thickness going up
+    const XL = -25.5, XR = 25.5, ZB = -14.625, ZF = 12.875, CT = 34.5, TT = 37.5; // cabinet sides, wall side, front, top of the carcass, top of the tile
+    const PX0 = -20.5, PX1 = 4.5, PZ0 = -14.125, PZ1 = 10.875; // the 25 x 25 sink unit set into the top
+    const BW = 21, BD = 18, BX = -8, BZ = PZ1 - 2 - BD / 2, DEPTH = 8.5; // bowl: 2 in in from the left, right and front of the unit, 5 in in from the back
+    const paintM = texMat(M(s + '_sink_unit', '#f9f8f3', 0.7), 'whitewash'), tileM = texMat(M(s + '_counter_tile_3in', '#f7f7f3', 0.22), 'tile'), steel = texMat(M(s + '_basin', '#d9dcdf', 0.22, 0.8), 'brushed'), chrome = M(s + '_faucet', '#c4c9d0', 0.18, 0.95), inside = M(s + '_cabinet_inside', '#8a8478', 0.9);
+    // hollow carcass: sides, back, floor, and a front that is solid behind the doors or an open frame when the doors are hidden
+    at(XL, XL + 0.75, 0, CT, ZB, ZF, paintM, s + '_sink_unit'); at(XR - 0.75, XR, 0, CT, ZB, ZF, paintM, s + '_sink_unit'); at(XL + 0.75, XR - 0.75, 0, CT, ZB, ZB + 0.5, inside, s + '_cabinet_back'); at(XL + 0.75, XR - 0.75, 4, 4.75, ZB + 0.5, ZF - 0.75, inside, s + '_cabinet_floor');
+    if (o.noDoors) { at(XL + 0.75, XR - 0.75, 0, 5, ZF - 0.75, ZF, paintM, s + '_sink_unit'); at(XL + 0.75, XR - 0.75, 27.5, CT, ZF - 0.75, ZF, paintM, s + '_sink_unit'); for (const [a, b] of [[XL + 0.75, XL + 1], [-8, -6.5], [10, 11.5], [XR - 1, XR - 0.75]]) at(a, b, 5, 27.5, ZF - 0.75, ZF, paintM, s + '_sink_unit'); }
+    else at(XL + 0.75, XR - 0.75, 0, CT, ZF - 0.75, ZF, paintM, s + '_sink_unit');
+    // white tile top, laid around the sink unit
+    at(XL, PX0, CT, TT, ZB, ZF, tileM, s + '_counter_tile_3in'); at(PX1, XR, CT, TT, ZB, ZF, tileM, s + '_counter_tile_3in'); at(PX0, PX1, CT, TT, PZ1, ZF, tileM, s + '_counter_tile_3in'); at(PX0, PX1, CT, TT, ZB, PZ0, tileM, s + '_counter_tile_3in');
+    { // stainless drop-in sink: flat rim and back deck, bowl walls, bowl floor, drain
+      const pcx = (PX0 + PX1) / 2, pcz = (PZ0 + PZ1) / 2, hx = BX - pcx, hy = -(BZ - pcz), R0 = 2.5;
+      const rim = rrect(new THREE.Shape(), 25, 25, 0.6); rim.holes.push(rrect(new THREE.Path(), BW, BD, R0, hx, hy));
+      flatUp(new THREE.ExtrudeGeometry(rim, { depth: 0.3, bevelEnabled: false, curveSegments: 6 }), pcx, TT, pcz, steel, s + '_sink_rim');
+      const wallS = rrect(new THREE.Shape(), BW + 0.3, BD + 0.3, R0 + 0.15); wallS.holes.push(rrect(new THREE.Path(), BW, BD, R0));
+      flatUp(new THREE.ExtrudeGeometry(wallS, { depth: DEPTH, bevelEnabled: false, curveSegments: 6 }), BX, TT + 0.3 - DEPTH, BZ, steel, s + '_basin_8p5_deep');
+      flatUp(new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), BW + 0.3, BD + 0.3, R0 + 0.15), { depth: 0.2, bevelEnabled: false, curveSegments: 6 }), BX, TT + 0.1 - DEPTH, BZ, steel, s + '_basin_floor');
+      C(inner, 1.6, 0.12, BX, TT + 0.36 - DEPTH, BZ, M(s + '_drain', '#3a3d46', 0.4, 0.8), s + '_drain', 16);
+      const FZ = (PZ0 + BZ - BD / 2) / 2; // the old faucet stands on the deck behind the bowl
+      C(inner, 0.8, 3.6, BX, TT + 2.1, FZ, chrome, s + '_faucet_base', 12);
+      tube(inner, [BX, TT + 3.5, FZ], [BX, TT + 2.4, FZ + 6.4], 0.5, chrome, s + '_faucet_spout');
+      C(inner, 1, 1, BX, TT + 4.4, FZ, chrome, s + '_faucet_cap', 12);
+      tube(inner, [BX, TT + 5.1, FZ - 0.5], [BX, TT + 5.9, FZ + 6.9], 0.3, chrome, s + '_faucet_lever');
+    }
+    if (!o.noDoors) for (const grp of SHELL.groups) if (grp.part === 'sink_cabinet_doors' || grp.part === 'cabinet_pulls_assumed') {
+      const c = grp.color, mat = grp.part === 'sink_cabinet_doors' ? texMat(M(s + '_' + grp.part, '#f9f8f3', 0.7), 'whitewash') : M(s + '_' + grp.part, '#' + new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace).getHexString(THREE.SRGBColorSpace), 0.75);
+      mat.flatShading = true;
+      const m = new THREE.Mesh(groupGeo(grp, 25.5, 141.375, 0), mat); m.name = s + '_' + grp.part; inner.add(m);
+    }
+  },
+};
+// ---------- model browser: your own folders of 3D files, and files downloaded from GrabCAD ----------
+const MODEL_EXT = ['stl', 'obj', 'glb', 'gltf', 'fbx', 'ply', '3mf'], Z_UP_EXT = ['stl', 'ply', '3mf'];
+const MODEL_UNIT = { stl: 'mm', '3mf': 'mm', fbx: 'cm', glb: 'm', gltf: 'm', obj: 'm', ply: 'm' }, UNIT_IN = { mm: 1 / 25.4, cm: 1 / 2.54, m: 39.3701, in: 1, ft: 12 };
+const modelTpl = new Map(), modelWait = new Map(), modelFiles = new Map(); // parsed models by file id; loads in flight; files held for this visit
+const extOf = n => (String(n).split('.').pop() || '').toLowerCase(), baseOf = n => String(n).split('/').pop().replace(/\.[^.]+$/, '');
+const jsm = p => import(new URL('../vendor/three187/jsm/' + p, import.meta.url).href);
+// The files are kept in the browser's own database, so the folders are still listed after a reload.
+let mdb = null;
+function modelDB() { return mdb || (mdb = new Promise((res, rej) => { try { const rq = indexedDB.open('reno-layout-editor-models', 1); rq.onupgradeneeded = () => { rq.result.createObjectStore('files'); rq.result.createObjectStore('index'); }; rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); } catch (e) { rej(e); } })); }
+async function mtx(mode, fn) { const db = await modelDB(); return new Promise((res, rej) => { const tx = db.transaction(['files', 'index'], mode), out = fn(tx.objectStore('files'), tx.objectStore('index')); tx.oncomplete = () => res(out && out.result); tx.onerror = tx.onabort = () => rej(tx.error); }); }
+async function storeModels(list) { // list: [{ id, folder, name, size, blob }]
+  for (const f of list) modelFiles.set(f.id, f.blob);
+  try { await mtx('readwrite', (files, index) => { for (const f of list) { files.put(f.blob, f.id); index.put({ id: f.id, folder: f.folder, name: f.name, size: f.size }, f.id); } }); return true; } catch (e) { return false; }
+}
+async function modelIndex() { let saved = []; try { saved = await mtx('readonly', (files, index) => index.getAll()) || []; } catch (e) {} const ids = new Set(saved.map(m => m.id)); for (const [id, b] of modelFiles) if (!ids.has(id)) saved.push({ id, folder: id.split('/')[0], name: id.split('/').slice(1).join('/'), size: b.size }); return saved.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); }
+async function modelBlob(id) { if (modelFiles.has(id)) return modelFiles.get(id); try { return await mtx('readonly', files => files.get(id)); } catch (e) { return null; } }
+// Read a 3D file into plain pieces: upright, centred, standing on the floor, sizes still in the file's own units.
+async function parseModel(name, buf) {
+  const ext = extOf(name); let root = new THREE.Group();
+  if (ext === 'stl') { const { STLLoader } = await jsm('loaders/STLLoader.js'); root.add(new THREE.Mesh(new STLLoader().parse(buf), new THREE.MeshStandardMaterial())); }
+  else if (ext === 'ply') { const { PLYLoader } = await jsm('loaders/PLYLoader.js'); const geo = new PLYLoader().parse(buf); if (!geo.index) throw new Error('this PLY is a point cloud; use Load kitchen scan / Import file for those'); root.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: !!geo.attributes.color }))); }
+  else if (ext === 'obj') { const { OBJLoader } = await jsm('loaders/OBJLoader.js'); root = new OBJLoader().parse(new TextDecoder().decode(buf)); }
+  else if (ext === 'glb' || ext === 'gltf') { const { GLTFLoader } = await jsm('loaders/GLTFLoader.js'); root = (await new GLTFLoader().parseAsync(buf, '')).scene; }
+  else if (ext === 'fbx') { const { FBXLoader } = await jsm('loaders/FBXLoader.js'); root = new FBXLoader().parse(buf, ''); }
+  else if (ext === '3mf') { const { ThreeMFLoader } = await jsm('loaders/3MFLoader.js'); root = new ThreeMFLoader().parse(buf); }
+  else throw new Error('unsupported file type .' + ext);
+  root.updateMatrixWorld(true); const parts = [], box = new THREE.Box3();
+  root.traverse(m => { if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+    const geo = m.geometry.clone(); geo.applyMatrix4(m.matrixWorld); if (Z_UP_EXT.includes(ext)) geo.rotateX(-Math.PI / 2); if (!geo.attributes.normal) geo.computeVertexNormals();
+    geo.computeBoundingBox(); box.union(geo.boundingBox); const mt = [].concat(m.material)[0] || {};
+    if (mt.map) mt.map.userData.shared = true;
+    parts.push({ geo, name: slug(m.name || 'part') + (parts.length ? '_' + parts.length : ''), color: mt.color && ext !== 'stl' ? '#' + mt.color.getHexString() : null, map: mt.map || null, vc: !!(mt.vertexColors && geo.attributes.color), rough: mt.roughness, metal: mt.metalness }); });
+  if (!parts.length || box.isEmpty()) throw new Error('no surfaces found in the file');
+  const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()); for (const q of parts) q.geo.translate(-c.x, -box.min.y, -c.z);
+  return { parts, size: [Math.max(sz.x, 1e-6), Math.max(sz.y, 1e-6), Math.max(sz.z, 1e-6)], ext };
+}
+function ensureModel(id) { // parse once, then rebuild anything that was waiting on it
+  if (modelTpl.has(id)) return Promise.resolve(modelTpl.get(id)); if (modelWait.has(id)) return modelWait.get(id);
+  const job = (async () => { const blob = await modelBlob(id); if (!blob) throw new Error('the file is no longer stored in this browser; add its folder again'); const tpl = await parseModel(id, await blob.arrayBuffer()); modelTpl.set(id, tpl); if (state.objects.some(o => o.src === id || o.rep === id)) syncAllObjects(); return tpl; })();
+  modelWait.set(id, job); job.catch(e => console.warn('Model ' + id + ': ' + (e && e.message))); return job;
+}
+// Real-world size in inches. Files rarely say what unit they are in, so: figures of people stand 5 ft 8; otherwise the file type's usual unit,
+// and if that gives something absurdly small or large, the unit that gives a furniture-sized thing.
+function modelInches(tpl, id) {
+  const [sx, sy, sz] = tpl.size, big = Math.max(sx, sy, sz); let k = UNIT_IN[MODEL_UNIT[tpl.ext] || 'm'];
+  if (/people|person|human|figure|\bman\b|woman|character/i.test(id) && sy >= big * 0.35) k = 68 / sy; // also a row of figures in one file
+  else if (big * k < 2 || big * k > 400) { const fit = Object.values(UNIT_IN).find(u => big * u >= 4 && big * u <= 200); k = fit || 36 / big; }
+  return { w: +(sx * k).toFixed(2), h: +(sy * k).toFixed(2), d: +(sz * k).toFixed(2) };
+}
+async function addModel(id, at) {
+  let tpl; try { tpl = await ensureModel(id); } catch (e) { toast('Could not read that model: ' + (e && e.message || e)); return; }
+  const p = at || toP(controls.target), o = { id: uid('o'), type: 'model', name: baseOf(id), src: id, x: snapStep(p.x), y: snapStep(p.y), z: 0, rot: 0, ...modelInches(tpl, id) };
+  state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; commit(); renderAll();
+}
+ICON.model = 'ph-cube';
+BUILD.model = (o, g, s) => {
+  const tpl = modelTpl.get(o.src);
+  if (!tpl) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_loading', '#8d8fa3', 0.9, 0, { transparent: true, opacity: 0.3 }), s + '_placeholder'); ensureModel(o.src); return; } // stand-in box until the file is read
+  modelInto(g, s, tpl, o, o.up || 0, 0, false);
+};
+// the model's own size once tipped (up 1 / 2: a quarter turn forward or back, for files that come in lying down) and turned (rot: quarter turns on the floor)
+const modelDims = (tpl, up, rot) => { const t = tpl.size, a = up ? [t[0], t[2], t[1]] : t; return (rot / 90) % 2 ? [a[2], a[1], a[0]] : a; };
+// put a parsed model into an object's group, filling the object's width, height and depth
+function modelInto(g, s, tpl, o, up, rot, standIn) {
+  const ns = modelDims(tpl, up, rot), inner = new THREE.Group(); inner.name = s + '_model'; inner.scale.set(o.w * K / ns[0], o.h * K / ns[1], o.d * K / ns[2]); g.add(inner);
+  const yaw = new THREE.Group(); yaw.rotation.y = rot * D2R; inner.add(yaw);
+  const piv = new THREE.Group(); yaw.add(piv); if (up) { piv.rotation.x = up === 1 ? -Math.PI / 2 : Math.PI / 2; piv.position.set(0, tpl.size[2] / 2, (up === 1 ? 1 : -1) * tpl.size[1] / 2); }
+  for (const q of tpl.parts) { const mat = M(s + '_' + q.name, (standIn ? q.color || o.color : o.color || q.color) || '#c9c5bc', q.rough ?? 0.78, q.metal ?? 0, { side: THREE.DoubleSide }); if (q.map) mat.map = q.map; if (q.vc) mat.vertexColors = true; const m = new THREE.Mesh(q.geo, mat); m.name = s + '_' + q.name; m.userData.keepUV = true; piv.add(m); }
+}
+// A model can stand in for any object: the object keeps its name, place, group and measured height, and is drawn as the model.
+function fitRep(o, tpl) { const a = modelDims(tpl, o.repUp || 0, o.repRot || 0), k = o.h / a[1]; o.w = +(a[0] * k).toFixed(2); o.d = +(a[2] * k).toFixed(2); } // keep the height, take the model's proportions
+async function assignRep(o, id) {
+  let tpl; try { tpl = await ensureModel(id); } catch (e) { toast('Could not read that model: ' + (e && e.message || e)); return; }
+  if (!o.rep) o.repPrev = { w: o.w, d: o.d }; o.rep = id; o.repUp = 0; o.repRot = 0; fitRep(o, tpl); syncObj(o); commit(); renderAll(); toast(o.name + ' now shows as ' + baseOf(id));
+}
+function clearRep(o) { if (o.repPrev) { o.w = o.repPrev.w; o.d = o.repPrev.d; } delete o.rep; delete o.repUp; delete o.repRot; delete o.repPrev; syncObj(o); commit(); renderAll(); }
+// small picture of a model for the browser, drawn with the editor's own renderer into an off-screen buffer
+let thumbKit = null;
+function modelThumb(tpl) {
+  const S = 144; if (!thumbKit) { const sc = new THREE.Scene(); sc.background = new THREE.Color(0x2a2b33); sc.add(new THREE.HemisphereLight(0xffffff, 0x555560, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 3, 2.5); sc.add(dl);
+    thumbKit = { sc, cam: new THREE.PerspectiveCamera(28, 1, 0.001, 1e6), rt: new THREE.WebGLRenderTarget(S, S), grp: new THREE.Group(), cv: document.createElement('canvas'), lut: Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * Math.pow(i / 255, 1 / 2.2))) }; sc.add(thumbKit.grp); thumbKit.cv.width = thumbKit.cv.height = S; }
+  const T = thumbKit, mats = []; T.grp.clear();
+  for (const q of tpl.parts) { const mat = new THREE.MeshStandardMaterial({ color: q.color || '#d6d2c8', map: q.map || null, vertexColors: q.vc, roughness: 0.8, side: THREE.DoubleSide }); mats.push(mat); T.grp.add(new THREE.Mesh(q.geo, mat)); }
+  const [sx, sy, sz] = tpl.size, r = Math.hypot(sx, sy, sz) / 2, dist = r / Math.sin(14 * D2R) * 1.05; T.cam.near = dist / 100; T.cam.far = dist * 10; T.cam.position.set(dist * 0.55, sy / 2 + dist * 0.28, dist * 0.78); T.cam.lookAt(0, sy / 2, 0); T.cam.updateProjectionMatrix();
+  const prev = R.getRenderTarget(), clip = R.localClippingEnabled, px = new Uint8Array(S * S * 4); R.localClippingEnabled = false; R.setRenderTarget(T.rt); R.render(T.sc, T.cam); R.readRenderTargetPixels(T.rt, 0, 0, S, S, px); R.setRenderTarget(prev); R.localClippingEnabled = clip;
+  mats.forEach(m => m.dispose()); T.grp.clear();
+  const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = T.lut[px[a]]; im.data[b + 1] = T.lut[px[a + 1]]; im.data[b + 2] = T.lut[px[a + 2]]; im.data[b + 3] = 255; }
+  ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
+}
+function initModelBrowser() {
+  const css = document.createElement('style'); css.textContent = `
+    #mdlg .dialog { width: min(920px, 94vw); max-width: none; } #mdlg .dialog-body { display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
+    #mGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; overflow: auto; max-height: 52vh; padding: 2px; align-content: start; }
+    .mtile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; border: 1px solid var(--color-border, #3a3b46); background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 11px; text-align: center; }
+    .mtile:hover { border-color: var(--color-accent, #8f7cf6); } .mtile .pic { aspect-ratio: 1; border-radius: 5px; background: #2a2b33 center / cover no-repeat; display: grid; place-items: center; opacity: .9; }
+    .mtile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mfold { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .mchip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px solid var(--color-border, #3a3b46); font-size: 12px; cursor: pointer; background: transparent; color: inherit; }
+    .mchip.on { border-color: var(--color-accent, #8f7cf6); } .mchip b { font-weight: 500; } .mchip i { opacity: .6; font-style: normal; padding: 0 5px; }
+    #mdlg.drag .dialog { outline: 2px dashed var(--color-accent, #8f7cf6); }`; document.head.appendChild(css);
+  const wrap = document.createElement('div'); wrap.className = 'dialog-backdrop'; wrap.id = 'mdlg';
+  wrap.innerHTML = `<div class="dialog" role="dialog" aria-labelledby="mdlgT"><div class="dialog-title" id="mdlgT">Models</div><div class="dialog-body">
+    <div class="seg" id="mTabs"><label class="seg-opt"><input type="radio" name="mtab" value="folders" checked>My folders</label><label class="seg-opt"><input type="radio" name="mtab" value="grabcad">GrabCAD</label></div>
+    <div id="mFolders" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;gap:6px"><button class="btn btn-primary" id="mAddFolder"><i class="ph ph-folder-plus"></i>Add folder</button><button class="btn btn-secondary" id="mAddFiles"><i class="ph ph-file-plus"></i>Add files</button><input class="input" id="mSearch" placeholder="Filter by name" style="flex:1"></div>
+      <div class="mfold" id="mChips"></div><div id="mGrid"></div>
+      <p class="note" id="mNote">Reads STL, OBJ, GLB / glTF, FBX, 3MF and PLY meshes, and zip files of them. You can also drop a folder or files anywhere on this window. Click a model to put it in the room.</p></div>
+    <div id="mGrab" style="display:none;flex-direction:column;gap:10px">
+      <div style="display:flex;gap:6px"><input class="input" id="mQuery" placeholder="Search GrabCAD, e.g. range hood, tankless water heater" style="flex:1"><a class="btn btn-primary" id="mGo" target="_blank" rel="noopener" href="https://grabcad.com/library">Search on GrabCAD<i class="ph ph-arrow-square-out"></i></a></div>
+      <p class="note">GrabCAD has no way for another page to search or download its library, and downloads need your GrabCAD sign-in, so the search opens on grabcad.com in a new tab. Download the model there, then bring the file (or the whole zip) in here. STL, OBJ, GLB, FBX and 3MF files load; STEP, IGES and native SolidWorks or Fusion files do not yet, so pick a model that includes one of the mesh formats.</p>
+      <div style="display:flex;gap:6px"><button class="btn btn-secondary" id="mGrabImport"><i class="ph ph-download-simple"></i>Bring in downloaded files</button></div></div>
+    </div><div class="dialog-actions"><span class="note" id="mStatus" style="flex:1"></span><button class="btn btn-secondary" id="mClose">Close</button></div></div>
+    <input type="file" id="mDirIn" webkitdirectory multiple hidden><input type="file" id="mFileIn" multiple hidden accept=".stl,.obj,.glb,.gltf,.fbx,.ply,.3mf,.zip">`;
+  document.body.appendChild(wrap);
+  const q = sel => wrap.querySelector(sel), grid = q('#mGrid'), status = t => { q('#mStatus').textContent = t || ''; };
+  let all = [], folder = null, grabNext = false, assignTo = null; const thumbQ = []; let thumbBusy = false;
+  const show = id => { assignTo = id || null; const o = assignTo && state.objects.find(x => x.id === assignTo); q('#mdlgT').textContent = o ? 'Pick a model for ' + o.name : 'Models'; wrap.classList.add('open'); refresh(); };
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); thumbQ.push(e.target); pump(); } }, { root: grid, rootMargin: '120px' }) : null;
+  async function pump() { // draw the pictures a few at a time, only for tiles that are on screen
+    if (thumbBusy) return; thumbBusy = true;
+    while (thumbQ.length) { const t = thumbQ.shift(), m = all.find(a => a.id === t.dataset.id); if (!m || !t.isConnected) continue;
+      try { const tpl = await ensureModel(m.id); m.thumb = modelThumb(tpl); t.querySelector('.pic').style.backgroundImage = `url(${m.thumb})`; t.querySelector('.pic').textContent = ''; mtx('readwrite', (files, index) => index.put({ id: m.id, folder: m.folder, name: m.name, size: m.size, thumb: m.thumb }, m.id)).catch(() => {}); }
+      catch (e) { t.querySelector('.pic').textContent = '?'; t.title = String(e && e.message || e); }
+      await new Promise(r => setTimeout(r, 0)); }
+    thumbBusy = false;
+  }
+  function draw() {
+    const folders = [...new Set(all.map(m => m.folder))]; if (folder && !folders.includes(folder)) folder = null;
+    q('#mChips').innerHTML = folders.length ? folders.map(f => `<button class="mchip${f === folder ? ' on' : ''}" data-f="${esc(f)}"><b>${esc(f)}</b>${all.filter(m => m.folder === f).length}<i data-rm="${esc(f)}" title="Remove this folder from the browser">✕</i></button>`).join('') : '<span class="note">No folders yet. Add one to start.</span>';
+    const term = q('#mSearch').value.trim().toLowerCase(), list = all.filter(m => (!folder || m.folder === folder) && (!term || m.name.toLowerCase().includes(term)));
+    grid.innerHTML = list.map(m => `<button class="mtile" data-id="${esc(m.id)}" title="${esc(m.name)} · ${(m.size / 1024).toFixed(0)} KB"><div class="pic"${m.thumb ? ` style="background-image:url(${m.thumb})"` : ''}>${m.thumb ? '' : '…'}</div><span>${esc(baseOf(m.name))}</span></button>`).join('');
+    if (io) grid.querySelectorAll('.mtile').forEach(t => { if (!all.find(a => a.id === t.dataset.id)?.thumb) io.observe(t); });
+    status(list.length + ' model' + (list.length === 1 ? '' : 's'));
+  }
+  async function refresh() { all = await modelIndex(); draw(); }
+  async function take(entries, fallbackFolder) { // entries: [{ path, file }]
+    status('Reading files…'); const list = [];
+    for (const { path, file } of entries) {
+      if (extOf(path) === 'zip') { try { const { unzipSync } = await jsm('libs/fflate.module.js'), z = unzipSync(new Uint8Array(await file.arrayBuffer())), zf = baseOf(path);
+          for (const [n, bytes] of Object.entries(z)) if (MODEL_EXT.includes(extOf(n)) && bytes.length) list.push({ folder: fallbackFolder || zf, name: n, blob: new Blob([bytes]) }); } catch (e) { toast('Could not open ' + path); }
+        continue; }
+      if (!MODEL_EXT.includes(extOf(path))) continue;
+      const seg = path.split('/').filter(Boolean); list.push(seg.length > 1 ? { folder: seg[0], name: seg.slice(1).join('/'), blob: file } : { folder: fallbackFolder || 'Loose files', name: seg[0], blob: file });
+    }
+    if (!list.length) { status(''); toast('No 3D model files found there'); return []; }
+    for (const f of list) { f.id = f.folder + '/' + f.name; f.size = f.blob.size; modelTpl.delete(f.id); modelWait.delete(f.id); }
+    const kept = await storeModels(list); folder = list[0].folder; await refresh();
+    toast(list.length + ' model' + (list.length === 1 ? '' : 's') + ' added' + (kept ? '' : ' for this visit only (this browser would not store them)')); return list;
+  }
+  const fromInput = (inp, ff) => { const es = [...inp.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })); inp.value = ''; return take(es, ff); };
+  async function walk(entry, path, out) { // a dropped folder, read all the way down
+    if (entry.isFile) { await new Promise(r => entry.file(f => { out.push({ path: path + entry.name, file: f }); r(); }, r)); return; }
+    const rd = entry.createReader(); for (;;) { const batch = await new Promise(r => rd.readEntries(r, () => r([]))); if (!batch.length) break; for (const e of batch) await walk(e, path + entry.name + '/', out); }
+  }
+  q('#mDirIn').addEventListener('change', e => fromInput(e.target)); q('#mFileIn').addEventListener('change', e => { const g = grabNext; grabNext = false; fromInput(e.target, g ? 'GrabCAD' : null).then(() => { if (g) { q('input[value="folders"]').checked = true; tab(); } }); });
+  q('#mAddFolder').addEventListener('click', () => q('#mDirIn').click()); q('#mAddFiles').addEventListener('click', () => { grabNext = false; q('#mFileIn').click(); }); q('#mGrabImport').addEventListener('click', () => { grabNext = true; q('#mFileIn').click(); });
+  q('#mSearch').addEventListener('input', draw);
+  q('#mChips').addEventListener('click', async e => { const rm = e.target.closest('[data-rm]'), c = e.target.closest('.mchip'); if (rm) { const f = rm.dataset.rm, ids = all.filter(m => m.folder === f).map(m => m.id); ids.forEach(id => modelFiles.delete(id)); try { await mtx('readwrite', (files, index) => { for (const id of ids) { files.delete(id); index.delete(id); } }); } catch (e2) {} refresh(); } else if (c) { folder = folder === c.dataset.f ? null : c.dataset.f; draw(); } });
+  grid.addEventListener('click', e => { const t = e.target.closest('.mtile'); if (!t) return; wrap.classList.remove('open'); const o = assignTo && state.objects.find(x => x.id === assignTo); if (o) assignRep(o, t.dataset.id); else addModel(t.dataset.id); });
+  const tab = () => { const g = q('input[name="mtab"]:checked').value === 'grabcad'; q('#mFolders').style.display = g ? 'none' : 'flex'; q('#mGrab').style.display = g ? 'flex' : 'none'; };
+  q('#mTabs').addEventListener('change', tab);
+  const go = () => { const t = q('#mQuery').value.trim(); q('#mGo').href = t ? 'https://grabcad.com/library?page=1&time=all_time&sort=popular&query=' + encodeURIComponent(t) : 'https://grabcad.com/library'; };
+  q('#mQuery').addEventListener('input', go); q('#mQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { go(); q('#mGo').click(); } e.stopPropagation(); }); q('#mSearch').addEventListener('keydown', e => e.stopPropagation());
+  q('#mClose').addEventListener('click', () => wrap.classList.remove('open')); wrap.addEventListener('click', e => { if (e.target === wrap) wrap.classList.remove('open'); });
+  wrap.addEventListener('dragover', e => { e.preventDefault(); wrap.classList.add('drag'); }); wrap.addEventListener('dragleave', () => wrap.classList.remove('drag'));
+  wrap.addEventListener('drop', async e => { e.preventDefault(); e.stopPropagation(); wrap.classList.remove('drag'); const out = [], items = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (items.length) for (const en of items) await walk(en, '', out); else for (const f of e.dataTransfer.files) out.push({ path: f.name, file: f }); take(out); });
+  const head = $('#lib') && $('#lib').parentElement.querySelector('.sec-h');
+  if (head) { const b = document.createElement('button'); b.className = 'btn btn-secondary'; b.id = 'bModels'; b.style.cssText = 'padding:2px 8px;font-size:11px;text-transform:none;letter-spacing:0;margin-left:8px'; b.innerHTML = '<i class="ph ph-cube"></i>Models'; b.title = 'Browse your own folders of 3D models, or find one on GrabCAD'; head.insertBefore(b, head.children[0] || null); b.addEventListener('click', () => show(null)); }
+  return { take, open: show };
+}
+let modelBrowser = null;
+// a four-sided tent in inches: every level is a rectangle, and the sides bow outward on the way up to a small square at the top
+function tentGeo(w, d, h, top = 2.2, L = 9, S = 6) {
+  const pos = [], idx = [];
+  for (let sd = 0; sd < 4; sd++) { // each side has its own points so the corners stay crisp while the arch shades smoothly
+    const base = pos.length / 3;
+    for (let i = 0; i <= L; i++) { const t = i / L, f = Math.pow(1 - t * t, 0.6), a = top + (w / 2 - top) * f, b = top + (d / 2 - top) * f, c = [[-a, -b], [a, -b], [a, b], [-a, b]], p = c[sd], q = c[(sd + 1) % 4];
+      for (let j = 0; j <= S; j++) { const u = j / S; pos.push((p[0] + (q[0] - p[0]) * u) * K, t * h * K, (p[1] + (q[1] - p[1]) * u) * K); } }
+    for (let i = 0; i < L; i++) for (let j = 0; j < S; j++) { const a = base + i * (S + 1) + j, c = a + S + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); }
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+}
+function islandBase(o, g, s, w, d, h, shelves, wood, wheelEnd) { // wheelEnd: the two wheels sit under one short end instead of the front
+  const rubber = M(s + '_wheel', '#2b2d35', 0.8), steel = M(s + '_caster', '#a7adb5', 0.35, 0.4);
+  const T = 1.5, L = Math.min(2, w / 4, d / 4), IN = 1.5, WR = 1.5, lx = w / 2 - IN - L / 2, lz = d / 2 - IN - L / 2, under = h - T;
+  B(g, w, T, d, 0, h - T / 2, 0, wood, s + '_top');
+  for (const sx of [-1, 1]) {
+    const n = sx < 0 ? 'l' : 'r', lift = WR * 2 + 0.5;
+    for (const sz of [-1, 1]) {
+      const nm = (sz < 0 ? 'front_' : 'back_') + n, wheeled = wheelEnd ? sx < 0 : sz < 0;
+      if (!wheeled) { B(g, L, under, L, sx * lx, under / 2, sz * lz, wood, s + '_leg_' + nm); continue; }
+      B(g, L, under - lift, L, sx * lx, lift + (under - lift) / 2, sz * lz, wood, s + '_leg_' + nm);
+      B(g, L, 0.5, L, sx * lx, lift - 0.25, sz * lz, steel, s + '_caster_' + nm);
+      const wh = C(g, WR, 1.2, sx * lx, WR, sz * lz, rubber, s + '_wheel_' + nm, 16); if (wheelEnd) wh.rotation.x = Math.PI / 2; else wh.rotation.z = Math.PI / 2;
+    }
+    B(g, 0.75, 3, 2 * lz - L, sx * (lx + L / 2 - 0.375), under - 1.5, 0, wood, s + '_apron_side_' + n);
+  }
+  for (const sz of [-1, 1]) B(g, 2 * lx - L, 3, 0.75, 0, under - 1.5, sz * (lz + L / 2 - 0.375), wood, s + '_apron_' + (sz < 0 ? 'front' : 'back'));
+  const SD = 2 * lz + L, ns = 5, sw = SD / ns, nsh = Math.max(0, Math.min(3, Math.round(shelves)));
+  for (let k = 0; k < nsh; k++) {
+    const y = nsh === 1 ? 9 : 6.5 + k * (under - 3 - 6.5 - 4) / Math.max(1, nsh - 1) * (nsh === 2 ? 0.55 : 1); // one shelf low; two = low + middle
+    for (const sx of [-1, 1]) B(g, 0.75, 1.5, 2 * lz - L, sx * lx, y - 1.125, 0, wood, s + '_shelf' + (k + 1) + '_rail_' + (sx < 0 ? 'l' : 'r'));
+    for (let i = 0; i < ns; i++) B(g, 2 * lx, 0.75, sw - 0.6, 0, y, -SD / 2 + sw * (i + 0.5), wood, s + '_shelf' + (k + 1) + '_slat_' + (i + 1));
+  }
+}
+// window / door glass with its own colour and grime: dirt browns it, dulls it and makes it harder to see through
+function glassMat(s, o, frosted) {
+  const dirt = Math.max(0, Math.min(1, o.glassDirt || 0)), base = frosted ? 0.88 : 0.28, op = Math.min(0.97, base + dirt * 0.6);
+  const m = M(s + (frosted ? '_glass_frosted' : '_glass'), o.glassColor || (frosted ? '#eef3f4' : '#bcd6de'), Math.min(1, (frosted ? 0.95 : 0.08) + dirt * 0.7), 0, { transparent: true, opacity: op, depthWrite: op > 0.5, side: THREE.DoubleSide });
+  if (dirt) m.color.lerp(srgb('#4a4334'), dirt * 0.6);
+  return m;
+}
+// straight round tube between two local points given in inches [x, up, z]
+function tube(g, a, b, r, mat, name, seg = 8) {
+  const A = new THREE.Vector3(...a).multiplyScalar(K), Bv = new THREE.Vector3(...b).multiplyScalar(K), dir = Bv.clone().sub(A), len = dir.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r * K, r * K, len, seg), mat); m.name = name;
+  m.position.copy(A.add(Bv).multiplyScalar(0.5)); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); g.add(m); return m;
+}
+// convex prism: polygon pts [a, b] swept from e0 to e1; map(a, b, e) gives local inches [x, up, z]
+// like prism, but every edge is rounded by r inches (upholstery, cushions). The outline keeps its size; the roundness is cut into it.
+function softPrism(g, pts, e0, e1, map, mat, name, r = 1) {
+  const sh = new THREE.Shape(); pts.forEach((q, i) => sh[i ? 'lineTo' : 'moveTo'](q[0], q[1])); sh.closePath();
+  const L = Math.abs(e1 - e0), lo = Math.min(e0, e1); r = Math.max(0.05, Math.min(r, L / 2 - 0.05));
+  const ex = new THREE.ExtrudeGeometry(sh, { depth: L - 2 * r, bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelOffset: -r, bevelSegments: 4, curveSegments: 4, steps: 1 });
+  const src = ex.attributes.position, pos = [], idx = [], seen = new Map(); // weld the points so the shading runs smoothly round the edges
+  for (let i = 0; i < src.count; i++) { const q = map(src.getX(i), src.getY(i), lo + r + src.getZ(i)).map(v => v * K), key = q.map(v => Math.round(v * 2e4)).join(','); let j = seen.get(key); if (j === undefined) { j = pos.length / 3; seen.set(key, j); pos.push(q[0], q[1], q[2]); } idx.push(j); }
+  ex.dispose(); let vol = 0; for (let i = 0; i < idx.length; i += 3) { const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3; vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]); }
+  if (vol < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } // keep faces pointing outward whichever way the outline was mapped
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat); m.name = name; g.add(m); return m;
+}
+const softBox = (g, w, h, d, x, y, z, mat, name, r) => softPrism(g, [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]], y - h / 2, y + h / 2, (a, b, e) => [a, e, b], mat, name, r);
+function prism(g, pts, e0, e1, map, mat, name) {
+  const P = (q, e) => map(q[0], q[1], e).map(v => v * K), out = [], n = pts.length;
+  for (let i = 1; i < n - 1; i++) { out.push(P(pts[0], e0), P(pts[i], e0), P(pts[i + 1], e0), P(pts[0], e1), P(pts[i + 1], e1), P(pts[i], e1)); }
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; out.push(P(a, e0), P(b, e0), P(b, e1), P(a, e0), P(b, e1), P(a, e1)); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(out.flat(), 3)); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat); m.name = name; g.add(m); return m;
+}
+// built fixtures (described, not in the measured shell file): they sit under Fixtures and do not move
+function addFixture(id, name, kind, at, build) {
+  const grp = new THREE.Group(); grp.name = slug(id); grp.position.copy(toW(at[0], at[1], at[2])); build(grp, slug(id));
+  grp.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  nodes.set(id, { id, kind, name, obj: grp, parent: kind === 'shell' ? 'f-shell' : 'f-fix' }); (kind === 'shell' ? shellRoot : fixRoot).add(grp);
+}
+{
+  const brass = M('gas_hookup_brass', '#c9a24a', 0.35, 0.4), iron = M('gas_hookup_iron', '#4a4d55', 0.6, 0.3), yellow = M('gas_valve_key', '#e0b21e', 0.5), copper = M('water_hookup_copper', '#b87a4b', 0.4, 0.4), blue = M('water_valve_handle', '#3f74b5', 0.5), foam = M('pipe_foam_wrap', '#5a5d63', 0.95);
+  // Gas valve on the flue face that looks toward the window wall: 5 in back from the flue's front, centred 2 in under the band molding.
+  // 1.5 in pipe, then a large valve with a square turn key; 5 in out in all. Local +z points out of the face.
+  addFixture('gas_hookup', 'Gas valve', 'shell', [14.5, 48, 43], (g, s) => {
+    for (const [r, len, mat, nm] of [[1.5, 0.3, iron, 'flange'], [0.75, 2.5, iron, 'pipe']]) { const c = C(g, r, len, 0, 0, len / 2, mat, s + '_' + nm, 20); c.rotation.x = Math.PI / 2; }
+    B(g, 2.6, 2.6, 2.5, 0, 0, 3.75, brass, s + '_valve');
+    B(g, 1.2, 1.1, 1.2, 0, 1.85, 3.75, yellow, s + '_valve_square_key');
+    B(g, 1.5, 1.5, 1.5, 0, 0, 5.75, iron, s + '_tee');
+    // old oven branch: steps off the tee to the room side, then doubles back about 5 in toward the flue, ending in its valve
+    const el = C(g, 0.5, 2.6, 1.3, 0, 5.75, iron, s + '_oven_branch_elbow', 12); el.rotation.z = Math.PI / 2;
+    const br = C(g, 0.5, 5, 2.6, 0, 3.25, iron, s + '_oven_branch', 12); br.rotation.x = Math.PI / 2;
+    B(g, 1.8, 1.8, 1.8, 2.9, 0, 1.2, brass, s + '_oven_valve');
+    B(g, 0.9, 0.8, 0.9, 2.9, 1.3, 1.2, yellow, s + '_oven_valve_key');
+  });
+  // Water valve on the flue wall: 11 in toward the window wall from the flue, 14 in above the band molding, 8 in out, round hose-style handle
+  addFixture('water_valve_wall', 'Water valve (wall)', 'shell', [0, 37, 63], (g, s) => {
+    g.rotation.y = Math.PI / 2; // local +z now points out of the flue wall into the room
+    const c = C(g, 0.5, 8, 0, 0, 4, copper, s + '_pipe', 12); c.rotation.x = Math.PI / 2;
+    B(g, 1.6, 1.6, 2, 0, 0, 6.5, copper, s + '_body');
+    C(g, 0.3, 1.2, 0, 1.2, 6.5, copper, s + '_stem', 8);
+    C(g, 1.7, 0.35, 0, 1.9, 6.5, blue, s + '_round_handle', 8);
+  });
+  // Below the band molding the walls are a different surface from above it. Thin panels sit on each wall face from the floor to the
+  // molding, broken at door and window trim, as one "Wainscot" row so it takes its own material.
+  addFixture('wainscot', 'Wainscot (below the molding)', 'shell', [CX, CY, 0], (g, s) => {
+    const mat = M('wainscot', '#d2ccbd', 0.75), t = 0.12;
+    const pan = (x0, x1, y0, y1, z0, z1, nm, side) => { const m = new THREE.Mesh(new THREE.BoxGeometry((x1 - x0) * K, (z1 - z0) * K, (y1 - y0) * K), mat); m.name = s + '_' + nm; m.userData.side = side; m.position.copy(toW((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)); g.add(m); }; // side: hides with that wall
+    for (const [a, b, zt] of [[0, 6, 45], [6, 59, 17.5], [59, 68, 45], [108, 132, 45]]) pan(a, b, 0, t, 0, zt, 'window_wall', 3);          // wall with the big window and bed-room door
+    for (const [a, b] of [[0, 21], [69, 163]]) pan(132 - t, 132, a, b, 0, 45, 'hall_wall', 2);                                              // hall wall, either side of the door
+    for (const [a, b] of [[0, 48], [68.5, 156]]) pan(0, t, a, b, 0, 45, 'flue_wall', 4);                                                   // flue wall, either side of the flue
+    pan(0, 46.5, 156 - t, 156, 0, 42.5, 'sink_wall', 1); pan(87.5, 87.5 + t, 156, 163, 0, 45, 'sink_wall_step', 1);                           // sink wall up to the window trim, and the step by the back-room door
+  });
+  // the flue itself is painted brick below the molding, not slats
+  addFixture('flue_brick', 'Flue brick (below the molding)', 'shell', [CX, CY, 0], (g, s) => {
+    const mat = M('flue_brick', '#f2f0ea', 0.6), t = 0.14;
+    const pan = (x0, x1, y0, y1, nm) => { const m = new THREE.Mesh(new THREE.BoxGeometry((x1 - x0) * K, 45 * K, (y1 - y0) * K), mat); m.name = s + '_' + nm; m.position.copy(toW((x0 + x1) / 2, (y0 + y1) / 2, 22.5)); g.add(m); };
+    pan(0, 19.5 + t, 48 - t, 48, 'south'); pan(19.5, 19.5 + t, 48, 68.5, 'front'); pan(0, 19.5 + t, 68.5, 68.5 + t, 'north');
+  });
+  // Victorian trim: the measured band and casings are flat boards, so these beads give them a profile. A raised back band on the outer
+  // edge and a smaller bead on the inner edge of every casing; a cap and a base bead along the band molding. One row, one material.
+  addFixture('trim_profile', 'Molding profile (beads on the trim)', 'shell', [CX, CY, 0], (g, s) => {
+    const mat = M('trim_profile', '#f9f8f3', 0.6);
+    // a wall face: runs along x at y = c (ax 'x') or along y at x = c (ax 'y'); n = which way it faces; side = wall it hides with
+    const strip = (W, a0, a1, z0, z1, proud, nm) => { if (a1 - a0 <= 0.01 || z1 - z0 <= 0.01) return; const lo = Math.min(W.c, W.c + W.n * proud), hi = Math.max(W.c, W.c + W.n * proud);
+      const m = new THREE.Mesh(W.ax === 'x' ? new THREE.BoxGeometry((a1 - a0) * K, (z1 - z0) * K, (hi - lo) * K) : new THREE.BoxGeometry((hi - lo) * K, (z1 - z0) * K, (a1 - a0) * K), mat);
+      m.name = s + '_' + nm; m.userData.side = W.side; m.position.copy(W.ax === 'x' ? toW((a0 + a1) / 2, (lo + hi) / 2, (z0 + z1) / 2) : toW((lo + hi) / 2, (a0 + a1) / 2, (z0 + z1) / 2)); g.add(m); };
+    const W3 = { ax: 'x', c: 0, n: 1, side: 3 }, W1 = { ax: 'x', c: 156, n: -1, side: 1 }, W1b = { ax: 'x', c: 163, n: -1, side: 1 }, W2 = { ax: 'y', c: 132, n: -1, side: 2 }, W4 = { ax: 'y', c: 0, n: 1, side: 4 };
+    const FS = { ax: 'x', c: 48, n: -1 }, FF = { ax: 'y', c: 19.5, n: 1 }, FN = { ax: 'x', c: 68.5, n: 1 }, ST = { ax: 'y', c: 87.5, n: 1, side: 1 };
+    const casing = (W, a0, a1, o0, o1, zb, zo0, zo1, z1, nm) => { const BB = 1.2, BP = 1.3, IB = 0.7, IP = 1.05;
+      strip(W, a0, a0 + BB, zb, z1, BP, nm + '_backband'); strip(W, a1 - BB, a1, zb, z1, BP, nm + '_backband'); strip(W, a0, a1, z1 - BB, z1, BP, nm + '_backband'); if (zb > 0) strip(W, a0, a1, zb, zb + BB, BP, nm + '_backband');
+      strip(W, o0 - IB, o0, zo0, zo1 + IB, IP, nm + '_bead'); strip(W, o1, o1 + IB, zo0, zo1 + IB, IP, nm + '_bead'); strip(W, o0 - IB, o1 + IB, zo1, zo1 + IB, IP, nm + '_bead'); if (zo0 > 0) strip(W, o0 - IB, o1 + IB, zo0 - IB, zo0, IP, nm + '_bead'); };
+    casing(W3, 6, 59, 12, 53, 19, 25, 94, 100, 'big_window'); casing(W3, 68, 108, 74, 102, 0, 0, 80, 86, 'bed_door');
+    casing(W2, 21, 69, 27, 63, 0, 0, 80, 86, 'hall_door');
+    casing(W1, 0, 46.5, 5, 41, 42.5, 48.5, 94.5, 100.5, 'sink_window'); casing(W1, 46.5, 86.5, 52.5, 80.5, 0, 0, 80, 86, 'pantry_door');
+    casing(W1b, 87.5, 132, 93.5, 128.5, 0, 0, 80, 110.5, 'back_door');
+    for (const [W, a0, a1] of [[W3, 0, 6], [W3, 59, 68], [W3, 108, 132], [W2, 0, 21], [W2, 69, 163], [W4, 0, 48], [W4, 68.5, 156], [FS, 0, 19.5], [FF, 48, 68.5], [FN, 0, 19.5], [ST, 156, 163]]) {
+      strip(W, a0, a1, 48.2, 49, 1.35, 'band_cap'); strip(W, a0, a1, 45, 45.7, 1.05, 'band_base'); strip(W, a0, a1, 46.5, 47.3, 0.95, 'band_bead');
+    }
+  });
+  // the fixed pane over the back-room door (the two opening windows are sash-window objects)
+  addFixture('transom_glass', 'Transom glass (over back-room door)', 'shell', [CX, CY, 0], (g, s) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(35 * K, 19.5 * K, 0.25 * K), M('transom_glass', '#bcd6de', 0.08, 0, { transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+    m.name = s; m.userData.side = 1; m.position.copy(toW(111, 166, 94.75)); m.renderOrder = 2; g.add(m);
+  });
+  // Water hookup in the floor, tight to the old tank: 22 in from the room's corner at the window wall, 3 in off the flue wall
+  addFixture('water_hookup', 'Water hookup (floor)', 'shell', [3, 22, 0], (g, s) => {
+    C(g, 1.6, 0.3, 0, 0.15, 0, iron, s + '_floor_collar', 16);
+  });
+}
+BUILD.tankless_c = BUILD.tankless; // same drawing, the condensing unit's size
+// ---------- material presets, textures and per-piece overrides ----------
+const MAT_PRESETS = {
+  paint: { label: 'Paint', rough: 0.6, metal: 0 }, wood: { label: 'Wood', rough: 0.7, metal: 0, tex: 'wood' }, vinyl: { label: 'Vinyl', rough: 0.45, metal: 0 },
+  tile: { label: 'Tile', rough: 0.3, metal: 0, tex: 'tile' }, steel: { label: 'Stainless steel', rough: 0.3, metal: 0.4, color: '#b9bec6' }, metal: { label: 'Painted metal', rough: 0.5, metal: 0.3 },
+  leather: { label: 'Leather', rough: 0.55, metal: 0 }, fabric: { label: 'Fabric', rough: 0.95, metal: 0 }, glass: { label: 'Glass', rough: 0.08, metal: 0, opacity: 0.28 }, frosted: { label: 'Frosted glass', rough: 0.95, metal: 0, opacity: 0.85 },
+};
+// Procedural textures. Each entry: [canvas pixels, inches covered by one repeat, bump strength]. The large ones cover 5 to 12 ft per
+// repeat and scatter their dirt, chips and scuffs once across that whole area, so wear never shows up as a repeating tile.
+const TEX = {
+  brick: [512, 32, 1.1],
+  tile: [256, 4, 0], wood: [256, 5, 0], chipped: [256, 10, 0],
+  slats: [1024, 128, 0.5], slats_plain: [256, 3.5, 0.4], whitewash: [512, 64, 0.25], whitewash_worn: [512, 64, 0.3], whitewash_bad: [512, 64, 0.35],
+  checker: [1024, 144, 0.2], leather: [512, 20, 0.7], fabric: [128, 1.5, 0.5], plaster: [512, 48, 0.8], dimple: [64, 1.5, 0.6], brushed: [512, 24, 0.12],
+};
+const TEX_LABEL = { brick: 'Painted brick', tile: 'Tile grid', wood: 'Wood grain', chipped: 'Chipped paint (small repeat)', slats: 'Whitewashed slats, worn', slats_plain: 'Plain slats', whitewash: 'Old whitewash, dinked', whitewash_worn: 'Whitewash, worn', whitewash_bad: 'Whitewash, wrecked',
+  checker: 'Vinyl checker, chipped corners', leather: 'Leather, pebbled', fabric: 'Woven fabric', plaster: 'Wall texture, slight', dimple: 'Dimpled metal', brushed: 'Brushed steel' };
+const TEX_SIZE = Object.fromEntries(Object.entries(TEX).map(([k, v]) => [k, v[1]]));
+const texCanvas = {}, texHeight = {}, texDerived = {}, texCache = new Map();
+function procCanvas(kind) {
+  if (texCanvas[kind]) return texCanvas[kind];
+  const N = (TEX[kind] || [256])[0], c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+  let seed = 7 + kind.length * 131; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, R = (a, b) => a + rnd() * (b - a);
+  const blob = (cx, cy, r, fill, sx = 1.4, sy = 0.8) => { const n = 5 + Math.floor(rnd() * 4); x.fillStyle = fill; x.beginPath(); for (let k = 0; k < n; k++) { const a = k / n * 6.2832, rr = r * R(0.45, 1.2); x[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rr * sx, cy + Math.sin(a) * rr * sy); } x.closePath(); x.fill(); };
+  const soft = (cx, cy, r, rgb, a) => { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); };
+  const stroke = (x0, y0, x1, y1, style, w = 1) => { x.strokeStyle = style; x.lineWidth = w; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); };
+  const brown = () => 'rgba(' + (R(96, 138) | 0) + ',' + (R(66, 92) | 0) + ',' + (R(40, 58) | 0) + ',' + R(0.75, 1).toFixed(2) + ')';
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, N, N);
+  if (kind === 'tile') { x.strokeStyle = '#8f9399'; x.lineWidth = 8; x.strokeRect(0, 0, N, N); }
+  else if (kind === 'chipped') { for (let i = 0; i < 46; i++) blob(R(0, N), R(0, N), R(3, 16), brown()); for (let i = 0; i < 500; i++) { x.fillStyle = 'rgba(60,50,38,' + R(0.08, 0.33).toFixed(2) + ')'; x.fillRect(R(0, N), R(0, N), R(1, 3), R(1, 3)); } }
+  else if (kind === 'wood') { for (let i = 0; i < 90; i++) { const y = R(0, N); x.strokeStyle = 'rgba(70,45,20,' + R(0.05, 0.21).toFixed(3) + ')'; x.lineWidth = R(0.6, 2.8); x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(80, y + R(-3, 3), 170, y + R(-3, 3), N, y); x.stroke(); } x.strokeStyle = 'rgba(50,30,12,0.55)'; x.lineWidth = 3; x.strokeRect(0, 0, N, N); }
+  else if (kind === 'slats_plain') { // one vertical board per repeat: a dark groove down the edge, a soft bevel beside it, faint streaks down the face
+    for (let i = 0; i < 26; i++) { const u = R(20, 236); stroke(u, 0, u + R(-2, 2), N, 'rgba(90,80,60,' + R(0.04, 0.12).toFixed(3) + ')', R(1, 4)); }
+    x.fillStyle = 'rgba(40,36,28,0.85)'; x.fillRect(0, 0, 7, N); x.fillStyle = 'rgba(40,36,28,0.28)'; x.fillRect(7, 0, 7, N); x.fillStyle = 'rgba(40,36,28,0.2)'; x.fillRect(N - 8, 0, 8, N);
+  }
+  else if (kind === 'slats') { // whitewashed boards 3.5 in wide over 128 in: grooves, wood showing through, chips to brown, grime that thickens toward the floor
+    const nb = 36, bw = N / nb;
+    for (let b = 0; b < nb; b++) { const t = R(232, 248) | 0; x.fillStyle = 'rgb(' + t + ',' + (t - 3) + ',' + (t - 11) + ')'; x.fillRect(b * bw, 0, bw + 1, N);
+      for (let k = 0; k < 3; k++) { const u = b * bw + R(4, bw - 3); stroke(u, 0, u + R(-2, 2), N, 'rgba(120,98,70,' + R(0.05, 0.13).toFixed(3) + ')', R(0.6, 1.6)); } }
+    for (let b = 0; b < nb; b++) { x.fillStyle = 'rgba(30,26,20,0.92)'; x.fillRect(b * bw, 0, 2, N); x.fillStyle = 'rgba(30,26,20,0.25)'; x.fillRect(b * bw + 2, 0, 2.5, N); }
+    const g = x.createLinearGradient(0, N * 0.5, 0, N); g.addColorStop(0, 'rgba(72,60,42,0)'); g.addColorStop(1, 'rgba(72,60,42,0.2)'); x.fillStyle = g; x.fillRect(0, N * 0.5, N, N * 0.5);
+    for (let i = 0; i < 16; i++) soft(R(0, N), N - Math.pow(rnd(), 1.6) * N, R(30, 130), '62,52,36', R(0.05, 0.11).toFixed(2));
+    for (let i = 0; i < 34; i++) blob(R(0, N), N - Math.pow(rnd(), 1.5) * N, R(2, 7), brown(), 0.8, 1.5);
+    for (let i = 0; i < 24; i++) { const u = R(0, N), v = R(N * 0.25, N); stroke(u, v, u + R(-26, 26), v + R(-5, 5), 'rgba(50,46,40,' + R(0.1, 0.22).toFixed(2) + ')', R(1, 2.5)); }
+  }
+  else if (kind.startsWith('whitewash')) { // whitewash over wood: grain ghosting through, thin patches, chips down to brown, scuffs. Sparse on trim, heavy on the wrecked door
+    const chips = { whitewash: 26, whitewash_worn: 16, whitewash_bad: 46 }[kind], patches = { whitewash: 2, whitewash_worn: 3, whitewash_bad: 8 }[kind]; // occasional chips, nicks and scuffs
+    x.fillStyle = '#fcfbf8'; x.fillRect(0, 0, N, N);
+    for (let i = 0; i < 150; i++) { const y = R(0, N); x.strokeStyle = 'rgba(128,108,84,' + R(0.03, 0.09).toFixed(3) + ')'; x.lineWidth = R(0.6, 1.8); x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(N * 0.3, y + R(-4, 4), N * 0.7, y + R(-4, 4), N, y); x.stroke(); }
+    for (let i = 0; i < patches; i++) soft(R(0, N), R(0, N), R(30, 110), '150,116,80', R(0.14, 0.3).toFixed(2));
+    for (let i = 0; i < chips; i++) blob(R(0, N), R(0, N), R(1.5, kind === 'whitewash' ? 5 : 7), kind === 'whitewash' ? brown() : brown().replace(/[\d.]+\)$/, R(0.35, 0.6).toFixed(2) + ')'), 1.6, 0.7); // door chips are fainter
+    for (let i = 0; i < 30 + chips / 4; i++) { const u = R(0, N), v = R(0, N); stroke(u, v, u + R(-22, 22), v + R(-8, 8), 'rgba(70,66,60,' + R(0.08, 0.2).toFixed(2) + ')', R(0.8, 2)); }
+  }
+  else if (kind === 'checker') { // 12 in black and white peel-and-stick tiles over 12 ft: every tile in place, some corners chipped to the dirty orange boards, whites scuffed
+    const nt = 12, T = N / nt, hc = document.createElement('canvas'); hc.width = hc.height = N; const hx = hc.getContext('2d'); // hx: the surface relief, drawn alongside the colour
+    hx.fillStyle = '#d8d8d8'; hx.fillRect(0, 0, N, N);
+    for (let i = 0; i < nt; i++) for (let j = 0; j < nt; j++) { const v = (i + j) % 2 ? R(24, 34) | 0 : R(222, 236) | 0; x.fillStyle = (i + j) % 2 ? 'rgb(' + v + ',' + v + ',' + (v + 2) + ')' : 'rgb(' + v + ',' + (v - 3) + ',' + (v - 11) + ')'; x.fillRect(i * T, j * T, T + 1, T + 1); }
+    for (let i = 0; i < 9000; i++) { const u = R(0, N), v = R(0, N), r = R(1, 3), lt = rnd() < 0.5, a = R(0.02, 0.06); x.fillStyle = 'rgba(' + (lt ? '255,255,255' : '0,0,0') + ',' + a.toFixed(3) + ')'; x.fillRect(u, v, r, r); hx.fillStyle = 'rgba(' + (lt ? '255,255,255' : '0,0,0') + ',' + (a * 4).toFixed(3) + ')'; hx.fillRect(u, v, r, r); } // slight embossed grain
+    for (let i = 0; i <= nt; i++) for (const c2 of [x, hx]) { c2.strokeStyle = c2 === x ? 'rgba(8,8,8,0.55)' : 'rgba(60,60,60,0.9)'; c2.lineWidth = c2 === x ? 1 : 2; c2.beginPath(); c2.moveTo(i * T, 0); c2.lineTo(i * T, N); c2.moveTo(0, i * T); c2.lineTo(N, i * T); c2.stroke(); }
+    const wood = () => 'rgb(' + (R(168, 200) | 0) + ',' + (R(94, 118) | 0) + ',' + (R(40, 58) | 0) + ')';
+    for (let i = 0; i < nt; i++) for (let j = 0; j < nt; j++) if (rnd() < 0.2) { // a chipped corner on about one tile in five, the same shape in colour and in relief
+      const cx = i * T + (rnd() < 0.5 ? R(0, 3) : R(T - 3, T)), cy = j * T + (rnd() < 0.5 ? R(0, 3) : R(T - 3, T)), r = R(4, 11), n = 6, pts = []; for (let k = 0; k < n; k++) { const a = k / n * 6.2832, rr = r * R(0.5, 1.2); pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]); }
+      const col = wood(); for (const c2 of [x, hx]) { c2.fillStyle = c2 === x ? col : '#6a6a6a'; c2.beginPath(); pts.forEach((q, k) => c2[k ? 'lineTo' : 'moveTo'](q[0], q[1])); c2.closePath(); c2.fill(); }
+    }
+    for (let i = 0; i < nt; i++) for (let j = 0; j < nt; j++) if ((i + j) % 2 === 0) for (let k = 0, n = Math.floor(R(1, 5)); k < n; k++) { const u = i * T + R(4, T - 4), v = j * T + R(4, T - 4), u2 = u + R(-16, 16), v2 = v + R(-16, 16), a = R(0.1, 0.24), lw = R(0.8, 2);
+      stroke(u, v, u2, v2, 'rgba(60,58,54,' + a.toFixed(2) + ')', lw); hx.strokeStyle = 'rgba(90,90,90,' + (a * 1.5).toFixed(2) + ')'; hx.lineWidth = lw; hx.beginPath(); hx.moveTo(u, v); hx.lineTo(u2, v2); hx.stroke(); } // scuffs show on the white, and dull it
+    for (let i = 0; i < 60; i++) { const u = R(0, N), v = R(0, N); stroke(u, v, u + R(-14, 14), v + R(-14, 14), 'rgba(190,188,182,' + R(0.06, 0.14).toFixed(2) + ')', R(0.8, 1.6)); }
+    for (let i = 0; i < 14; i++) soft(R(0, N), R(0, N), R(50, 150), '54,44,30', R(0.05, 0.1).toFixed(2));
+    texHeight[kind] = hc;
+  }
+  else if (kind === 'brick') { // painted running-bond brick over 32 in: 8 in bricks, 12 courses, mortar joints sunk a little; drawn white so the colour tints it
+    const hc = document.createElement('canvas'); hc.width = hc.height = N; const hx = hc.getContext('2d'), rows = 12, ch = N / rows, bl = N / 4, j = N * 0.4 / 32;
+    x.fillStyle = '#d9d7d0'; x.fillRect(0, 0, N, N); hx.fillStyle = '#5a5a5a'; hx.fillRect(0, 0, N, N);
+    for (let r = 0; r < rows; r++) for (let b = -1; b < 5; b++) { const bx = b * bl + (r % 2 ? bl / 2 : 0) + j / 2, by = r * ch + j / 2, w = bl - j, h = ch - j, v = R(238, 252) | 0, hv = R(200, 232) | 0;
+      for (const off of [0, N, -N]) { x.fillStyle = 'rgb(' + v + ',' + (v - 1) + ',' + (v - 5) + ')'; x.fillRect(bx + off, by, w, h); hx.fillStyle = 'rgb(' + hv + ',' + hv + ',' + hv + ')'; hx.fillRect(bx + off, by, w, h); } }
+    for (let i = 0; i < 5200; i++) { const u = R(0, N), v = R(0, N), r = R(0.6, 2.2), dk = rnd() < 0.6; x.fillStyle = 'rgba(' + (dk ? '90,84,74' : '255,255,255') + ',' + R(0.03, 0.09).toFixed(3) + ')'; x.fillRect(u, v, r, r); hx.fillStyle = 'rgba(' + (dk ? '0,0,0' : '255,255,255') + ',' + R(0.08, 0.22).toFixed(3) + ')'; hx.fillRect(u, v, r * 1.5, r * 1.5); } // pitted brick face under the paint
+    for (let i = 0; i < 9; i++) soft(R(0, N), R(0, N), R(40, 120), '70,62,50', R(0.03, 0.07).toFixed(2));
+    texHeight[kind] = hc;
+  }
+  else if (kind === 'leather') { // pebbled hide: tight grain everywhere, a few long creases, slightly darker where it has worn
+    x.fillStyle = '#efefef'; x.fillRect(0, 0, N, N);
+    for (let i = 0; i < 9000; i++) { const u = R(0, N), v = R(0, N), r = R(1.2, 3.4); x.fillStyle = 'rgba(' + (rnd() < 0.55 ? '0,0,0' : '255,255,255') + ',' + R(0.05, 0.16).toFixed(3) + ')'; x.beginPath(); x.arc(u, v, r, 0, 6.2832); x.fill(); }
+    for (let i = 0; i < 26; i++) { const u = R(0, N), v = R(0, N); x.strokeStyle = 'rgba(0,0,0,' + R(0.1, 0.24).toFixed(2) + ')'; x.lineWidth = R(0.8, 1.8); x.beginPath(); x.moveTo(u, v); x.bezierCurveTo(u + R(-60, 60), v + R(-30, 30), u + R(-90, 90), v + R(-50, 50), u + R(-130, 130), v + R(-70, 70)); x.stroke(); }
+    for (let i = 0; i < 9; i++) soft(R(0, N), R(0, N), R(50, 140), '0,0,0', R(0.05, 0.12).toFixed(2));
+  }
+  else if (kind === 'fabric') { // plain weave
+    x.fillStyle = '#f2f2f2'; x.fillRect(0, 0, N, N);
+    for (let i = 0; i < N; i += 4) { x.fillStyle = 'rgba(0,0,0,0.10)'; x.fillRect(i, 0, 1, N); x.fillRect(0, i, N, 1); x.fillStyle = 'rgba(255,255,255,0.10)'; x.fillRect(i + 2, 0, 1, N); x.fillRect(0, i + 2, N, 1); }
+  }
+  else if (kind === 'plaster') { // barely-there unevenness for a painted wall: fine speckle plus a few broad roller bands
+    x.fillStyle = '#f1f1f1'; x.fillRect(0, 0, N, N);
+    for (let i = 0; i < 26; i++) { const u = R(0, N); x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '255,255,255' : '190,190,190') + ',' + R(0.04, 0.1).toFixed(3) + ')'; x.fillRect(u, 0, R(18, 60), N); }
+    for (let i = 0; i < 5200; i++) { x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '255,255,255' : '150,150,150') + ',' + R(0.04, 0.12).toFixed(3) + ')'; const r = R(1, 4); x.fillRect(R(0, N), R(0, N), r, r); }
+  }
+  else if (kind === 'dimple') { x.fillStyle = '#f4f4f4'; x.fillRect(0, 0, N, N); for (const [cx, cy] of [[16, 16], [48, 16], [0, 48], [32, 48], [64, 48]]) soft(cx, cy, 11, '0,0,0', 0.5); }
+  else if (kind === 'brushed') { x.fillStyle = '#f0f0f0'; x.fillRect(0, 0, N, N); for (let i = 0; i < 1100; i++) { const y = R(0, N), u = R(-60, N); stroke(u, y, u + R(60, N), y, 'rgba(' + (rnd() < 0.5 ? '255,255,255' : '105,105,105') + ',' + R(0.04, 0.15).toFixed(3) + ')', 1); } }
+  return (texCanvas[kind] = c);
+}
+// From a pattern's relief (its own height drawing, or else its brightness) work out a normal map, so light catches grooves, chips and
+// grain properly, and a roughness map, so the low or scuffed spots are duller than the clean paint around them.
+function derivedMaps(kind) {
+  if (kind in texDerived) return texDerived[kind];
+  try { return (texDerived[kind] = buildDerived(kind)); } catch (e) { console.warn('No relief maps for ' + kind + ':', e && e.message); return (texDerived[kind] = null); } // colour still works without them
+}
+function buildDerived(kind) {
+  const src = procCanvas(kind), hsrc = texHeight[kind] || src, N = src.width; let px;
+  try { px = hsrc.getContext('2d').getImageData(0, 0, N, N).data; } catch (e) { px = null; }
+  if (!px || typeof px.length !== 'number' || px.length < N * N * 4) return null;
+  const h = new Float32Array(N * N); for (let i = 0; i < N * N; i++) h[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11) / 255;
+  const mkc = () => { const c = document.createElement('canvas'); c.width = c.height = N; return c; }, nc = mkc(), rc = mkc(), nx = nc.getContext('2d'), rx = rc.getContext('2d');
+  const ni = nx.createImageData(N, N), ri = rx.createImageData(N, N), k = 3.2;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const xl = (x + N - 1) % N, xr = (x + 1) % N, yu = (y + N - 1) % N, yd = (y + 1) % N, i = (y * N + x) * 4;
+    let dx = (h[y * N + xl] - h[y * N + xr]) * k, dy = (h[yd * N + x] - h[yu * N + x]) * k; const l = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+    ni.data[i] = (dx * l * 0.5 + 0.5) * 255; ni.data[i + 1] = (dy * l * 0.5 + 0.5) * 255; ni.data[i + 2] = (l * 0.5 + 0.5) * 255; ni.data[i + 3] = 255;
+    const r = (0.55 + 0.45 * (1 - h[y * N + x])) * 255; ri.data[i] = r; ri.data[i + 1] = r; ri.data[i + 2] = r; ri.data[i + 3] = 255; // clean = 0.55 of the material's roughness, low spots up to all of it
+  }
+  nx.putImageData(ni, 0, 0); rx.putImageData(ri, 0, 0);
+  return { normal: nc, rough: rc };
+}
+// Photographed surfaces (ambientCG, public domain; see textures/CREDITS.txt). span = inches one photo covers. Where color is set the photo
+// replaces the generated colour too; otherwise the generated colour, with its room-sized wear that never repeats, stays and the photo
+// supplies only the fine relief (and the sheen, where rough is set). ns = relief strength.
+const REAL = {
+  leather: { set: 'leather', span: 14, color: 1, rough: 1, ns: 3 }, brushed: { set: 'steel', span: 22, color: 1, rough: 1, ns: 1.6 }, wood: { set: 'wood', span: 30, color: 1, rough: 1, ns: 1.8 },
+  plaster: { set: 'plaster', span: 56, rough: 1, ns: 2 }, fabric: { set: 'fabric', span: 12, ns: 2 },
+  whitewash: { set: 'paintwood', span: 30, ns: 1.6 }, whitewash_worn: { set: 'paintwood', span: 30, ns: 1.8 }, whitewash_bad: { set: 'paintwood', span: 30, ns: 2.2 },
+};
+const realImg = {}; let realGen = 0; // realGen goes up once the photos are in, so everything is rebuilt with them
+const realFor = kind => { const rc = REAL[kind]; if (!rc || !realGen) return null; return realImg[rc.set + '_normal'] && (!rc.color || realImg[rc.set + '_color']) && (!rc.rough || realImg[rc.set + '_rough']) ? rc : null; };
+function loadRealTextures() {
+  let base = 'textures/'; try { const u = new URL('../textures/', import.meta.url); if (/^https?:$/.test(u.protocol)) base = u.href; } catch (e) {}
+  const files = new Set(); for (const rc of Object.values(REAL)) { files.add(rc.set + '_normal'); if (rc.color) files.add(rc.set + '_color'); if (rc.rough) files.add(rc.set + '_rough'); }
+  let left = files.size; const done = () => { if (--left) return; if (!Object.keys(realImg).length) return; realGen++; texCache.clear(); syncAllObjects(); applyAllNodeMats(); };
+  for (const f of files) { try { new THREE.ImageLoader().load(base + f + '.jpg', img => { realImg[f] = img; done(); }, undefined, () => done()); } catch (e) { done(); } } // a photo that fails to load just leaves that surface on its generated texture
+}
+// colour, normal and roughness textures for a pattern at a given turn and shift; shared by every piece that uses the same combination
+function texSet(kind, rot = 0, ox = 0, oy = 0) {
+  const key = [kind, rot, ox, oy].join('|'); if (texCache.has(key)) return texCache.get(key);
+  const dress = (t, srgbSpace, rp = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgbSpace ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.rotation = rot * D2R; t.offset.set(ox, oy); t.repeat.set(rp, rp); t.userData.shared = true; return t; };
+  const mkT = (canvas, srgbSpace) => dress(new THREE.CanvasTexture(canvas), srgbSpace);
+  const mkI = (name, srgbSpace, rp) => { const t = dress(new THREE.Texture(realImg[name]), srgbSpace, rp); try { t.anisotropy = Math.min(8, R.capabilities.getMaxAnisotropy()); } catch (e) {} t.needsUpdate = true; return t; };
+  const rc = realFor(kind), d = TEX[kind][2] && !(rc && rc.rough) ? derivedMaps(kind) : null, set = { real: rc };
+  const rp = rc ? (rc.color ? 1 : TEX[kind][1] / rc.span) : 1; // photo maps repeat more often than a room-sized generated colour under them
+  set.map = rc && rc.color ? mkI(rc.set + '_color', true, 1) : mkT(procCanvas(kind), true);
+  set.normalMap = rc ? mkI(rc.set + '_normal', false, rp) : d ? mkT(d.normal, false) : null;
+  set.roughnessMap = rc && rc.rough ? mkI(rc.set + '_rough', false, rp) : d ? mkT(d.rough, false) : null;
+  texCache.set(key, set); return set;
+}
+// hang a texture set on a material. With a roughness map the material's own roughness is raised so clean areas keep the finish asked for.
+function applyTex(mat, kind, rot, ox, oy, strength = 1) {
+  const set = texSet(kind, rot, ox, oy); mat.map = set.map; mat.bumpMap = null;
+  const ns = set.real ? set.real.ns * strength : TEX[kind][2] * 1.5 * strength;
+  mat.normalMap = set.normalMap; if (set.normalMap) mat.normalScale.set(ns, ns);
+  mat.roughnessMap = set.roughnessMap; mat.userData.rough = mat.roughness; if (set.roughnessMap) mat.roughness = Math.min(1, mat.roughness / 0.55);
+  mat.userData.texInches = set.real && set.real.color ? set.real.span : TEX[kind][1];
+}
+function clearTex(mat) { if (mat.userData.rough !== undefined) { if (mat.roughnessMap) mat.roughness = mat.userData.rough; delete mat.userData.rough; } mat.map = null; mat.bumpMap = null; mat.normalMap = null; mat.roughnessMap = null; }
+// put one of the procedural textures on a material a builder is making; rot turns the pattern, bump scales its relief
+function texMat(mat, kind, opt = {}) {
+  if (!state.texOn || !TEX[kind] || (opt.realOnly && !realFor(kind))) return mat;
+  applyTex(mat, kind, opt.rot || 0, 0, 0, opt.bump ?? 1);
+  if (opt.inches) mat.userData.texInches = opt.inches;
+  return mat;
+}
+function makeTexture(id) { // a picture the user supplied: one fresh colour texture per use
+  let t = null;
+  if (id && id.startsWith('img:') && state.textures[id.slice(4)]) t = new THREE.TextureLoader().load(state.textures[id.slice(4)]);
+  if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; }
+  return t;
+}
+// box-projected UVs in inches so a texture tiles at a real size on any piece
+function boxUV(geo, inches) {
+  const pos = geo.attributes.position; if (!geo.attributes.normal) geo.computeVertexNormals();
+  const nor = geo.attributes.normal, uv = new Float32Array(pos.count * 2), k = 1 / (K * Math.max(0.25, inches));
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i)), x = pos.getX(i) * k, y = pos.getY(i) * k, z = pos.getZ(i) * k;
+    if (ax >= ay && ax >= az) { uv[i * 2] = z; uv[i * 2 + 1] = y; } else if (ay >= az) { uv[i * 2] = x; uv[i * 2 + 1] = z; } else { uv[i * 2] = x; uv[i * 2 + 1] = y; }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+function styleMat(mat, sp) {
+  const P = MAT_PRESETS[sp.preset], had = mat.roughnessMap;
+  if (had && mat.userData.rough !== undefined) mat.roughness = mat.userData.rough; // work on the finish itself, not the value raised for the roughness map
+  if (P) {
+    mat.roughness = P.rough; mat.metalness = P.metal;
+    if (P.opacity !== undefined) { mat.transparent = true; mat.opacity = P.opacity; mat.depthWrite = P.opacity > 0.5; } else { mat.transparent = false; mat.opacity = 1; mat.depthWrite = true; }
+    if (P.color && !sp.color) mat.color.copy(srgb(P.color));
+  }
+  if (sp.color) mat.color.copy(srgb(sp.color));
+  if (sp.gloss !== undefined && isFinite(sp.gloss)) mat.roughness = 1 - 0.95 * Math.max(0, Math.min(1, sp.gloss));
+  if (sp.dirt > 0) { mat.color.lerp(srgb('#3b3228'), Math.min(1, sp.dirt) * 0.55); mat.roughness = Math.min(1, mat.roughness + sp.dirt * 0.3); if (mat.transparent) { mat.opacity = Math.min(0.97, mat.opacity + sp.dirt * 0.6); mat.depthWrite = mat.opacity > 0.5; } }
+  const tx = sp.tex ?? (P && P.tex);
+  if (tx !== undefined || !state.texOn) { // a texture choice replaces whatever the piece was built with; no choice keeps it
+    const r0 = mat.roughness; clearTex(mat); mat.roughness = r0;
+    if (tx && tx !== 'none' && state.texOn) {
+      if (TEX[tx]) applyTex(mat, tx, sp.rot || 0, sp.ox || 0, sp.oy || 0);
+      else { const t = makeTexture(tx); if (t) { t.offset.set(sp.ox || 0, sp.oy || 0); t.rotation = (sp.rot || 0) * D2R; mat.map = t; mat.userData.texInches = 12; } }
+    }
+  } else if (had) { mat.userData.rough = mat.roughness; mat.roughness = Math.min(1, mat.roughness / 0.55); } // kept the built-in texture: raise for its roughness map again
+  mat.needsUpdate = true;
+}
+const texInches = (sp, mat) => sp.scale > 0 ? sp.scale : TEX_SIZE[sp.tex ?? MAT_PRESETS[sp.preset]?.tex] || (mat && mat.userData.texInches) || 12;
+// o.mat styles the whole object; o.parts[meshName] styles one named piece on top of that
+const pkey = (o, meshName) => { const pre = slug(o.name) + '_'; return meshName.startsWith(pre) ? meshName.slice(pre.length) : meshName; };
+function applyMats(o, g) {
+  if (!o.mat && !o.parts) return;
+  const made = new Map();
+  g.traverse(m => {
+    if (!m.isMesh || !m.material || !m.material.isMeshStandardMaterial) return;
+    const ps = o.parts && (o.parts[pkey(o, m.name)] || o.parts[m.name]), sp = ps ? { ...(o.mat || {}), ...ps } : o.mat;
+    if (!sp || !Object.keys(sp).length) return;
+    const key = m.material.uuid + '|' + (ps ? m.name : '');
+    let mat = made.get(key);
+    if (!mat) { mat = m.material.clone(); mat.clippingPlanes = CLIP; mat.name = m.material.name; styleMat(mat, sp); made.set(key, mat); }
+    m.material = mat;
+    if (mat.map) boxUV(m.geometry, texInches(sp, mat));
+    if (mat.transparent && mat.opacity < 0.5) { m.userData.noShadow = true; m.renderOrder = 2; }
+  });
+}
+// Materials on the room itself (walls, floor, ceiling, molding, flue, fixtures): one spec per tree row, kept in state.shellMats
+function applyNodeMat(id) {
+  sceneRev++;
+  const n = nodes.get(id); if (!n) return;
+  const sp = state.shellMats[id], made = new Map(), on = sp && Object.keys(sp).length;
+  n.obj.traverse(m => {
+    if (!m.isMesh || !m.material) return;
+    if (!m.userData.baseMat) m.userData.baseMat = m.material;
+    else if (m.material !== m.userData.baseMat) { if (m.material.map && !m.material.map.userData.shared) m.material.map.dispose(); m.material.dispose(); m.material = m.userData.baseMat; }
+    if (!on || !m.material.isMeshStandardMaterial) return;
+    let mat = made.get(m.userData.baseMat.uuid);
+    if (!mat) { mat = m.userData.baseMat.clone(); mat.clippingPlanes = CLIP; mat.name = m.userData.baseMat.name; styleMat(mat, sp); made.set(m.userData.baseMat.uuid, mat); }
+    m.material = mat;
+    if (mat.map) boxUV(m.geometry, texInches(sp, mat));
+  });
+}
+const applyAllNodeMats = () => { for (const id of nodes.keys()) if (state.shellMats[id] || nodes.get(id).styled) { applyNodeMat(id); nodes.get(id).styled = !!state.shellMats[id]; } };
+// what the Material panel is editing right now: an object (or one picked piece of it), or a shell / fixture row
+function matTarget(create) {
+  const S = state.sel; if (!S) return null;
+  if (S.kind === 'object') { const o = sel(); if (!o) return null; const pn = curPart(); return { sp: create ? matSpec(o) : (pn ? o.parts && o.parts[pn] : o.mat) || {}, apply: () => syncObj(o) }; }
+  if (S.kind === 'shell' || S.kind === 'fixture') return { sp: state.shellMats[S.id] || (create ? (state.shellMats[S.id] = {}) : {}), apply: () => { applyNodeMat(S.id); nodes.get(S.id).styled = true; } };
+  return null;
+}
+const curPart = () => state.partSel && state.sel?.kind === 'object' && state.partSel.id === state.sel.id ? state.partSel.name : null;
+function matSpec(o) { const pn = curPart(); if (pn) { if (!o.parts) o.parts = {}; return o.parts[pn] || (o.parts[pn] = {}); } return o.mat || (o.mat = {}); }
+function setTexFromFile(file) { // shrink the picture, keep it with the layout, and tile it on the selected object or piece
+  if (!matTarget(false)) { toast('Select an object or a wall first, then add the image'); return; }
+  const rd = new FileReader();
+  rd.onload = () => { const im = new Image(); im.onload = () => {
+    const k = Math.min(1, 512 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const id = uid('t'); state.textures[id] = c.toDataURL('image/jpeg', 0.82);
+    const t = matTarget(true); if (!t) return;
+    t.sp.tex = 'img:' + id; if (!(t.sp.scale > 0)) t.sp.scale = 12;
+    if (!state.texOn) { state.texOn = true; const b = document.querySelector('#tTex'); if (b) b.classList.add('on'); syncAllObjects(); applyAllNodeMats(); }
+    t.apply(); commit(); renderAll(); toast('Texture applied. Set its tile size in the inspector.');
+  }; im.src = rd.result; };
+  rd.readAsDataURL(file);
+}
+const objGroups = new Map();
+const buildKey = o => [o.type, o.w, o.d, o.h, o.tiers, o.color, o.name, o.frameH, o.frameD, o.cols, o.rows, o.inS, o.inB, o.inT, o.gap, o.frosted, o.panel, (o.decks || []).join(','), o.plumbed, o.wheels, o.noDoors, o.left, o.right, o.tension, o.glassColor, o.glassDirt, o.open, o.type === 'pendant' ? o.z : '', o.mat || o.parts ? JSON.stringify([o.mat, o.parts]) : '', state.texOn, realGen, o.paintedGlass, o.worn, o.src ? o.src + (modelTpl.has(o.src) ? ':ready' : ':wait') + (o.up || 0) : '', o.rep ? o.rep + (modelTpl.has(o.rep) ? ':ready' : ':wait') + (o.repUp || 0) + '/' + (o.repRot || 0) : ''].join('|');
+function disposeTree(g) { g.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach(x => { if (x.map && !x.map.userData.shared) x.map.dispose(); x.dispose(); }); }); }
+function syncObj(o) {
+  sceneRev++;
+  let g = objGroups.get(o.id);
+  if (!g || g.userData.key !== buildKey(o)) {
+    if (g) { objRoot.remove(g); disposeTree(g); }
+    g = new THREE.Group(); const s = slug(o.name); g.name = s;
+    if (o.rep && modelTpl.has(o.rep)) modelInto(g, s, modelTpl.get(o.rep), o, o.repUp || 0, o.repRot || 0, true); // drawn as its assigned model
+    else { BUILD[o.type](o, g, s); if (o.rep) ensureModel(o.rep).catch(() => {}); }
+    g.traverse(m => { if (m.isMesh && m.material && m.material.map && !m.userData.keepUV) boxUV(m.geometry, m.material.userData.texInches || 12); });
+    applyMats(o, g);
+    g.traverse(m => { if (m.isMesh) { m.castShadow = !m.userData.noShadow; m.receiveShadow = true; if (m.userData.knob) m.visible = !state.hidden.knobs; } });
+    g.userData = { objId: o.id, key: buildKey(o) };
+    objRoot.add(g); objGroups.set(o.id, g);
+  }
+  g.position.copy(toW(o.x, o.y, o.z)); g.rotation.y = o.rot * D2R;
+  if (o.type === 'pendant') placeBulb();
+  return g;
+}
+// the room's lamp light sits inside the first pendant lamp, wherever that hangs
+function placeBulb() { const p = state.objects.find(o => o.type === 'pendant'); bulb.position.copy(p ? toW(p.x, p.y, (p.z || 0) + p.h * 0.35) : toW(60, 76, 116)); }
+function syncAllObjects() {
+  sceneRev++;
+  const ids = new Set(state.objects.map(o => o.id));
+  for (const [id, g] of objGroups) if (!ids.has(id)) { objRoot.remove(g); disposeTree(g); objGroups.delete(id); }
+  state.objects.forEach(syncObj); placeBulb(); applyVisibility();
+}
+
+// ---------- adaptive 3D grid ----------
+const gridU = { uMinor: { value: 1 }, uMajor: { value: 12 }, uMinorA: { value: 1 }, uC1: { value: raw('#75798c') }, uC2: { value: raw('#a79cf0') }, uOp: { value: 1 } };
+const gridVS = `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`;
+const gridFS = `uniform float uMinor, uMajor, uMinorA, uOp; uniform vec3 uC1, uC2; uniform int uPlane; varying vec3 vW;
+float ln(vec2 p, float s, float w){ vec2 c = p/s; vec2 d = fwidth(c); vec2 g = abs(fract(c-0.5)-0.5)/(d*w); return 1.0-min(min(g.x,g.y),1.0); }
+void main(){
+  vec3 p = vec3(vW.x/${K}+${CX}.0, -vW.z/${K}+${CY}.0, vW.y/${K});
+  vec2 q = uPlane==0 ? p.xy : (uPlane==1 ? p.yz : p.xz);
+  float mi = ln(q, uMinor, 1.0)*uMinorA*0.42, ma = ln(q, uMajor, 1.4)*0.75;
+  float f = 1.0;
+  if (uPlane==0) { vec2 r = max(vec2(0.0), max(-p.xy, p.xy-vec2(${ROOM.w}.0, ${ROOM.d}.0))); f = 1.0-smoothstep(0.0, 110.0, length(r)); }
+  float a = max(mi, ma)*f*uOp; if (a < 0.01) discard;
+  gl_FragColor = vec4(ma >= mi ? uC2 : uC1, a);
+}`;
+function gridPlane(w, h, plane, name) {
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...gridU, uPlane: { value: plane } }, vertexShader: gridVS, fragmentShader: gridFS, transparent: true, depthWrite: false,
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w * K, h * K), mat); m.name = name; m.renderOrder = 1; overlay.add(m); return m;
+}
+const E = 0.0015;
+const gFloor = gridPlane(ROOM.w + 240, ROOM.d + 240, 0, 'grid_floor'); gFloor.rotation.x = -Math.PI / 2; gFloor.position.set(0, E, 0);
+const gWalls = {
+  4: Object.assign(gridPlane(ROOM.d, ROOM.h, 1, 'grid_w4'), {}),
+  2: gridPlane(ROOM.d, ROOM.h, 1, 'grid_w2'),
+  3: gridPlane(ROOM.w, ROOM.h, 2, 'grid_w3'),
+  1: gridPlane(ROOM.w, ROOM.h, 2, 'grid_w1'),
+};
+gWalls[4].rotation.y = Math.PI / 2; gWalls[4].position.set(-CX * K + E, ROOM.h / 2 * K, 0);
+gWalls[2].rotation.y = Math.PI / 2; gWalls[2].position.set((ROOM.w - CX) * K - E, ROOM.h / 2 * K, 0);
+gWalls[3].position.set(0, ROOM.h / 2 * K, CY * K - E);
+gWalls[1].position.set(0, ROOM.h / 2 * K, -(ROOM.d - CY) * K + E);
+const LEVELS = [[1, 12], [3, 12], [6, 12], [12, 60], [60, 240]];
+
+// side is "in front" (between camera and room) when the camera is outside it
+function outside(side, p) {
+  return side === 1 ? p.y > ROOM.d : side === 2 ? p.x > ROOM.w : side === 3 ? p.y < 0 : side === 4 ? p.x < 0 : side === 5 ? p.z > ROOM.h - 1 : false;
+}
+
+// ---------- overlays: selection, ring, clearance, measures ----------
+const ACC = srgb('#9184d9'), ACC_L = srgb('#d2cefd');
+const selBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: ACC, depthTest: false, transparent: true, opacity: 0.9 }));
+selBox.renderOrder = 10; selBox.visible = false; overlay.add(selBox);
+const ringMat = new THREE.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false });
+const ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.1, 96), ringMat); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 11; ring.visible = false; overlay.add(ring);
+const knob = new THREE.Mesh(new THREE.CircleGeometry(2.2 * K, 24), new THREE.MeshBasicMaterial({ color: ACC_L, depthTest: false, side: THREE.DoubleSide })); knob.rotation.x = -Math.PI / 2; knob.renderOrder = 12; overlay.add(knob);
+const clrLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: srgb('#cfd3e5'), dashSize: 0.04, gapSize: 0.03, depthTest: false, transparent: true, opacity: 0.8 }));
+clrLines.renderOrder = 10; overlay.add(clrLines);
+const measGroup = new THREE.Group(); overlay.add(measGroup);
+const cursorPt = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3)),
+  new THREE.PointsMaterial({ color: ACC_L, size: 9, sizeAttenuation: false, depthTest: false })); cursorPt.renderOrder = 13; cursorPt.visible = false; overlay.add(cursorPt);
+const pendLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Array(6).fill(0), 3)),
+  new THREE.LineBasicMaterial({ color: ACC_L, depthTest: false })); pendLine.renderOrder = 12; pendLine.visible = false; overlay.add(pendLine);
+let shellBox = null;
+
+function rebuildMeasures() {
+  while (measGroup.children.length) { const c = measGroup.children.pop(); c.geometry.dispose(); }
+  for (const m of state.measures) {
+    const sel = state.sel?.kind === 'measure' && state.sel.id === m.id;
+    const a = toW(m.a.x, m.a.y, m.a.z), b = toW(m.b.x, m.b.y, m.b.z);
+    const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+    const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: sel ? ACC_L : ACC, depthTest: false })); l.renderOrder = 12; l.visible = m.visible !== false;
+    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: sel ? ACC_L : ACC, size: 7, sizeAttenuation: false, depthTest: false })); p.renderOrder = 12; p.visible = l.visible;
+    measGroup.add(l, p);
+  }
+}
+
+// ---------- helpers ----------
+const sel = () => state.sel?.kind === 'object' ? state.objects.find(o => o.id === state.sel.id) : null;
+function footprint(o) {
+  const c = Math.abs(Math.cos(o.rot * D2R)), s = Math.abs(Math.sin(o.rot * D2R));
+  const hx = c * o.w / 2 + s * o.d / 2, hy = s * o.w / 2 + c * o.d / 2;
+  return { minX: o.x - hx, maxX: o.x + hx, minY: o.y - hy, maxY: o.y + hy, hx, hy };
+}
+// The 3/4 in band molding runs round the walls and the flue from 45 to 49 in up. Anything that reaches that height stops at the molding, not the wall.
+const MOLD = 0.75;
+const moldInset = ms => ms.some(m => (m.z || 0) < 49 && (m.z || 0) + m.h > 45) ? MOLD : 0;
+const fixedObst = m => [{ minX: 0, maxX: 19.5 + m, minY: 48 - m, maxY: 68.5 + m, name: 'flue' }];
+// pieces that move with o: its whole group while "move as group" is on, otherwise just o
+const gTop = p => p.split(SEP)[0], gLast = p => p.split(SEP).pop(), gParent = p => p.includes(SEP) ? p.slice(0, p.lastIndexOf(SEP)) : '';
+const inGroup = (o, key) => !!o.group && (o.group === key || o.group.startsWith(key + SEP));
+const gPrefixes = p => p.split(SEP).map((_, i, a) => a.slice(0, i + 1).join(SEP));
+// state.groupMove: true = the whole outer group moves, 'inner' = only the selection's own (innermost) group, false = just the piece
+const members = o => !state.groupMove || !o.group ? [o] : state.objects.filter(m => inGroup(m, state.groupMove === 'inner' ? o.group : gTop(o.group)));
+function unionFoot(ms, dx = 0, dy = 0) {
+  const u = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, z0: Infinity, z1: -Infinity };
+  for (const m of ms) {
+    const f = footprint(dx || dy ? { ...m, x: m.x + dx, y: m.y + dy } : m);
+    u.minX = Math.min(u.minX, f.minX); u.maxX = Math.max(u.maxX, f.maxX); u.minY = Math.min(u.minY, f.minY); u.maxY = Math.max(u.maxY, f.maxY);
+    u.z0 = Math.min(u.z0, m.z || 0); u.z1 = Math.max(u.z1, (m.z || 0) + m.h);
+  }
+  u.cx = (u.minX + u.maxX) / 2; u.cy = (u.minY + u.maxY) / 2;
+  return u;
+}
+function selInfo(o) {
+  const ms = members(o), u = unionFoot(ms);
+  u.ms = ms; u.multi = ms.length > 1;
+  u.stack = ms.every(m => m.x === o.x && m.y === o.y && m.rot === o.rot && m.w === o.w && m.d === o.d); // same footprint, so one oriented box fits
+  return u;
+}
+// the wall a door is standing in (its centre lies outside the room on that side), so it can hide with that wall
+const IN_WALL = 16; // how far past the room's edge still counts as sitting in the wall; beyond that a door is just a loose object and stays visible
+const doorWall = o => o.type !== 'door' && o.type !== 'curtain' && o.type !== 'window' ? 0 : o.y > ROOM.d && o.y < ROOM.d + IN_WALL && o.x > -IN_WALL && o.x < ROOM.w + IN_WALL ? 1 : o.x > ROOM.w && o.x < ROOM.w + IN_WALL && o.y > -IN_WALL && o.y < ROOM.d + IN_WALL ? 2 : o.y < 0 && o.y > -IN_WALL && o.x > -IN_WALL && o.x < ROOM.w + IN_WALL ? 3 : o.x < 0 && o.x > -IN_WALL && o.y > -IN_WALL && o.y < ROOM.d + IN_WALL ? 4 : 0;
+const norm360 = r => ((r % 360) + 360) % 360;
+function rotGroup(o, deg, from) {
+  const ms = from || members(o).map(m => ({ m, x: m.x, y: m.y, rot: m.rot }));
+  const u = unionFoot(ms.map(q => ({ ...q.m, x: q.x, y: q.y, rot: q.rot }))), c = Math.cos(deg * D2R), s = Math.sin(deg * D2R);
+  for (const q of ms) {
+    const dx = q.x - u.cx, dy = q.y - u.cy;
+    q.m.x = +(u.cx + dx * c - dy * s).toFixed(3); q.m.y = +(u.cy + dx * s + dy * c).toFixed(3); q.m.rot = norm360(q.rot + deg); syncObj(q.m);
+  }
+}
+// where a single shelf piece comes to rest: on top of a shelf under its centre, otherwise the floor
+// screen pixels per inch at an object, for turning a vertical mouse drag into inches of lift
+function pxPerInch(o) {
+  const c = cam(), H = R.domElement.clientHeight || 1;
+  return (c.isOrthographicCamera ? H * c.zoom / (c.top - c.bottom) : H / (2 * Math.tan(c.fov * D2R / 2) * Math.max(0.2, c.position.distanceTo(toW(o.x, o.y, (o.z || 0) + o.h / 2))))) * K;
+}
+// lift the selection (its whole group) onto the tallest thing its footprint overlaps
+function setOnTop(o) {
+  const ms = members(o), ids = new Set(ms.map(m => m.id)), u = unionFoot(ms); let top = null, on = null;
+  for (const b of state.objects) {
+    if (ids.has(b.id) || b.type === 'clearance' || b.type === 'person' || b.type === 'curtain' || b.type === 'pendant' || !objVisible(b)) continue;
+    const f = footprint(b);
+    if (f.minX < u.maxX - 0.05 && f.maxX > u.minX + 0.05 && f.minY < u.maxY - 0.05 && f.maxY > u.minY + 0.05 && (top === null || (b.z || 0) + b.h > top)) { top = (b.z || 0) + b.h; on = b; }
+  }
+  if (!on) { toast('Nothing under it to sit on. Move it over something first.'); return; }
+  const dz = top - u.z0;
+  for (const m of ms) { m.z = +((m.z || 0) + dz).toFixed(3); syncObj(m); }
+  commit(); renderAll(); toast('Set on ' + on.name + ' at ' + fmt(top));
+}
+function restZ(o) {
+  let z = 0;
+  for (const b of state.objects) {
+    if (b.id === o.id || b.type !== 'shelf' || !objVisible(b)) continue;
+    const f = footprint(b);
+    if (o.x > f.minX && o.x < f.maxX && o.y > f.minY && o.y < f.maxY && (b.z || 0) + b.h + o.h <= ROOM.h) z = Math.max(z, (b.z || 0) + b.h);
+  }
+  return z;
+}
+function obstacles(exceptId) {
+  const me = state.objects.find(o => o.id === exceptId), mine = me ? members(me) : [], list = fixedObst(moldInset(mine)), skip = new Set(me ? mine.map(m => m.id) : [exceptId]);
+  for (const o of state.objects) if (!skip.has(o.id) && o.type !== 'clearance' && o.type !== 'person' && o.type !== 'curtain' && o.type !== 'pendant' && !doorWall(o) && objVisible(o)) list.push(footprint(o));
+  return list;
+}
+function fmt(inch) {
+  const u = state.units;
+  if (u === 'cm') return (inch * 2.54).toFixed(1) + ' cm';
+  if (u === 'in') return (Math.round(inch * 100) / 100) + '″';
+  const neg = inch < 0, t = Math.round(Math.abs(inch) * 4) / 4, f = Math.floor(t / 12), r = t - f * 12, wh = Math.floor(r), fr = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[r - wh];
+  const ins = (wh || !f ? wh : '') + fr;
+  return (neg ? '−' : '') + (f ? f + '′' + (ins && ins !== '0' ? ' ' + ins + '″' : '') : (ins || '0') + '″');
+}
+const cam = () => state.view === 'persp' ? persp : ortho;
+let toastT; function toast(t) { $('#toast').textContent = t; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').textContent = '', 3500); }
+
+// ---------- visibility ----------
+const modeAllows = kind => state.viewMode === 'all' || kind === 'measure' || kind === 'shell' || (state.viewMode === 'layout' && kind === 'object');
+const objVisible = o => !state.hidden[o.id] && !(o.group && gPrefixes(o.group).some(q => state.hidden['grp:' + q])) && !state.hidden['f-obj'] && modeAllows('object');
+function applyVisibility() {
+  for (const n of nodes.values()) n.obj.visible = !state.hidden[n.id] && !state.hidden[n.parent] && modeAllows(n.kind);
+  for (const o of state.objects) { const g = objGroups.get(o.id); if (g) g.visible = objVisible(o); }
+  objRoot.traverse(m => { if (m.userData.knob) m.visible = !state.hidden.knobs; }); // one switch for every doorknob
+  scanRoot.visible = !!scan && !state.hidden['scan'] && !state.hidden['f-scan'] && modeAllows('scan');
+  state.measures.forEach((m, i) => { const v = !state.hidden['f-meas'] && m.visible !== false; measGroup.children[i * 2] && (measGroup.children[i * 2].visible = v, measGroup.children[i * 2 + 1].visible = v); });
+}
+
+// ---------- history + autosave ----------
+const LS_AUTO = 'reno-layout-editor:autosave', LS_SAVES = 'reno-layout-editor:saves';
+let hist = [], hi = -1;
+const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk });
+function commit() {
+  sceneRev++;
+  const s = snapStr(); if (hist[hi] === s) return;
+  hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 200) hist.shift(); hi = hist.length - 1;
+  try { localStorage.setItem(LS_AUTO, JSON.stringify(serialize())); } catch (e) { if (!commit.warned) { commit.warned = true; toast('Could not autosave: browser storage is full. Export the layout JSON to keep it.'); } }
+  updUndo();
+}
+function restoreSnap(s) {
+  const d = JSON.parse(s); state.objects = d.objects; state.trunk = d.trunk || []; state.measures = d.measures; state.hidden = d.hidden; state.shellMats = d.shellMats || {}; applyAllNodeMats();
+  if (state.sel?.kind === 'object' && !sel()) state.sel = null;
+  syncAllObjects(); rebuildMeasures(); applyVisibility(); renderAll();
+}
+function undo() { if (hi > 0) { hi--; restoreSnap(hist[hi]); toast('Undo'); updUndo(); } }
+function redo() { if (hi < hist.length - 1) { hi++; restoreSnap(hist[hi]); toast('Redo'); updUndo(); } }
+function updUndo() { $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >= hist.length - 1; }
+
+function serialize() {
+  return { app: 'reno-layout-editor', version: 1, savedAt: new Date().toISOString(), room: 'kitchen',
+    objects: state.objects, trunk: state.trunk, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
+}
+function applyLayout(d, msg) {
+  if (!d || !Array.isArray(d.objects)) { toast('That file is not a layout'); return; }
+  state.objects = d.objects.filter(o => BUILD[o.type]); state.trunk = Array.isArray(d.trunk) ? d.trunk : []; state.measures = d.measures || []; state.hidden = d.hidden || {}; if (d.textures) state.textures = d.textures; state.shellMats = d.shellMats || {}; applyAllNodeMats(); state.partSel = null;
+  setViewMode(d.viewMode || 'all');
+  if (d.scan && scan) { scan.xf = d.scan; applyScanXf(); }
+  pendingScanXf = d.scan || null;
+  state.sel = null; syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); if (msg) toast(msg);
+}
+
+// ---------- views / camera ----------
+let tween = null;
+function orthoFrame(half) {
+  const r = stage.getBoundingClientRect(), a = (r.width || 1) / (r.height || 1);
+  ortho.left = -half * a; ortho.right = half * a; ortho.top = half; ortho.bottom = -half; ortho.updateProjectionMatrix();
+}
+let orthoHalf = 2.3;
+stage.onResize = () => orthoFrame(orthoHalf);
+const ROOM_C = new THREE.Vector3(0, 1.1, 0);
+function setView(v, instant) {
+  state.view = v;
+  document.querySelectorAll('#views .tb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  const t = new THREE.Vector3(0, v === 'plan' ? 0 : ROOM.h / 2 * K, 0);
+  if (v === 'persp') {
+    stage._camera = persp; controls.object = persp; controls.enableRotate = true;
+    const to = ROOM_C.clone().add(new THREE.Vector3(0.82, 0.78, 1).normalize().multiplyScalar(7.4));
+    if (instant) { persp.position.copy(to); controls.target.copy(ROOM_C); }
+    else tween = { t0: performance.now(), p0: persp.position.clone(), p1: to, q0: controls.target.clone(), q1: ROOM_C.clone() };
+  } else {
+    stage._camera = ortho; controls.object = ortho; controls.enableRotate = false; ortho.zoom = 1;
+    orthoHalf = v === 'plan' ? 2.35 : 1.95; orthoFrame(orthoHalf);
+    const off = v === 'plan' ? new THREE.Vector3(0, 30, 0.0001) : v === 'front' ? new THREE.Vector3(0, 0, 30) : new THREE.Vector3(30, 0, 0);
+    ortho.position.copy(t).add(off); controls.target.copy(t); ortho.lookAt(t);
+  }
+  controls.update();
+  $('#viewtag').innerHTML = `<span class="tag tag-neutral">${{ persp: '3D perspective', plan: 'Plan', front: 'Front elevation · from wall 3', side: 'Side elevation · from wall 2' }[v]}</span>`;
+}
+function frameSelection() {
+  let box;
+  const o = sel();
+  if (o) box = new THREE.Box3().setFromObject(objGroups.get(o.id));
+  else if (state.sel?.kind === 'shell' || state.sel?.kind === 'fixture') box = new THREE.Box3().setFromObject(nodes.get(state.sel.id).obj);
+  else box = new THREE.Box3().setFromObject(shellRoot);
+  const c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
+  if (state.view === 'persp') {
+    const dir = persp.position.clone().sub(controls.target).normalize();
+    tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * 1.25 + 0.3)), q0: controls.target.clone(), q1: c };
+  } else { ortho.zoom = Math.max(0.3, orthoHalf / (r * 1.3)); ortho.updateProjectionMatrix(); const d = ortho.position.clone().sub(controls.target); controls.target.copy(c); ortho.position.copy(c).add(d); }
+}
+
+// ---------- lighting ----------
+// Three light sets that can be on together, each with its own colour and strength. The preset buttons just flip them.
+function applyLight(name) {
+  state.light = name;
+  const on = { studio: ['studio'], room: ['lamp'], day: ['sun'] }[name] || ['studio'];
+  for (const k in state.lights) state.lights[k].on = on.includes(k);
+  applyLights(); syncLightUI();
+}
+function applyLights() {
+  sceneRev++;
+  const L = state.lights, st = L.studio.on ? L.studio.k : 0, lp = L.lamp.on ? L.lamp.k : 0, sn = L.sun.on ? L.sun.k : 0, inside = (lp > 0 || sn > 0) && !st;
+  const env = scene.environment ? 1 : 0; // with reflections on, part of the fill light comes from them instead of the flat sky light
+  hemi.intensity = Math.max(1.0 * st, 0.35 * lp, 0.6 * sn, 0.1) * (env ? 0.6 : 1);
+  if (env) scene.environmentIntensity = 0.18 + 0.62 * Math.min(1, Math.max(st, lp * 0.6, sn * 0.8)); // reflections dim with the lights
+  key.intensity = 2.2 * st; key.castShadow = st > 0; key.color.copy(srgb(L.studio.color));
+  fill.intensity = Math.max(0.5 * st, 0.15 * lp, 0.25 * sn);
+  bulb.intensity = 22 * lp; bulb.visible = lp > 0; bulb.color.copy(srgb(L.lamp.color));
+  sun.intensity = 3.2 * sn; sun.visible = sn > 0; sun.color.copy(srgb(L.sun.color));
+  // walls cast shadows only when the light is coming from inside the room or through the window
+  for (const n of nodes.values()) n.obj.traverse(m => { if (m.isMesh) m.castShadow = inside && n.id !== 'ceiling_light' && n.id !== 'transom_glass' && !(sn > 0 && n.id === 'walls_1'); });
+  objRoot.traverse(m => { if (m.userData.diffuser && m.material) m.material.emissiveIntensity = lp > 0 ? 0.9 * Math.min(1.5, lp) : 0.03; });
+  placeSun();
+  styleLights();
+}
+function syncLightUI() {
+  for (const k in state.lights) for (const f of ['on', 'color', 'k']) { const el = document.querySelector(`#lightRows [data-l="${k}"][data-f="${f}"]`); if (!el) continue; if (f === 'on') el.checked = state.lights[k].on; else el.value = state.lights[k][f]; }
+}
+
+// ---------- scan import ----------
+let scan = null, pendingScanXf = null;
+function parsePLY(buf) {
+  const u8 = new Uint8Array(buf); let hdr = '', end = -1;
+  for (let i = 0; i < Math.min(u8.length, 100000); i++) { hdr += String.fromCharCode(u8[i]); if (u8[i] === 10 && /end_header\r?\n$/.test(hdr)) { end = i + 1; break; } }
+  if (end < 0) throw new Error('Not a PLY file');
+  const lines = hdr.split(/\r?\n/), els = []; let fmtS = 'ascii';
+  for (const l of lines) {
+    const t = l.trim().split(/\s+/);
+    if (t[0] === 'format') fmtS = t[1];
+    else if (t[0] === 'element') els.push({ name: t[1], count: +t[2], props: [] });
+    else if (t[0] === 'property') els[els.length - 1].props.push(t[1] === 'list' ? { list: true, ct: t[2], it: t[3], name: t[4] } : { type: t[1], name: t[2] });
+  }
+  const SZ = { char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
+  const out = { pos: null, col: null, idx: [] };
+  if (fmtS === 'ascii') {
+    const tok = new TextDecoder().decode(u8.subarray(end)).split(/\s+/).filter(Boolean); let k = 0;
+    for (const el of els) {
+      if (el.name === 'vertex') { out.pos = new Float32Array(el.count * 3); }
+      for (let i = 0; i < el.count; i++) for (const p of el.props) {
+        if (p.list) { const n = +tok[k++]; const ids = []; for (let j = 0; j < n; j++) ids.push(+tok[k++]); if (el.name === 'face') for (let j = 1; j < n - 1; j++) out.idx.push(ids[0], ids[j], ids[j + 1]); }
+        else { const v = +tok[k++]; if (el.name === 'vertex') setV(out, el, i, p.name, v); }
+      }
+    }
+  } else {
+    const dv = new DataView(buf), le = fmtS === 'binary_little_endian'; let off = end;
+    const rd = t => { let v; switch (t) { case 'char': case 'int8': v = dv.getInt8(off); break; case 'uchar': case 'uint8': v = dv.getUint8(off); break; case 'short': case 'int16': v = dv.getInt16(off, le); break; case 'ushort': case 'uint16': v = dv.getUint16(off, le); break; case 'int': case 'int32': v = dv.getInt32(off, le); break; case 'uint': case 'uint32': v = dv.getUint32(off, le); break; case 'float': case 'float32': v = dv.getFloat32(off, le); break; default: v = dv.getFloat64(off, le); } off += SZ[t]; return v; };
+    for (const el of els) {
+      if (el.name === 'vertex') out.pos = new Float32Array(el.count * 3);
+      for (let i = 0; i < el.count; i++) for (const p of el.props) {
+        if (p.list) { const n = rd(p.ct); const ids = []; for (let j = 0; j < n; j++) ids.push(rd(p.it)); if (el.name === 'face') for (let j = 1; j < n - 1; j++) out.idx.push(ids[0], ids[j], ids[j + 1]); }
+        else { const v = rd(p.type); if (el.name === 'vertex') setV(out, el, i, p.name, v); }
+      }
+    }
+  }
+  return out;
+}
+function setV(out, el, i, name, v) {
+  const ax = { x: 0, y: 1, z: 2 }[name];
+  if (ax !== undefined) { out.pos[i * 3 + ax] = v; return; }
+  const ci = { red: 0, green: 1, blue: 2, r: 0, g: 1, b: 2, diffuse_red: 0, diffuse_green: 1, diffuse_blue: 2 }[name];
+  if (ci !== undefined) { if (!out.col) out.col = new Float32Array(el.count * 3); out.col[i * 3 + ci] = v > 1 ? v / 255 : v; }
+}
+function parseOBJ(text) {
+  const P = [], Cc = [], idx = [];
+  for (const l of text.split('\n')) {
+    const t = l.trim().split(/\s+/);
+    if (t[0] === 'v') { P.push(+t[1], +t[2], +t[3]); if (t.length >= 7) Cc.push(+t[4], +t[5], +t[6]); }
+    else if (t[0] === 'f') { const n = P.length / 3, ids = t.slice(1).map(s => { const k = parseInt(s, 10); return k < 0 ? n + k : k - 1; }); for (let j = 1; j < ids.length - 1; j++) idx.push(ids[0], ids[j], ids[j + 1]); }
+  }
+  return { pos: new Float32Array(P), col: Cc.length === P.length ? new Float32Array(Cc) : null, idx };
+}
+function makeScan(d, name) {
+  if (scan) { scanRoot.remove(scan.obj); disposeTree(scan.obj); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
+  if (d.col) { const c = d.col; for (let i = 0; i < c.length; i++) c[i] = c[i] <= 0.04045 ? c[i] / 12.92 : Math.pow((c[i] + 0.055) / 1.055, 2.4); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
+  let obj;
+  if (d.idx.length) {
+    geo.setIndex(d.idx.length > 65535 * 3 || d.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(d.idx, 1) : d.idx); geo.computeVertexNormals();
+    obj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ name: 'scan_surface', vertexColors: !!d.col, color: d.col ? 0xffffff : 0xb2b6ca, roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 1, clippingPlanes: CLIP }));
+    obj.receiveShadow = true;
+  } else {
+    obj = new THREE.Points(geo, new THREE.PointsMaterial({ name: 'scan_points', vertexColors: !!d.col, color: d.col ? 0xffffff : 0xb2b6ca, size: 2, sizeAttenuation: false, transparent: true, opacity: 1, clippingPlanes: CLIP }));
+  }
+  obj.name = 'scan_' + slug(name);
+  const wrap = new THREE.Group(); wrap.name = 'scan_alignment'; wrap.add(obj); scanRoot.add(wrap);
+  // guess up-axis: a room is wider than it is tall, so the shortest robust extent is "up" (Scaniverse exports Z-up)
+  const pc = (ax, q) => { const a = []; for (let i = ax; i < d.pos.length; i += 3 * 97) a.push(d.pos[i]); a.sort((p, q2) => p - q2); return a[Math.floor(a.length * q)] || 0; };
+  const ext = ax => pc(ax, 0.98) - pc(ax, 0.02), zUp = ext(2) < ext(1);
+  scan = { obj: wrap, inner: obj, name, count: d.pos.length / 3, mesh: d.idx.length > 0, xf: { x: CX, y: CY, z: 0, rx: zUp ? -90 : 0, ry: 0, rz: 0, s: 1, op: 1, pt: 2 } };
+  if (pendingScanXf) { scan.xf = { ...scan.xf, ...pendingScanXf }; applyScanXf(); } else centerScan();
+  state.hidden.scan = false; applyVisibility(); state.sel = { kind: 'scan', id: 'scan' }; renderAll();
+  toast(`Loaded ${name} · ${scan.count.toLocaleString()} ${scan.mesh ? 'vertices' : 'points'}`);
+}
+function applyScanXf() {
+  const x = scan.xf; scan.obj.position.copy(toW(x.x, x.y, x.z)); scan.obj.rotation.set(x.rx * D2R, x.ry * D2R, x.rz * D2R, 'YXZ'); scan.obj.scale.setScalar(x.s);
+  scan.inner.material.opacity = x.op; scan.inner.material.depthWrite = x.op > 0.98; if (scan.inner.isPoints) scan.inner.material.size = x.pt;
+}
+function centerScan() {
+  scan.xf.x = CX; scan.xf.y = CY; scan.xf.z = 0; applyScanXf(); scan.obj.updateMatrixWorld(true);
+  // robust centre: percentiles of a point sample, so stray far-off points don't skew it
+  const pos = scan.inner.geometry.attributes.position, mw = scan.inner.matrixWorld, v = new THREE.Vector3(), xs = [], ys = [], zs = [];
+  const step = Math.max(1, Math.floor(pos.count / 20000));
+  for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i).applyMatrix4(mw); xs.push(v.x); ys.push(v.y); zs.push(v.z); }
+  [xs, ys, zs].forEach(a => a.sort((p, q) => p - q));
+  const q = (a, t) => a[Math.floor((a.length - 1) * t)];
+  const shift = new THREE.Vector3(-(q(xs, 0.05) + q(xs, 0.95)) / 2, -q(ys, 0.01), -(q(zs, 0.05) + q(zs, 0.95)) / 2);
+  shift.add(toW(CX, CY, 0));
+  const pp = toP(shift); scan.xf.x = pp.x; scan.xf.y = pp.y; scan.xf.z = pp.z; applyScanXf();
+}
+async function loadFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  try {
+    if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) setTexFromFile(file);
+    else if (ext === 'json') applyLayout(JSON.parse(await file.text()), 'Loaded ' + file.name);
+    else if (ext === 'ply') { toast('Reading ' + file.name + '…'); makeScan(parsePLY(await file.arrayBuffer()), file.name); }
+    else if (ext === 'obj') makeScan(parseOBJ(await file.text()), file.name);
+    else toast(ext.toUpperCase() + ' cannot be read here. Export the scan as PLY or OBJ.');
+  } catch (e) { console.error(e); toast('Could not read ' + file.name + ': ' + e.message); }
+}
+
+// ---------- picking ----------
+const ray = new THREE.Raycaster(); ray.params.Points.threshold = 0.015; ray.params.Line.threshold = 0.03;
+const ndc = new THREE.Vector2();
+function setRay(e) { const r = stage.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam()); }
+const shown = o => { while (o) { if (!o.visible) return false; o = o.parent; } return true; };
+function pickObject() {
+  const hits = ray.intersectObjects(objRoot.children, true).filter(h => h.object.isMesh && shown(h.object));
+  for (const h of hits) { let g = h.object; while (g && !g.userData.objId) g = g.parent; if (g) return state.objects.find(o => o.id === g.userData.objId); }
+  return null;
+}
+const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function planeHit(e, yIn = 0) { setRay(e); plane.constant = -yIn * K; const p = new THREE.Vector3(); return ray.ray.intersectPlane(plane, p) ? toP(p) : null; }
+function pickSurface(e, withScan) {
+  setRay(e);
+  const targets = [shellRoot, fixRoot, objRoot]; if (withScan && scan && scanRoot.visible) targets.push(scanRoot);
+  const hits = ray.intersectObjects(targets, true).filter(h => (h.object.isMesh || h.object.isPoints) && shown(h.object) && !(h.object.material.opacity < 0.3));
+  const h = hits.find(h => h.point.y <= CUT.constant + 1e-4);
+  if (!h) { const p = planeHit(e, 0); return p ? { p: toW(p.x, p.y, 0), snapped: false } : null; }
+  if (h.object.isPoints) { const v = new THREE.Vector3().fromBufferAttribute(h.object.geometry.attributes.position, h.index).applyMatrix4(h.object.matrixWorld); return { p: v, snapped: true }; }
+  const pos = h.object.geometry.attributes.position;
+  if (pos.count < 5000) {
+    let best = null, bd = Infinity; const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(h.object.matrixWorld); const d = v.distanceToSquared(h.point); if (d < bd) { bd = d; best = v.clone(); } }
+    const r = stage.getBoundingClientRect(), a = best.clone().project(cam()), b = h.point.clone().project(cam());
+    if (Math.hypot((a.x - b.x) * r.width / 2, (a.y - b.y) * r.height / 2) < 12) return { p: best, snapped: true };
+  }
+  return { p: h.point.clone(), snapped: false };
+}
+
+// ---------- move / rotate / snap ----------
+const snapStep = v => state.snap ? Math.round(v / state.snap) * state.snap : v;
+function magnet(o, nx, ny) {
+  const mi = moldInset(members(o)), f = unionFoot(members(o), nx - o.x, ny - o.y), thr = 2.5, xs = [mi, ROOM.w - mi], ys = [mi, ROOM.d - mi];
+  if (!state.objects.includes(o)) for (const b of fixedObst(mi)) { xs.push(b.minX, b.maxX); ys.push(b.minY, b.maxY); }
+  for (const b of obstacles(o.id)) { xs.push(b.minX, b.maxX); ys.push(b.minY, b.maxY); }
+  let bx = null, by = null, dx = thr, dy = thr;
+  for (const x of xs) { for (const e of [f.minX, f.maxX]) { const d = Math.abs(e - x); if (d < dx) { dx = d; bx = nx + (x - e); } } }
+  for (const y of ys) { for (const e of [f.minY, f.maxY]) { const d = Math.abs(e - y); if (d < dy) { dy = d; by = ny + (y - e); } } }
+  return { x: bx ?? nx, y: by ?? ny, sx: bx !== null, sy: by !== null };
+}
+let drag = null, down = null, tabDown = false, partBox = null;
+window.addEventListener('keydown', e => { if (e.key === 'Tab' && !(e.target.closest && e.target.closest('input, select, textarea'))) { tabDown = true; e.preventDefault(); } }, true);
+window.addEventListener('keyup', e => { if (e.key === 'Tab') tabDown = false; });
+window.addEventListener('blur', () => { tabDown = false; });
+function startMove(e, o) {
+  const p = planeHit(e, o.z); if (!p) return;
+  drag = { kind: 'move', o, z0: o.z, auto: o.type === 'shelf' && Math.abs((o.z || 0) - restZ(o)) < 0.01, ms: members(o).map(m => ({ m, x: m.x, y: m.y, rot: m.rot })), off: { x: o.x - p.x, y: o.y - p.y }, start: { x: o.x, y: o.y }, moved: false };
+  controls.enabled = false;
+}
+function startRotate(e, o) {
+  const p = planeHit(e, o.z); if (!p) return;
+  const u = unionFoot(members(o));
+  drag = { kind: 'rot', o, z0: o.z, ms: members(o).map(m => ({ m, x: m.x, y: m.y, rot: m.rot })), px: u.cx, py: u.cy, a0: Math.atan2(p.y - u.cy, p.x - u.cx), r0: o.rot, moved: false }; controls.enabled = false;
+}
+function onDrag(e) {
+  const o = drag.o, p = planeHit(e, drag.z0); if (!p) return; drag.moved = true;
+  if (drag.kind === 'move' && e.shiftKey) { // Shift: the drag raises or lowers instead of sliding
+    if (!drag.lift) drag.lift = { y: e.clientY, zs: drag.ms.map(q => q.m.z || 0), ppi: pxPerInch(o) };
+    const lo = Math.min(...drag.lift.zs), dz = Math.max(snapStep((drag.lift.y - e.clientY) / drag.lift.ppi), -lo);
+    drag.ms.forEach((q, i) => { q.m.z = +(drag.lift.zs[i] + dz).toFixed(3); syncObj(q.m); });
+    drag.auto = false; renderInspector(true); return;
+  }
+  if (drag.kind === 'move' && drag.lift) { drag.lift = null; drag.off = { x: o.x - p.x, y: o.y - p.y }; drag.start = { x: o.x, y: o.y }; drag.ms.forEach(q => { q.x = q.m.x; q.y = q.m.y; }); }
+  if (drag.kind === 'move') {
+    let nx = p.x + drag.off.x, ny = p.y + drag.off.y;
+    if (e.shiftKey) { if (Math.abs(nx - drag.start.x) > Math.abs(ny - drag.start.y)) ny = drag.start.y; else nx = drag.start.x; }
+    nx = snapStep(nx); ny = snapStep(ny);
+    if (state.magnet && state.snap && !e.altKey) { const m = magnet(o, nx, ny); if (!e.shiftKey || ny === drag.start.y) nx = m.x; if (!e.shiftKey || nx === drag.start.x) ny = m.y; }
+    const ddx = nx - drag.start.x, ddy = ny - drag.start.y;
+    for (const q of drag.ms) { q.m.x = +(q.x + ddx).toFixed(3); q.m.y = +(q.y + ddy).toFixed(3); }
+    if (drag.ms.length === 1 && drag.auto && !e.altKey) o.z = restZ(o); // a lone shelf piece stacks on a shelf under it, or drops to the floor
+    drag.ms.forEach(q => syncObj(q.m));
+  } else {
+    let r = drag.r0 + (Math.atan2(p.y - drag.py, p.x - drag.px) - drag.a0) / D2R;
+    if (state.ang && !e.altKey) r = Math.round(r / state.ang) * state.ang;
+    rotGroup(o, r - drag.r0, drag.ms);
+  }
+  renderInspector(true);
+}
+function endDrag() {
+  if (drag && drag.kind === 'move' && drag.moved && overTrunk(drag.o)) { // dropped on the trunk: store it, remembering where it was picked up from
+    const home = new Map(drag.ms.map(q => [q.m.id, { x: q.x, y: q.y, rot: q.rot }])); if (home.has(drag.o.id)) home.get(drag.o.id).z = drag.z0;
+    const list = drag.ms.map(q => q.m); drag = null; controls.enabled = true; trunkStash(list, home); return; }
+  if (drag?.moved) commit(); drag = null; controls.enabled = true;
+}
+
+// ---------- measure ----------
+let mA = null, mHover = null, lastHover = 0;
+function constrain(a, b, e) {
+  if (!e.shiftKey || !a) return b;
+  const d = b.clone().sub(a), ax = ['x', 'y', 'z'].reduce((m, k) => Math.abs(d[k]) > Math.abs(d[m]) ? k : m, 'x');
+  const out = a.clone(); out[ax] = b[ax]; return out;
+}
+function measureClick(e) {
+  const h = pickSurface(e, true); if (!h) return;
+  const p = constrain(mA, h.p, e);
+  if (!mA) { mA = p; return; }
+  const a = toP(mA), b = toP(p);
+  const m = { id: uid('m'), name: 'Measure ' + (state.measures.length + 1), a, b };
+  state.measures.push(m); mA = null; pendLine.visible = false; rebuildMeasures(); applyVisibility(); commit();
+  state.sel = { kind: 'measure', id: m.id }; rebuildMeasures(); renderAll();
+}
+// Curtain tool: click the point the rod hangs from. The curtain drops from there to the floor, turned to face out of the nearest wall.
+function curtainClick(e) {
+  const h = pickSurface(e, false); if (!h) return;
+  const p = toP(h.p);
+  if (p.z < 6) { toast('Click up where the top of the curtain hangs, on a wall or frame'); return; }
+  const near = [[p.y, 0, 0, 2.5], [ROOM.d - p.y, 180, 0, -2.5], [p.x, 270, 2.5, 0], [ROOM.w - p.x, 90, -2.5, 0]].sort((a, b) => a[0] - b[0])[0];
+  const wall = near[0] < 14, n = state.objects.filter(q => q.type === 'curtain').length;
+  const o = { id: uid('o'), type: 'curtain', name: 'Curtain ' + (n + 1), x: +(p.x + (wall ? near[2] : 0)).toFixed(2), y: +(p.y + (wall ? near[3] : 0)).toFixed(2), z: 0, rot: wall ? near[1] : 0, w: 36, d: 3, h: +p.z.toFixed(2), left: 'closed', right: 'closed' };
+  state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; state.partSel = null; commit(); setTool('select'); renderAll();
+  toast('Curtain hung from ' + fmt(p.z) + '. Set its width and panels in the inspector.');
+}
+const mLen = m => Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y, m.b.z - m.a.z);
+
+// ---------- pointer wiring ----------
+stage.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  if (trunkPress(e)) return;
+  down = { x: e.clientX, y: e.clientY };
+  if (state.tool !== 'select') return;
+  setRay(e);
+  if (tabDown) { // Tab-click picks one piece of an object, for its own material
+    const h0 = ray.intersectObjects(objRoot.children, true).find(h => h.object.isMesh && shown(h.object));
+    let gg = h0 && h0.object; while (gg && !gg.userData.objId) gg = gg.parent;
+    if (gg) { state.sel = { kind: 'object', id: gg.userData.objId }; state.partSel = { id: gg.userData.objId, name: pkey(state.objects.find(q => q.id === gg.userData.objId), h0.object.name) }; renderAll(); }
+    e.stopPropagation(); return;
+  }
+  const o = sel();
+  if (o && ring.visible && !o.locked && ray.intersectObject(ring).length) { startRotate(e, o); e.stopPropagation(); return; }
+  const hit = pickObject();
+  if (hit) {
+    if (state.sel?.id !== hit.id || state.partSel) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; renderAll(); }
+    if (!hit.locked) { startMove(e, hit); e.stopPropagation(); }
+  }
+}, true);
+window.addEventListener('pointermove', e => {
+  if (drag) { onDrag(e); return; }
+  if (!e.target.closest || e.target !== stage) return;
+  const p = planeHit(e, 0);
+  $('#sCursor').textContent = p ? `x ${fmt(p.x)}   y ${fmt(p.y)}` : '';
+  if (state.tool === 'measure' && performance.now() - lastHover > 40) {
+    lastHover = performance.now();
+    const h = pickSurface(e, true);
+    mHover = h ? { p: constrain(mA, h.p, e), snapped: h.snapped } : null;
+  } else if (state.tool === 'select' && performance.now() - lastHover > 60) {
+    lastHover = performance.now(); setRay(e);
+    const o = sel(); const onRing = o && ring.visible && ray.intersectObject(ring).length;
+    const ob = pickObject(); stage.style.cursor = onRing ? 'alias' : ob ? (ob.locked ? 'pointer' : 'move') : '';
+  }
+});
+window.addEventListener('pointerup', e => {
+  if (drag) { endDrag(); down = null; return; }
+  if (!down || e.target !== stage) { down = null; return; }
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4; down = null;
+  if (moved) return;
+  if (state.tool === 'measure') measureClick(e);
+  else if (state.tool === 'curtain') curtainClick(e);
+  else { setRay(e); if (trunkG.visible && ray.intersectObject(trunkG, true).length) { trunkOpen(); return; } if (!pickObject() && state.sel) { state.sel = null; rebuildMeasures(); renderAll(); } }
+});
+stage.addEventListener('dblclick', () => { if (state.tool === 'select' && sel()) frameSelection(); });
+
+// library drag/drop + file drop
+stage.addEventListener('dragover', e => { e.preventDefault(); $('#drophint').classList.add('on'); });
+stage.addEventListener('dragleave', () => $('#drophint').classList.remove('on'));
+stage.addEventListener('drop', e => {
+  e.preventDefault(); $('#drophint').classList.remove('on');
+  const tk = e.dataTransfer.getData('text/x-reno-trunk'); if (tk !== '') { trunkUnpack(+tk, planeHit(e, 0)); return; }
+  const t = e.dataTransfer.getData('text/x-reno-lib');
+  if (t) { const p = planeHit(e, 0); addFromLib(LIB.find(l => l.type === t), p); return; }
+  const f0 = e.dataTransfer.files[0];
+  if (f0 && /^image\//.test(f0.type || '')) { setRay(e); const hit = pickObject(); if (hit) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; } else if (state.sel?.kind === 'object') state.sel = null; setTexFromFile(f0); return; }
+  if (f0 && modelBrowser && ['stl', 'glb', 'gltf', 'fbx', '3mf', 'zip'].includes(extOf(f0.name))) { const p = planeHit(e, 0); modelBrowser.take([...e.dataTransfer.files].map(f => ({ path: f.name, file: f })), 'Dropped').then(list => { if (list[0]) addModel(list[0].id, p); }); return; }
+  if (f0) loadFile(f0);
+});
+function addFromLib(L, p) {
+  if (!L) return;
+  const base = { ...L }; delete base.icon;
+  const n = state.objects.filter(o => o.type === L.type).length;
+  const at = p || toP(controls.target);
+  const o = { ...base, id: uid('o'), name: L.name + (n ? ' ' + (n + 1) : ''), x: snapStep(at.x), y: snapStep(at.y), z: 0, rot: 0 };
+  if (state.magnet) { const m = magnet(o, o.x, o.y); o.x = m.x; o.y = m.y; }
+  state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; commit(); renderAll();
+}
+
+// ---------- per-frame ----------
+const labels = $('#labels'), lpool = new Map(); let lused = new Set();
+function lbl(key, v, text, cls) {
+  const r = stage.getBoundingClientRect(), p = v.clone().project(cam());
+  let el = lpool.get(key); if (!el) { el = document.createElement('div'); labels.appendChild(el); lpool.set(key, el); }
+  lused.add(key);
+  if (p.z > 1 || p.z < -1) { el.style.display = 'none'; return; }
+  el.className = 'ml ' + (cls || ''); el.textContent = text; el.style.display = '';
+  el.style.transform = `translate(${((p.x + 1) / 2 * r.width).toFixed(1)}px, ${((1 - p.y) / 2 * r.height).toFixed(1)}px) translate(-50%, -50%)`;
+}
+stage.onBeforeRender = () => {
+  if (tween) {
+    const k = Math.min(1, (performance.now() - tween.t0) / 450), e = 1 - Math.pow(1 - k, 3);
+    persp.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.q0, tween.q1, e); if (k >= 1) tween = null;
+  }
+  const c = cam(), cp = toP(c.position);
+  // auto-hide walls in front of the camera
+  for (const n of nodes.values()) n.obj.children.forEach(m => { m.visible = !state.autoCut || !outside(m.userData.side, cp); });
+  // doors set in a wall hide with that wall
+  for (const o of state.objects) if (o.type === 'door' || o.type === 'curtain' || o.type === 'window') { const dg = objGroups.get(o.id), dw = doorWall(o); if (dg) dg.visible = objVisible(o) && !(dw && state.autoCut && outside(dw, cp)); }
+  // grid: planes in front of the content vanish so the grid always sits behind
+  gFloor.visible = state.grid && cp.z > 0;
+  for (const s in gWalls) gWalls[s].visible = state.grid && state.gridWalls && !outside(+s, cp) && !(state.view === 'plan');
+  // adaptive spacing from pixels per inch at the orbit target
+  const H = R.domElement.clientHeight || 1;
+  const ppi = (c.isOrthographicCamera ? H * c.zoom / (c.top - c.bottom) : H / (2 * Math.tan(c.fov * D2R / 2) * c.position.distanceTo(controls.target))) * K;
+  let L = LEVELS[LEVELS.length - 1];
+  for (const lv of LEVELS) if (lv[0] * ppi >= 7) { L = lv; break; }
+  gridU.uMinor.value = L[0]; gridU.uMajor.value = L[1]; gridU.uMinorA.value = THREE.MathUtils.smoothstep(L[0] * ppi, 7, 16);
+  $('#sGrid').textContent = `grid ${fmt(L[0])} · ${fmt(L[1])}`;
+  // selection overlays
+  const o = sel(), g = o && objGroups.get(o.id);
+  if (o && g && g.visible) {
+    const si = selInfo(o), box = si.multi && !si.stack, zh = Math.max(si.z1 - si.z0, 0.3);
+    selBox.visible = true; selBox.position.copy(toW(box ? si.cx : o.x, box ? si.cy : o.y, si.z0 + (si.z1 - si.z0) / 2)); selBox.rotation.y = box ? 0 : o.rot * D2R;
+    selBox.scale.set((box ? si.maxX - si.minX : o.w) * K, zh * K, (box ? si.maxY - si.minY : o.d) * K); // exactly the object's size, so the outline can be read as its true edge
+    ring.visible = !o.locked; knob.visible = !o.locked;
+    const rr = (box ? Math.hypot(si.maxX - si.minX, si.maxY - si.minY) : Math.hypot(o.w, o.d)) / 2 + 5;
+    if (ring.userData.r !== rr) { ring.geometry.dispose(); ring.geometry = new THREE.RingGeometry(rr * K, (rr + 2.2) * K, 128); ring.userData.r = rr; }
+    ring.position.copy(toW(si.cx, si.cy, si.z0 + 0.3));
+    const fa = (o.rot + (FRONT_OFF[o.type] || 0)) * D2R; knob.position.copy(toW(si.cx - Math.sin(fa) * (rr + 1.1), si.cy + Math.cos(fa) * (rr + 1.1), si.z0 + 0.35));
+    ringMat.opacity = drag?.kind === 'rot' ? 0.9 : 0.5;
+  } else { selBox.visible = ring.visible = knob.visible = false; }
+  const pn = curPart();
+  if (pn && g) {
+    if (!partBox) { partBox = new THREE.Box3Helper(new THREE.Box3(), ACC_L); partBox.material.depthTest = false; partBox.renderOrder = 11; overlay.add(partBox); }
+    partBox.box.makeEmpty(); g.updateWorldMatrix(true, true); g.traverse(m => { if (m.isMesh && (pkey(o, m.name) === pn || m.name === pn)) partBox.box.expandByObject(m); });
+    partBox.visible = !partBox.box.isEmpty();
+  } else if (partBox) partBox.visible = false;
+  if (state.sel && (state.sel.kind === 'shell' || state.sel.kind === 'fixture')) {
+    if (!shellBox) { shellBox = new THREE.Box3Helper(new THREE.Box3(), ACC); shellBox.material.depthTest = false; shellBox.renderOrder = 10; overlay.add(shellBox); }
+    shellBox.box.setFromObject(nodes.get(state.sel.id).obj); shellBox.visible = true;
+  } else if (shellBox) shellBox.visible = false;
+};
+stage.onAfterRender = () => {
+  lused = new Set();
+  inkPass();
+  trunkFrame();
+  if (sty.name !== 'real') { if (sty.rev !== sceneRev) styleSweep(); styleLabels(); }
+  if (sty.name === 'blueprint' || bp.box) bpNotes();
+  // measures
+  state.measures.forEach(m => {
+    if (m.visible === false || state.hidden['f-meas']) return;
+    const s = state.sel?.kind === 'measure' && state.sel.id === m.id;
+    lbl(m.id, toW((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2, (m.a.z + m.b.z) / 2), fmt(mLen(m)), s ? 'acc' : '');
+  });
+  // pending measure
+  if (state.tool === 'measure' && mHover) {
+    cursorPt.visible = true; cursorPt.position.copy(mHover.p); cursorPt.material.color.copy(mHover.snapped ? ACC_L : ACC);
+    if (mA) {
+      const a = pendLine.geometry.attributes.position; a.setXYZ(0, mA.x, mA.y, mA.z); a.setXYZ(1, mHover.p.x, mHover.p.y, mHover.p.z); a.needsUpdate = true; pendLine.visible = true;
+      lbl('pending', mA.clone().lerp(mHover.p, 0.5), fmt(mA.distanceTo(mHover.p) / K), 'acc');
+    }
+  } else { cursorPt.visible = false; pendLine.visible = false; }
+  // clearance dims
+  const o = sel(); const pts = [];
+  if (o && state.clearDims && objGroups.get(o.id)?.visible) {
+    const f = selInfo(o), ob = obstacles(o.id), y0 = f.z0 + 1;
+    const dirs = [
+      ['+x', ROOM.w - f.maxX, b => b.minX >= f.maxX - 0.01 && b.minY < f.maxY && b.maxY > f.minY ? b.minX - f.maxX : null, d => [[f.maxX, f.cy], [f.maxX + d, f.cy]]],
+      ['-x', f.minX, b => b.maxX <= f.minX + 0.01 && b.minY < f.maxY && b.maxY > f.minY ? f.minX - b.maxX : null, d => [[f.minX, f.cy], [f.minX - d, f.cy]]],
+      ['+y', ROOM.d - f.maxY, b => b.minY >= f.maxY - 0.01 && b.minX < f.maxX && b.maxX > f.minX ? b.minY - f.maxY : null, d => [[f.cx, f.maxY], [f.cx, f.maxY + d]]],
+      ['-y', f.minY, b => b.maxY <= f.minY + 0.01 && b.minX < f.maxX && b.maxX > f.minX ? f.minY - b.maxY : null, d => [[f.cx, f.minY], [f.cx, f.minY - d]]],
+    ];
+    for (const [k, wall, test, seg] of dirs) {
+      let d = wall; for (const b of ob) { const v = test(b); if (v !== null && v < d) d = v; }
+      if (d < 0.2 || d > 400) continue;
+      const [a, b] = seg(d), A = toW(a[0], a[1], y0), Bv = toW(b[0], b[1], y0);
+      pts.push(A, Bv); lbl('c' + k, A.clone().lerp(Bv, 0.5), fmt(d), 'clr');
+    }
+  }
+  clrLines.geometry.dispose(); clrLines.geometry = new THREE.BufferGeometry().setFromPoints(pts); clrLines.computeLineDistances(); clrLines.visible = pts.length > 0;
+  for (const [k, el] of lpool) if (!lused.has(k)) el.style.display = 'none';
+};
+
+// ---------- UI: hierarchy ----------
+const TREE = $('#tree');
+// The three controls on every tree row are drawn as inline SVG so they never depend on the icon font loading.
+const SVG = (d, extra = '') => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}${extra}</svg>`;
+const ICO = {
+  eye: SVG('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
+  eyeOff: SVG('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>', '<path d="M2.5 2.5l11 11"/>'),
+  lock: SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
+  lockOpen: SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.6-1.3"/>'),
+  right: SVG('<path d="M6 3.5l4.5 4.5L6 12.5"/>'), down: SVG('<path d="M3.5 6l4.5 4.5L12.5 6"/>'),
+};
+document.head.insertAdjacentHTML('beforeend', '<style>.tr .x svg{display:block;flex:none}.tr .x.off{color:var(--color-neutral-600)}.tr .car svg{width:11px;height:11px}</style>');
+function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind } = {}) {
+  return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
+    <button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>
+    <i class="ph ${icon}"></i><span class="nm">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}
+    ${lock === undefined ? '<span class="x ghost"></span>' : `<button class="x${lock ? '' : ' off'}" data-act="lock" title="${lock ? 'Unlock' : 'Lock'}" aria-label="${lock ? 'Unlock' : 'Lock'}">${lock ? ICO.lock : ICO.lockOpen}</button>`}
+    ${eye === undefined ? '<span class="x ghost"></span>' : `<button class="x${eye ? '' : ' off'}" data-act="eye" title="${eye ? 'Hide' : 'Show'}" aria-label="${eye ? 'Hide' : 'Show'}">${eye ? ICO.eye : ICO.eyeOff}</button>`}
+  </div>`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderTree() {
+  const S = state.sel, h = state.hidden, cl = state.collapsed;
+  const isSel = (k, id) => S && S.kind === k && S.id === id;
+  let out = row(0, 'room', 'ph-house-line', 'Kitchen', `${fmt(ROOM.w)} × ${fmt(ROOM.d)}`);
+  const folder = (id, icon, name, kind, items) => {
+    const allowed = modeAllows(kind);
+    out += row(1, id, icon, name, items.length || '', { caret: !!cl[id], eye: !h[id], dim: !allowed, kind: 'folder' });
+    if (!cl[id]) out += items.join('');
+  };
+  const kids = k => [...nodes.values()].filter(n => n.kind === k);
+  folder('f-shell', 'ph-wall', 'Shell', 'shell', kids('shell').map(n => row(2, n.id, n.id.startsWith('walls') ? 'ph-wall' : 'ph-cube-transparent', esc(n.name), '', { eye: !h[n.id], selected: isSel('shell', n.id), kind: 'shell', dim: !!h['f-shell'] })));
+  folder('f-fix', 'ph-plug', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })));
+  const objRow = (o, depth, dim) => row(depth, o.id, ICON[o.type], esc(o.name), '', { eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id), kind: 'object', dim: !!h['f-obj'] || dim });
+  const seenGroups = new Set(), objItems = [];
+  const groupRows = (path, depth, dim) => {
+    const gid = 'grp:' + path, all = state.objects.filter(m => inGroup(m, path)), direct = all.filter(m => m.group === path), off = dim || !!h[gid];
+    const subs = [...new Set(all.filter(m => m.group !== path).map(m => path + SEP + m.group.slice(path.length + SEP.length).split(SEP)[0]))];
+    return row(depth, esc(gid), 'ph-stack', esc(gLast(path)), all.length, { caret: !!cl[gid], eye: !h[gid], kind: 'group', dim: !!h['f-obj'] || dim })
+      + (cl[gid] ? '' : direct.map(m => objRow(m, depth + 1, off)).join('') + subs.map(q => groupRows(q, depth + 1, off)).join(''));
+  };
+  for (const o of state.objects) {
+    if (!o.group) { objItems.push(objRow(o, 2)); continue; }
+    const top = gTop(o.group);
+    if (seenGroups.has(top)) continue;
+    seenGroups.add(top);
+    objItems.push(groupRows(top, 2, false));
+  }
+  folder('f-obj', 'ph-cube', 'Furniture + equipment', 'object', objItems);
+  folder('f-scan', 'ph-scan', 'Scan', 'scan', scan ? [row(2, 'scan', 'ph-scan', esc(scan.name), (scan.count / 1000).toFixed(0) + 'k', { eye: !h.scan, selected: isSel('scan', 'scan'), kind: 'scan' })] : []);
+  folder('f-meas', 'ph-ruler', 'Measurements', 'measure', state.measures.map(m => row(2, m.id, 'ph-ruler', esc(m.name), fmt(mLen(m)), { eye: m.visible !== false, selected: isSel('measure', m.id), kind: 'measure' })));
+  TREE.innerHTML = out;
+}
+TREE.addEventListener('click', e => {
+  const r = e.target.closest('.tr'); if (!r) return;
+  const id = r.dataset.id, kind = r.dataset.kind, act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'car' && kind === 'folder') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
+  if (kind === 'group' && act === 'car') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
+  if (kind === 'group' && !act) { // a group row selects the group through its first piece
+    const path = id.slice(4), first = state.objects.find(o => o.group === path) || state.objects.find(o => inGroup(o, path));
+    if (first) { state.groupMove = path.includes(SEP) ? 'inner' : true; state.sel = { kind: 'object', id: first.id }; rebuildMeasures(); applyVisibility(); renderAll(); }
+    return;
+  }
+  if (act === 'eye') {
+    if (kind === 'measure') { const m = state.measures.find(m => m.id === id); m.visible = m.visible === false; }
+    else state.hidden[id] = !state.hidden[id];
+    applyVisibility(); commit(); renderTree(); return;
+  }
+  if (act === 'lock') { const o = state.objects.find(o => o.id === id); o.locked = !o.locked; commit(); renderAll(); return; }
+  if (kind === 'folder') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
+  if (!kind) { state.sel = null; } else state.sel = { kind, id };
+  rebuildMeasures(); applyVisibility(); renderAll();
+});
+TREE.addEventListener('dblclick', e => {
+  const r = e.target.closest('.tr'); if (!r || e.target.closest('[data-act]')) return;
+  const { id, kind } = r.dataset;
+  const item = kind === 'object' ? state.objects.find(o => o.id === id) : kind === 'measure' ? state.measures.find(m => m.id === id) : null;
+  if (!item) { if (kind === 'shell' || kind === 'fixture') frameSelection(); return; }
+  const nm = r.querySelector('.nm'); nm.innerHTML = `<input value="${esc(item.name)}">`; const inp = nm.querySelector('input'); inp.focus(); inp.select();
+  const done = ok => { if (ok && inp.value.trim()) { item.name = inp.value.trim(); if (kind === 'object') syncObj(item); commit(); } renderAll(); };
+  inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); ev.stopPropagation(); });
+  inp.addEventListener('blur', () => done(true));
+});
+
+// ---------- UI: library ----------
+$('#lib').innerHTML = LIB.map(L => `<div class="card lib elev-sm" draggable="true" data-type="${L.type}" title="Drag into the room, or click to add at the view centre">
+  <i class="ph ${L.icon}"></i><div class="t">${L.name}</div><div class="card-meta mono">${L.type === 'clearance' ? fmt(L.w) + ' × ' + fmt(L.d) : `${L.w}×${L.d}×${L.h}″`}</div></div>`).join('');
+$('#lib').addEventListener('dragstart', e => { const c = e.target.closest('.lib'); e.dataTransfer.setData('text/x-reno-lib', c.dataset.type); e.dataTransfer.effectAllowed = 'copy'; });
+$('#lib').addEventListener('click', e => { const c = e.target.closest('.lib'); if (c) addFromLib(LIB.find(l => l.type === c.dataset.type), null); });
+
+// ---------- UI: inspector ----------
+const INS = $('#inspector');
+const num = (k, label, v, step = 0.25, extra = '') => `<div class="field"><label for="i_${k}">${label}</label><input class="input" id="i_${k}" data-k="${k}" type="number" step="${step}" value="${+(+v).toFixed(3)}" ${extra}></div>`;
+function renderInspector(live) {
+  const S = state.sel;
+  if (live && S?.kind === 'object') { // update numbers in place while dragging
+    const o = sel(); if (!o) return;
+    for (const k of ['x', 'y', 'z', 'rot']) { const el = INS.querySelector(`[data-k="${k}"]`); if (el && document.activeElement !== el) el.value = +(o[k] || 0).toFixed(3); }
+    return;
+  }
+  let h = '';
+  if (!S) {
+    h = `<div class="sec"><div class="sec-h">Room</div>
+      <label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>
+      <dl class="readout"><dt>Floor</dt><dd>${fmt(ROOM.w)} × ${fmt(ROOM.d)}</dd><dt>Ceiling</dt><dd>${fmt(126)} · ${fmt(121)} at walls</dd><dt>Area</dt><dd>${(ROOM.w * ROOM.d / 144).toFixed(1)} sq ft</dd><dt>Objects</dt><dd>${state.objects.length}</dd></dl></div>
+      <div class="sec"><div class="sec-h">Keys</div><div class="keys">
+      <kbd>V</kbd><span>Select, drag to move</span><kbd>M</kbd><span>Measure · Shift locks an axis</span><kbd>R</kbd><span>Rotate 90° · Shift R back</span>
+      <kbd>[ ]</kbd><span>Rotate by step</span><kbd>Arrows</kbd><span>Nudge · Shift ×12</span><kbd>Alt</kbd><span>Drag without snapping</span><kbd>Shift</kbd><span>Drag up or down to raise or lower</span><kbd>Tab</kbd><span>Hold and click to pick one piece</span><kbd>C</kbd><span>Hang a curtain from a point</span>
+      <kbd>Ctrl D</kbd><span>Duplicate</span><kbd>Del</kbd><span>Delete</span><kbd>H</kbd><span>Hide selected</span><kbd>F</kbd><span>Frame selection</span><kbd>1–4</kbd><span>3D, plan, front, side</span></div></div>`;
+  } else if (S.kind === 'object') {
+    const o = sel(); if (!o) { state.sel = null; return renderInspector(); }
+    const f = footprint(o);
+    h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${esc(o.type.replace('_', ' '))}<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
+      <div class="field"><label for="i_name">Name</label><input class="input" id="i_name" data-k="name" value="${esc(o.name)}"></div>
+      <div class="kv c3">${num('x', 'X', o.x)}${num('y', 'Y', o.y)}${num('z', o.type === 'curtain' ? 'Hem height' : 'Elevation', o.z)}</div>
+      <div class="kv c3">${num('w', o.type === 'water_heater' ? 'Diameter' : 'Width', o.w)}${o.type === 'water_heater' ? '<div></div>' : num('d', 'Depth', o.d)}${num('h', 'Height', o.h)}</div>
+      <div class="kv c3">${num('rot', 'Rotation °', o.rot, 1)}${o.type === 'shelf' ? num('tiers', 'Shelves', deckList(o).length, 1, 'min="1" max="12"') : o.type === 'island' || o.type === 'hood_island' ? num('tiers', 'Shelves', o.tiers ?? (o.type === 'island' ? 2 : 1), 1, 'min="1" max="3"') : '<div></div>'}
+        <div class="field"><label for="i_color">Color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div></div>
+      ${o.type === 'hood_island' ? `<div class="kv c3">${num('frameH', 'Hood frame H', o.frameH ?? 30)}${num('frameD', 'Hood frame D', o.frameD ?? 17.5)}<div class="field"><label>Counter H</label><div class="input" style="opacity:.7">${fmt(o.h - Math.min(o.frameH ?? 30, o.h - 6))}</div></div></div>` : ''}
+      ${o.type === 'door' ? `<div class="kv c3">${num('cols', 'Lites across', o.cols ?? 3, 1, 'min="1" max="8"')}${num('rows', 'Lites high', o.rows ?? 5, 1, 'min="1" max="12"')}${num('gap', 'Between', o.gap ?? 1)}</div>
+      <div class="kv c3">${num('inS', 'Side inset', o.inS ?? 5)}${num('inB', 'From bottom', o.inB ?? 11)}${num('inT', 'From top', o.inT ?? 4)}</div>
+      <label class="chk"><input type="checkbox" data-k="frosted"${o.frosted ? ' checked' : ''}>Frosted glass</label>
+      <label class="chk"><input type="checkbox" data-k="paintedGlass"${o.paintedGlass ? ' checked' : ''}>Glass painted over</label>
+      <label class="chk"><input type="checkbox" data-k="worn"${o.worn ? ' checked' : ''}>Badly worn finish</label>
+      ${glassRow(o)}
+      <label class="chk"><input type="checkbox" data-k="panel"${o.panel ? ' checked' : ''}>Inset wood panels instead of glass</label>` : ''}
+      ${o.type === 'shelf' ? `<div class="kv c3">${deckList(o).map((v, i) => num('deck_' + i, 'Shelf ' + (i + 1) + ' top', v)).join('')}</div>
+      <p class="note">Each number is the height of that shelf's top above the bottom of this piece. Change "Shelves" to add or remove one.</p>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="deckeven"><i class="ph ph-rows"></i>Space evenly</button>
+        <button class="btn btn-secondary" data-a="decktop" title="Put the highest shelf level with the top of the posts"><i class="ph ph-arrow-line-up"></i>Top shelf to post tops</button></div>` : ''}
+      ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="field"><label>Shown as</label><div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note">${esc(o.rep)}</p>` : ''}</div>` : ''}
+      ${o.type === 'model' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="modelup" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip upright</button></div><p class="note">${esc(o.src)} · width, depth and height change together.</p>` : ''}
+      ${o.type === 'sink_cabinet' ? `<label class="chk"><input type="checkbox" data-k="noDoors"${o.noDoors ? ' checked' : ''}>Hide the cabinet doors</label>` : ''}
+      ${o.type === 'curtain' ? `<div class="kv c3">${[['left', 'Left panel'], ['right', 'Right panel'], ['both', 'Both']].map(([k, lab]) => `<div class="field"><label for="i_${k}">${lab}</label><select class="input" id="i_${k}" data-k="${k}">
+        ${k === 'both' ? '<option value="">Set both…</option>' : ''}${[['closed', 'Closed'], ['tied', 'Pulled back'], ['open', 'Fully open'], ['none', 'No panel']].map(([v, t]) => `<option value="${v}"${k !== 'both' && (o[k] ?? 'tied') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')}</div>
+      <div class="kv c3">${num('rodz', 'Rod height', (o.z || 0) + o.h)}<div></div><div></div></div>
+      <label class="chk"><input type="checkbox" data-k="tension"${o.tension ? ' checked' : ''}>Tension rod (fits inside the opening, no finials)</label>
+      <p class="note">Width is the rod length. Height is the drop: changing it, or the hem height, moves the bottom and leaves the rod where it is. Rod height moves the whole curtain. Left and right are as seen from the front.</p>` : ''}
+      ${o.type === 'window' ? `<div class="field"><label for="i_open">Lower sash raised</label><input type="range" id="i_open" data-k="open" min="0" max="1" step="0.05" value="${o.open || 0}"></div>${glassRow(o)}
+      <p class="note">The lower sash is the inner one and slides up; the upper sash sits 1.5 in behind it.</p>` : ''}
+      ${o.type === 'pendant' ? '<p class="note">Elevation is the bottom of the diffuser. Shift-drag it up or down, or type a number; the pipe always reaches the ceiling and the lamp light moves with it.</p>' : ''}
+      ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
+      <dl class="readout"><dt>Footprint</dt><dd>${fmt(f.maxX - f.minX)} × ${fmt(f.maxY - f.minY)}</dd></dl>
+      <div class="kv c2"><div class="field"><label for="i_group">Group</label><select class="input" id="i_group" data-k="group">
+        <option value="">None</option>${groupNames().map(n => `<option value="${esc(n)}"${n === o.group ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">New group…</option></select></div>
+        ${o.group ? `<div class="field"><label for="i_gname">Group name (" / " nests)</label><input class="input" id="i_gname" data-k="gname" value="${esc(o.group)}"></div>` : '<div></div>'}</div>
+      ${o.group ? `<div class="field"><label for="i_groupMove">Moves and rotates with</label><select class="input" id="i_groupMove" data-k="groupMove">
+        <option value="off"${!state.groupMove ? ' selected' : ''}>This piece only</option>
+        ${o.group.includes(SEP) ? `<option value="inner"${state.groupMove === 'inner' ? ' selected' : ''}>${esc(gLast(o.group))} (${state.objects.filter(m => inGroup(m, o.group)).length} pieces)</option>` : ''}
+        <option value="top"${state.groupMove === true || (state.groupMove === 'inner' && !o.group.includes(SEP)) ? ' selected' : ''}>All of ${esc(gTop(o.group))} (${state.objects.filter(m => inGroup(m, gTop(o.group))).length} pieces)</option></select></div>` : ''}
+      <div class="btnrow">
+        ${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : ''}
+        ${o.type === 'shelf' && !o.half ? '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>' : ''}
+        <button class="btn btn-secondary" data-a="ontop" title="Lift it onto the tallest object its footprint overlaps"><i class="ph ph-stack"></i>Set on top</button>
+        ${o.z > 0 ? '<button class="btn btn-secondary" data-a="floor"><i class="ph ph-arrow-line-down"></i>Drop to floor</button>' : ''}
+        ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}
+        <button class="btn btn-secondary" data-a="rotL" title="Shift R"><i class="ph ph-arrow-counter-clockwise"></i>90°</button>
+        <button class="btn btn-secondary" data-a="rotR" title="R"><i class="ph ph-arrow-clockwise"></i>90°</button>
+        <button class="btn btn-secondary" data-a="wall" title="Slide backwards until it meets a wall or object"><i class="ph ph-arrow-line-up"></i>Back to wall</button>
+        <button class="btn btn-secondary" data-a="dup" title="Ctrl D"><i class="ph ph-copy"></i>Duplicate</button>
+        <button class="btn btn-secondary" data-a="lock"><i class="ph ${o.locked ? 'ph-lock-simple-open' : 'ph-lock-simple'}"></i>${o.locked ? 'Unlock' : 'Lock'}</button>
+        <button class="btn btn-secondary" data-a="del" title="Delete"><i class="ph ph-trash"></i>Delete</button>
+      </div>
+      ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}</div>` + matPanel(o);
+  } else if (S.kind === 'shell' || S.kind === 'fixture') {
+    const n = nodes.get(S.id), b = new THREE.Box3().setFromObject(n.obj), sz = b.getSize(new THREE.Vector3());
+    h = `<div class="sec"><div class="sec-h"><i class="ph ph-cube-transparent"></i>${S.kind === 'shell' ? 'Room shell' : 'Fixture'} · measured</div>
+      <div class="card-title" style="font-size:15px">${esc(n.name)}</div>
+      <dl class="readout"><dt>Extent</dt><dd>${fmt(sz.x / K)} × ${fmt(sz.z / K)} × ${fmt(sz.y / K)}</dd><dt>From floor</dt><dd>${fmt(b.min.y / K)} to ${fmt(b.max.y / K)}</dd></dl>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="hide"><i class="ph ${state.hidden[n.id] ? 'ph-eye' : 'ph-eye-slash'}"></i>${state.hidden[n.id] ? 'Show' : 'Hide'}</button>
+      <button class="btn btn-secondary" data-a="frame"><i class="ph ph-frame-corners"></i>Frame</button></div>
+      <p class="note">Shell and fixtures come from the measured model and don't move.</p></div>` + matPanel(null, state.shellMats[S.id] || {});
+  } else if (S.kind === 'measure') {
+    const m = state.measures.find(m => m.id === S.id); if (!m) { state.sel = null; return renderInspector(); }
+    h = `<div class="sec"><div class="sec-h"><i class="ph ph-ruler"></i>Measurement</div>
+      <div class="field"><label for="i_mname">Name</label><input class="input" id="i_mname" data-k="mname" value="${esc(m.name)}"></div>
+      <dl class="readout"><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(mLen(m))}</dd><dt>Across (x)</dt><dd>${fmt(Math.abs(m.b.x - m.a.x))}</dd><dt>Along (y)</dt><dd>${fmt(Math.abs(m.b.y - m.a.y))}</dd><dt>Vertical</dt><dd>${fmt(Math.abs(m.b.z - m.a.z))}</dd>
+      <dt>Start</dt><dd>${fmt(m.a.x)}, ${fmt(m.a.y)}, ${fmt(m.a.z)}</dd><dt>End</dt><dd>${fmt(m.b.x)}, ${fmt(m.b.y)}, ${fmt(m.b.z)}</dd></dl>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="mdel"><i class="ph ph-trash"></i>Delete</button><button class="btn btn-secondary" data-a="mclear">Clear all</button></div></div>`;
+  } else if (S.kind === 'scan' && scan) {
+    const x = scan.xf;
+    h = `<div class="sec"><div class="sec-h"><i class="ph ph-scan"></i>Scan alignment</div>
+      <div class="card-title" style="font-size:14px;overflow-wrap:anywhere">${esc(scan.name)}</div>
+      <dl class="readout"><dt>${scan.mesh ? 'Vertices' : 'Points'}</dt><dd>${scan.count.toLocaleString()}</dd></dl>
+      <div class="kv c3">${num('sx', 'X in', x.x, 0.5)}${num('sy', 'Y in', x.y, 0.5)}${num('sz', 'Z in', x.z, 0.25)}</div>
+      <div class="kv c3">${num('srx', 'Tilt X°', x.rx, 0.5)}${num('sry', 'Turn°', x.ry, 0.5)}${num('srz', 'Tilt Z°', x.rz, 0.5)}</div>
+      <div class="kv c3">${num('ss', 'Scale', x.s, 0.01)}${scan.mesh ? '' : num('spt', 'Point px', x.pt, 0.5, 'min="1" max="8"')}${num('sop', 'Opacity', x.op, 0.05, 'min="0.05" max="1"')}</div>
+      <div class="btnrow">
+        <button class="btn btn-secondary" data-a="sXm"><i class="ph ph-arrow-bend-up-left"></i>Z-up → Y-up</button>
+        <button class="btn btn-secondary" data-a="sT"><i class="ph ph-arrow-clockwise"></i>Turn 90°</button>
+        <button class="btn btn-secondary" data-a="sC"><i class="ph ph-crosshair"></i>Centre in room</button>
+        <button class="btn btn-secondary" data-a="sIn"><i class="ph ph-ruler"></i>Units ÷ 39.37</button>
+        <button class="btn btn-secondary" data-a="sDel"><i class="ph ph-trash"></i>Remove</button>
+      </div>
+      <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>`;
+  }
+  INS.innerHTML = h;
+}
+// Material controls for the selected object, or for one Tab-picked piece of it
+function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the spec of a shell / fixture row
+  const pn = o ? curPart() : null, sp = (o ? (pn ? o.parts && o.parts[pn] : o.mat) : nodeSpec) || {}, tx = sp.tex ?? '', label = pn ? pn.replace(/_/g, ' ') : '';
+  const opt = (v, t, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`;
+  const rng = (k, lab, v, title) => `<div class="field"><label for="i_${k}">${lab}</label><input type="range" id="i_${k}" data-k="${k}" min="0" max="1" step="0.05" value="${v}" title="${title}"></div>`;
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-paint-bucket"></i>Material · ${!o ? 'this surface' : pn ? 'one piece' : 'whole object'}</div>
+    ${!o ? '' : pn ? `<p class="note">Piece: <b>${esc(label)}</b> (every piece with that name on this object).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece.</p>'}
+    <div class="kv c2"><div class="field"><label for="i_m_preset">Preset</label><select class="input" id="i_m_preset" data-k="m_preset">${opt('', 'As built', sp.preset || '')}${Object.entries(MAT_PRESETS).map(([k, P]) => opt(k, P.label, sp.preset || '')).join('')}</select></div>
+      <div class="field"><label for="i_m_color">${!o ? 'Colour' : pn ? 'Piece colour' : 'Tint all pieces'}</label><input class="input" type="color" id="i_m_color" data-k="m_color" value="${sp.color || '#cccccc'}"></div></div>
+    <div class="kv c2">${rng('m_gloss', 'Gloss', sp.gloss ?? 0.4, 'Matte to glossy')}${rng('m_dirt', 'Dirt', sp.dirt ?? 0, 'Clean to grimy')}</div>
+    <div class="kv c2"><div class="field"><label for="i_m_tex">Texture</label><select class="input" id="i_m_tex" data-k="m_tex">${opt('', 'From preset', tx)}${opt('none', 'None', tx)}${Object.keys(TEX).map(k => opt(k, TEX_LABEL[k] || k, tx)).join('')}${tx.startsWith('img:') ? opt(tx, 'Your image', tx) : ''}</select></div>
+      ${num('m_scale', 'Repeat every (in)', sp.scale ?? texInches(sp), 0.5, 'min="0.25"')}</div>
+    <div class="kv c3">${num('m_ox', 'Shift X (0–1)', sp.ox ?? 0, 0.05)}${num('m_oy', 'Shift Y (0–1)', sp.oy ?? 0, 0.05)}${num('m_rot', 'Turn °', sp.rot ?? 0, 5)}</div>
+    <div class="btnrow"><label class="btn btn-secondary" title="Use a picture as a tiling texture"><i class="ph ph-image"></i>Image…<input type="file" data-k="m_file" accept="image/*" hidden></label>
+      <button class="btn btn-secondary" data-a="matclear"><i class="ph ph-eraser"></i>Reset material</button>
+      ${pn ? '<button class="btn btn-secondary" data-a="partclear"><i class="ph ph-cube"></i>Whole object</button>' : ''}</div>
+    <p class="note">${o ? 'Or drop a picture onto an object in the 3D view.' : 'Or drop a picture onto the 3D view with this selected.'} It tiles at the size above.${state.texOn ? '' : ' Textures are switched off in the top bar.'}</p></div>`;
+}
+const glassRow = o => `<div class="kv c2"><div class="field"><label for="i_glassColor">Glass colour</label><input class="input" type="color" id="i_glassColor" data-k="glassColor" value="${o.glassColor || (o.frosted ? '#eef3f4' : '#bcd6de')}"></div>
+  <div class="field"><label for="i_glassDirt">Glass dirt</label><input type="range" id="i_glassDirt" data-k="glassDirt" min="0" max="1" step="0.05" value="${o.glassDirt || 0}" title="Clean to filthy"></div></div>`;
+const groupNames = () => [...new Set(state.objects.map(o => o.group).filter(Boolean))];
+// shelf tops for a shelf piece: the measured list, or the evenly spaced default when none is set
+const deckList = o => Array.isArray(o.decks) && o.decks.length ? o.decks : (() => { const n = Math.max(2, Math.round(o.tiers || 5)); return Array.from({ length: n }, (_, i) => +(3.25 + i * (o.h - 4.5) / (n - 1)).toFixed(2)); })();
+const ensureDecks = o => { o.decks = deckList(o).slice(); return o.decks; };
+const defaultColor = t => ({ fridge: '#b4b8bd', shelf: '#17181b', water_heater: '#e4e3df', base_cabinet: '#e7e3da', box: '#8a8fa6', clearance: '#9184d9', sink_cabinet: '#f5f5f5', person: '#c9ccd3', island: '#c9a26b', hood_island: '#c9a26b', door: '#f8f6f1', window: '#f8f6f1', tankless: '#eceef0', tankless_c: '#eceef0', hood_frame: '#c9a26b', range_hood: '#b9bec6', dishwasher: '#b4b8bd', pendant: '#151517', curtain: '#86c9c8', chair: '#5c351d', footstool: '#5c351d' }[t]);
+INS.addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  const S = state.sel, v = e.target.type === 'number' ? parseFloat(e.target.value) : e.target.value;
+  if (k === 'hideKnobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); return; }
+  if (e.target.type === 'number' && !isFinite(v)) return;
+  if (!S) return;
+  if (S.kind === 'object') {
+    const o = sel(); if (k === 'name') { o.name = v; return; }
+    if (k === 'm_file') return;
+    if (k.startsWith('m_')) {
+      const sp = matSpec(o), f = k.slice(2);
+      if (f === 'preset' || f === 'tex') { if (v === '') delete sp[f]; else sp[f] = v; } else if (f === 'color') sp.color = v; else { const n = parseFloat(v); if (isFinite(n)) sp[f] = n; }
+      syncObj(o); return;
+    }
+    if (o.type === 'model' && (k === 'w' || k === 'd' || k === 'h')) { if (!(v > 0)) return; const r = v / o[k]; for (const a of ['w', 'd', 'h']) { o[a] = a === k ? v : +(o[a] * r).toFixed(2); const el = INS.querySelector(`[data-k="${a}"]`); if (el && a !== k) el.value = o[a]; } syncObj(o); return; } // a model keeps its proportions
+    if (k === 'both') { if (v) { o.left = v; o.right = v; syncObj(o); } return; }
+    if (k === 'glassDirt' || k === 'open') { const n = parseFloat(v); if (isFinite(n)) { o[k] = n; syncObj(o); } return; }
+    if (o.type === 'curtain' && (k === 'h' || k === 'z' || k === 'rodz')) { // a curtain hangs from its rod: length and hem change from the bottom, the rod stays put
+      const top = (o.z || 0) + o.h;
+      if (k === 'h') { if (!(v > 0)) return; o.h = Math.min(v, top); o.z = +(top - o.h).toFixed(3); }
+      else if (k === 'z') { if (v < 0 || v >= top) return; o.z = v; o.h = +(top - v).toFixed(3); }
+      else { if (!(v > 0)) return; o.z = Math.max(0, +(v - o.h).toFixed(3)); if (o.z === 0) o.h = v; }
+      syncObj(o); renderInspector(true); return;
+    }
+    if (k === 'groupMove') { state.groupMove = v === 'off' ? false : v === 'inner' ? 'inner' : true; return; }
+    if (['frosted', 'panel', 'noDoors', 'tension', 'paintedGlass', 'worn'].includes(k)) { o[k] = e.target.checked; syncObj(o); return; }
+    if (k === 'decks') { const a = String(v).split(/[\s,]+/).map(Number).filter(n => isFinite(n) && n > 0).sort((p, q) => p - q); if (a.length) { o.decks = a; o.tiers = a.length; } else delete o.decks; syncObj(o); return; }
+    if (k.startsWith('deck_')) { const d = ensureDecks(o), i = +k.slice(5); if (i < d.length) { d[i] = Math.max(0.5, Math.min(v, o.h)); syncObj(o); } return; }
+    if (k === 'tiers' && o.type === 'shelf') { // add a shelf in the widest gap, or take out the one just under the top
+      const n = Math.max(1, Math.min(12, Math.round(v))), d = ensureDecks(o);
+      while (d.length > n) d.splice(d.length > 2 ? d.length - 2 : d.length - 1, 1);
+      while (d.length < n) { let gi = 0, gap = d[0] || o.h; for (let i = 1; i < d.length; i++) if (d[i] - d[i - 1] > gap) { gap = d[i] - d[i - 1]; gi = i; } d.splice(gi, 0, +((gi ? d[gi - 1] : 0) + gap / 2).toFixed(2)); }
+      o.tiers = d.length; syncObj(o); return;
+    }
+    if (k === 'group') {
+      if (v === '') delete o.group;
+      else if (v === '__new') { let i = 1; while (groupNames().includes('Group ' + i)) i++; o.group = 'Group ' + i; }
+      else o.group = v;
+      return;
+    }
+    if (k === 'gname') {
+      const old = o.group, nv = String(v).trim();
+      if (nv && nv !== old && !groupNames().includes(nv)) {
+        state.objects.forEach(m => { if (inGroup(m, old)) m.group = nv + m.group.slice(old.length); });
+        for (const t of [state.hidden, state.collapsed]) if (t['grp:' + old]) { t['grp:' + nv] = true; delete t['grp:' + old]; }
+      }
+      return;
+    }
+    if (['w', 'd', 'h', 'tiers', 'frameH', 'frameD', 'cols', 'rows', 'inS', 'inB', 'inT'].includes(k) && v <= 0) return;
+    o[k] = k === 'rot' ? ((v % 360) + 360) % 360 : v; if (o.type === 'water_heater' && k === 'w') o.d = v;
+    if (k !== 'color') syncObj(o);
+  } else if ((S.kind === 'shell' || S.kind === 'fixture') && k.startsWith('m_') && k !== 'm_file') {
+    const t = matTarget(true), f = k.slice(2);
+    if (f === 'preset' || f === 'tex') { if (v === '') delete t.sp[f]; else t.sp[f] = v; } else if (f === 'color') t.sp.color = v; else { const n = parseFloat(v); if (isFinite(n)) t.sp[f] = n; }
+    t.apply();
+  } else if (S.kind === 'scan') {
+    const map = { sx: 'x', sy: 'y', sz: 'z', srx: 'rx', sry: 'ry', srz: 'rz', ss: 's', spt: 'pt', sop: 'op' }; scan.xf[map[k]] = v; applyScanXf();
+  } else if (S.kind === 'measure' && k === 'mname') { state.measures.find(m => m.id === S.id).name = v; }
+});
+INS.addEventListener('change', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  if (k === 'm_file') { const f = e.target.files && e.target.files[0]; if (f) setTexFromFile(f); return; }
+  const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit(); renderAll(); }
+  else if (state.sel?.kind === 'measure') { commit(); renderTree(); }
+  else if (state.sel?.kind === 'scan') commit();
+  else if ((state.sel?.kind === 'shell' || state.sel?.kind === 'fixture') && k.startsWith('m_')) { commit(); renderInspector(); }
+});
+INS.addEventListener('click', e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  const o = sel();
+  if (a === 'rotL' || a === 'rotR') rotateSel(a === 'rotR' ? 90 : -90);
+  else if (a === 'dup') duplicate();
+  else if (a === 'del') del();
+  else if (a === 'lock') { o.locked = !o.locked; commit(); renderAll(); }
+  else if (a === 'wall') backToWall(o);
+  else if (a === 'repPick' && o) modelBrowser && modelBrowser.open(o.id);
+  else if (a === 'repClear' && o) clearRep(o);
+  else if ((a === 'repTurn' || a === 'repUp') && o && modelTpl.has(o.rep)) { if (a === 'repTurn') o.repRot = ((o.repRot || 0) + 90) % 360; else o.repUp = ((o.repUp || 0) + 1) % 3; fitRep(o, modelTpl.get(o.rep)); syncObj(o); commit(); renderAll(); }
+  else if (a === 'modelup' && o) { o.up = ((o.up || 0) + 1) % 3; const t = o.h; o.h = o.d; o.d = t; syncObj(o); commit(); renderAll(); }
+  else if (a === 'matclear' && !o) { const id = state.sel && state.sel.id; if (id && state.shellMats[id]) { delete state.shellMats[id]; applyNodeMat(id); commit(); renderInspector(); } }
+  else if (a === 'matclear') { const pn = curPart(); if (pn) { if (o.parts) { delete o.parts[pn]; if (!Object.keys(o.parts).length) delete o.parts; } } else delete o.mat; syncObj(o); commit(); renderAll(); }
+  else if (a === 'partclear') { state.partSel = null; renderAll(); }
+  else if (a === 'split') { const parts = splitShelf(o); state.objects.splice(state.objects.indexOf(o), 1, ...parts); syncAllObjects(); state.sel = { kind: 'object', id: parts[0].id }; commit(); renderAll(); }
+  else if (a === 'ontop') setOnTop(o);
+  else if (a === 'floor') { o.z = 0; syncObj(o); commit(); renderAll(); }
+  else if (a === 'ungroup') { // dissolve this piece's own group; anything nested inside moves up a level
+    const gn = o.group, par = gParent(gn);
+    state.objects.forEach(m => { if (!inGroup(m, gn)) return; const rest = m.group.slice(gn.length); const ng = par + (par ? rest : rest.slice(SEP.length)); if (ng) m.group = ng; else delete m.group; });
+    commit(); renderAll();
+  }
+  else if (a === 'splithood') { const parts = splitHoodIsland(o); state.objects.splice(state.objects.indexOf(o), 1, ...parts); syncAllObjects(); state.groupMove = true; state.sel = { kind: 'object', id: parts[0].id }; commit(); renderAll(); }
+  else if (a === 'deckeven') { const d = ensureDecks(o), n = d.length; o.decks = n === 1 ? [o.h] : d.map((_, i) => +(2 + i * (o.h - 2) / (n - 1)).toFixed(2)); syncObj(o); commit(); renderAll(); }
+  else if (a === 'decktop') { const d = ensureDecks(o); d[d.length - 1] = o.h; syncObj(o); commit(); renderAll(); }
+  else if (a === 'hide') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderAll(); }
+  else if (a === 'frame') frameSelection();
+  else if (a === 'mdel') del();
+  else if (a === 'mclear') { state.measures = []; state.sel = null; rebuildMeasures(); commit(); renderAll(); }
+  else if (a === 'sXm') { scan.xf.rx = ((scan.xf.rx - 90 + 180) % 360) - 180; applyScanXf(); centerScan(); commit(); renderInspector(); }
+  else if (a === 'sT') { scan.xf.ry = (scan.xf.ry + 90) % 360; applyScanXf(); centerScan(); renderInspector(); }
+  else if (a === 'sC') { centerScan(); renderInspector(); }
+  else if (a === 'sIn') { scan.xf.s = +(scan.xf.s / 39.3701).toFixed(5); applyScanXf(); centerScan(); renderInspector(); }
+  else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
+});
+
+// ---------- actions ----------
+function rotateSel(d) { const o = sel(); if (!o || o.locked) return; rotGroup(o, d); commit(); renderInspector(); }
+function duplicate() {
+  const o = sel(); if (!o) return;
+  const c = { ...clone(o), id: uid('o'), name: o.name + ' copy', locked: false }; delete c.group;
+  const f = footprint(o); c.x = o.x + (f.maxX - f.minX) + 2 <= ROOM.w ? o.x + (f.maxX - f.minX) : o.x - (f.maxX - f.minX);
+  state.objects.push(c); syncObj(c); applyVisibility(); state.sel = { kind: 'object', id: c.id }; commit(); renderAll();
+}
+function del() {
+  const S = state.sel; if (!S) return;
+  if (S.kind === 'object') { const o = sel(); if (o.locked) { toast('Unlock it first'); return; } state.objects = state.objects.filter(x => x.id !== o.id); syncAllObjects(); }
+  else if (S.kind === 'measure') { state.measures = state.measures.filter(m => m.id !== S.id); }
+  else return;
+  state.sel = null; rebuildMeasures(); applyVisibility(); commit(); renderAll();
+}
+function backToWall(o) {
+  const fa = (o.rot + (FRONT_OFF[o.type] || 0)) * D2R, bx = Math.sin(fa), by = -Math.cos(fa); // back = -front
+  const ms = members(o), f = unionFoot(ms), ob = obstacles(o.id), x0 = o.x, y0 = o.y, mi = moldInset(ms); let d = Infinity;
+  if (Math.abs(bx) > 0.7) {
+    if (bx > 0) { d = ROOM.w - mi - f.maxX; for (const b of ob) if (b.minX >= f.maxX - 0.01 && b.minY < f.maxY && b.maxY > f.minY) d = Math.min(d, b.minX - f.maxX); o.x += d; }
+    else { d = f.minX - mi; for (const b of ob) if (b.maxX <= f.minX + 0.01 && b.minY < f.maxY && b.maxY > f.minY) d = Math.min(d, f.minX - b.maxX); o.x -= d; }
+  } else if (Math.abs(by) > 0.7) {
+    if (by > 0) { d = ROOM.d - mi - f.maxY; for (const b of ob) if (b.minY >= f.maxY - 0.01 && b.minX < f.maxX && b.maxX > f.minX) d = Math.min(d, b.minY - f.maxY); o.y += d; }
+    else { d = f.minY - mi; for (const b of ob) if (b.maxY <= f.minY + 0.01 && b.minX < f.maxX && b.maxX > f.minX) d = Math.min(d, f.minY - b.maxY); o.y -= d; }
+  } else { toast('Square the rotation to a wall first'); return; }
+  for (const m of ms) { if (m !== o) { m.x += o.x - x0; m.y += o.y - y0; } syncObj(m); }
+  commit(); renderInspector();
+}
+function nudge(dx, dy) {
+  const o = sel(); if (!o || o.locked) return;
+  const f = toP(persp.position.clone().sub(controls.target).add(toW(CX, CY, 0))); // camera direction in plan
+  let fx = CX - f.x, fy = CY - f.y; // forward (toward target)
+  if (state.view !== 'persp') { fx = 0; fy = 1; }
+  let ax, ay; if (Math.abs(fx) > Math.abs(fy)) { ax = [0, -Math.sign(fx)]; ay = [Math.sign(fx), 0]; } else { ax = [Math.sign(fy), 0]; ay = [0, Math.sign(fy)]; }
+  for (const m of members(o)) { m.x += dx * ax[0] + dy * ay[0]; m.y += dx * ax[1] + dy * ay[1]; syncObj(m); } renderInspector(true); clearTimeout(nudge.t); nudge.t = setTimeout(commit, 400);
+}
+function setTool(t) {
+  state.tool = t; mA = null; mHover = null;
+  document.querySelectorAll('#tools .tb').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  stage.style.cursor = t === 'measure' || t === 'curtain' ? 'crosshair' : '';
+  $('#sTool').textContent = t === 'measure' ? 'Measure · click two points; corners snap. Shift locks an axis. Esc cancels' : t === 'curtain' ? 'Curtain · click the point the top of the curtain hangs from. Esc cancels' : 'Select · drag objects to move, Shift-drag to raise or lower, drag the ring to rotate';
+}
+function setViewMode(v) { state.viewMode = v; document.querySelectorAll('#viewMode input').forEach(i => i.checked = i.value === v); applyVisibility(); renderTree(); }
+function renderAll() { renderTree(); renderInspector(); }
+
+// ---------- top bar + panels wiring ----------
+$('#tools').insertAdjacentHTML('beforeend', '<button class="tb" data-tool="curtain" title="Hang a curtain from a point you click (C)"><i class="ph ph-columns"></i><span class="tl">Curtain</span></button>');
+$('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+$('#views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+const toggle = (id, k, after) => $(id).addEventListener('click', () => { state[k] = !state[k]; $(id).classList.toggle('on', state[k]); after && after(); });
+toggle('#tGrid', 'grid'); toggle('#tCut', 'autoCut'); toggle('#tSnap', 'magnet');
+$('#tSnap').insertAdjacentHTML('afterend', '<button class="tb on" id="tTex" title="Textures on or off, everywhere"><i class="ph ph-checkerboard"></i><span class="tl">Textures</span></button>');
+// Ray tracing: a path tracer that follows light as it bounces round the room, so lamps, windows, reflections and soft shadows are worked out
+// rather than faked. It draws over the normal view and sharpens while you leave it alone; the normal view comes back while you move or edit.
+const rt = { on: false, pt: null, built: -1, vis: '', down: false, hold: 0, camSig: '', camObj: null, sky: null, tag: null };
+function rayBuild(vis) {
+  const L = state.lights, st = L.studio.on ? L.studio.k : 0, lp = L.lamp.on ? L.lamp.k : 0, sn = L.sun.on ? L.sun.k : 0;
+  const hid = []; for (const c of scene.children) if (c !== root && !c.isLight && c.visible) { c.visible = false; hid.push(c); } // helpers, grid and gizmos stay out of the picture
+  studyCtx.visible = study.on && study.outside === 'built';
+  if (scanRoot.visible) { scanRoot.visible = false; hid.push(scanRoot); }
+  const env = scene.environment, envI = scene.environmentIntensity, glow = [];
+  objRoot.traverse(m => { if (m.userData.diffuser && m.material) { glow.push([m.material, m.material.emissiveIntensity]); m.material.emissiveIntensity = lp > 0 ? 38 * lp : 0; } }); // the lamp's fabric face is the real light source here
+  scene.environment = rt.sky; scene.environmentIntensity = study.on ? 0.6 * skyLevel() : Math.max(2.4 * st, 1.6 * sn, 0.06); // open sky outside the windows and any wall that is cut away
+  const shown = []; if (study.on) for (const n of nodes.values()) if (n.kind === 'shell' && !n.obj.visible) { n.obj.visible = true; shown.push(n.obj); } // a light study always has its walls and ceiling
+  const sunI = sun.intensity; if (study.on) sun.intensity = sunI * 3; // direct sun is several times stronger than the sky; the normal view cannot show that range, the tracer can
+  try { rt.pt.setScene(scene, cam()); } finally { studyCtx.visible = false; sun.intensity = sunI; shown.forEach(c => { c.visible = false; }); hid.forEach(c => { c.visible = true; }); glow.forEach(([m, v]) => { m.emissiveIntensity = v; }); scene.environment = env; scene.environmentIntensity = envI; }
+  rt.built = sceneRev; rt.vis = vis; rt.camObj = cam(); rt.camSig = '';
+}
+// ---- live ray tracing on WebGPU (Rayzee): a real-time path tracer with motion-aware denoising, drawn on its own canvas over the 3D view ----
+const rz = { owned: [], app: null, box: null, canvas: null, sig: '', dirtyAt: 0, loading: false, shown: false, camSig: '', sky: false, failed: false };
+function rzExport(merge) { // a merged copy of what is visible in the room: one mesh per finish, positions baked in, no helpers; nothing here is shared with the normal view except textures
+  const L = state.lights, lp = L.lamp.on ? L.lamp.k : 0, sn = L.sun.on ? L.sun.k : 0, out = new THREE.Group(); out.name = 'kitchen';
+  const seen = o => { for (let q = o; q; q = q.parent) if (!q.visible || q === scanRoot) return false; return true; };
+  const byMat = new Map(); root.updateMatrixWorld(true);
+  root.traverse(m => { if (!m.isMesh || !m.geometry || !m.geometry.attributes.position || !seen(m) || Array.isArray(m.material) || !m.material) return;
+    const src = m.geometry, g = new THREE.BufferGeometry(), n = src.attributes.position.count; if (!src.attributes.normal) src.computeVertexNormals();
+    g.setAttribute('position', src.attributes.position.clone()); g.setAttribute('normal', src.attributes.normal.clone()); g.setAttribute('uv', src.attributes.uv ? src.attributes.uv.clone() : new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    if (src.index) g.setIndex(src.index.clone()); g.applyMatrix4(m.matrixWorld);
+    const key = m.material.uuid + (m.userData.diffuser ? ':glow' : ''); if (!byMat.has(key)) byMat.set(key, { mat: m.material, glow: !!m.userData.diffuser, name: m.material.name || m.name, geos: [] }); byMat.get(key).geos.push(g); });
+  rz.owned.forEach(x => x.dispose()); rz.owned = [];
+  for (const e of byMat.values()) { const geo = merge(e.geos.map(g => g.index ? g.toNonIndexed() : g)); e.geos.forEach(g => g.dispose()); if (!geo) continue;
+    const mat = e.mat.clone(); mat.clippingPlanes = null; if (e.glow) mat.emissiveIntensity = lp > 0 ? 38 * lp : 0; // the lamp's fabric face is the light
+    rz.owned.push(geo, mat); const c = new THREE.Mesh(geo, mat); c.name = e.name; out.add(c); }
+  if (sn > 0) { const d = new THREE.DirectionalLight(sun.color, sun.intensity); sun.getWorldPosition(d.position); sun.target.getWorldPosition(d.target.position); out.add(d, d.target); }
+  return out;
+}
+async function rzStart() {
+  if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('this browser has no WebGPU');
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .15s';
+  const cv = document.createElement('canvas'); cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; box.appendChild(cv); stage.insertAdjacentElement('afterend', box);
+  const size = () => { const r = stage.getBoundingClientRect(), k = Math.min(window.devicePixelRatio || 1, 1.25); return [Math.max(64, Math.round(r.width * k)), Math.max(64, Math.round(r.height * k))]; };
+  const [w, h] = size(); cv.width = w; cv.height = h;
+  const lib = await import(new URL('../vendor/rayzee/rayzee.es.js', import.meta.url).href);
+  const app = new lib.PathTracerApp(cv, { container: box }); await app.init();
+  try { app.cameraManager.controls.enabled = false; } catch (e) {}
+  try { app.settings.set('enableOIDN', false); } catch (e) {} // the neural clean-up pass downloads its weights from elsewhere; the built-in filter needs nothing
+  rz.app = app; rz.box = box; rz.canvas = cv; app.animate();
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (!rz.app) return; const [a, b] = size(); try { rz.app.setCanvasSize(a, b); } catch (e) {} rz.camSig = ''; }).observe(stage);
+}
+async function rzLoad() {
+  const L = state.lights, st = L.studio.on ? L.studio.k : 0, lp = L.lamp.on ? L.lamp.k : 0, sn = L.sun.on ? L.sun.k : 0;
+  const { mergeGeometries } = await jsm('utils/BufferGeometryUtils.js');
+  await rz.app.loadObject3D(rzExport(mergeGeometries), 'kitchen');
+  if (!rz.sky) { try { await rz.app.environmentManager.setMode('procedural'); rz.sky = true; } catch (e) { console.warn('Sky unavailable:', e && e.message); } }
+  try { rz.app.settings.set('environmentIntensity', Math.max(st, 0.8 * sn, lp > 0 ? 0.02 : 0.1)); rz.app.settings.set('exposure', R.toneMappingExposure); } catch (e) {}
+  rz.camSig = '';
+}
+function rzFrame() {
+  const now = performance.now(), show = v => { if (rz.shown !== v) { rz.shown = v; rz.box.style.opacity = v ? 1 : 0; } };
+  if (state.view !== 'persp') { show(false); rt.tag.textContent = 'Live ray tracing · 3D view only'; return; }
+  let h = 0; for (const g of objGroups.values()) h += g.position.x * 1.37 + g.position.y * 2.11 + g.position.z * 3.07 + g.rotation.y * 5.3 + (g.visible ? 0.5 : 0);
+  const sig = sceneRev + '|' + [...nodes.values()].map(n => n.obj.visible ? 1 : 0).join('') + '|' + h.toFixed(4);
+  if (sig !== rz.sig) { rz.sig = sig; rz.dirtyAt = now; } // something in the room changed: show the normal view until it settles, then re-read the room
+  if (rz.dirtyAt) { show(false); rt.tag.textContent = 'Live ray tracing · reading the room…';
+    if (!rz.loading && now - rz.dirtyAt > 350) { rz.loading = true; const at = rz.dirtyAt; rzLoad().then(() => { if (rz.dirtyAt === at) rz.dirtyAt = 0; }, e => { console.warn('Live ray tracing stopped:', e); rz.failed = true; toast('Live ray tracing stopped: ' + (e && e.message || e)); }).finally(() => { rz.loading = false; }); }
+    return; }
+  const c = persp, a = rz.app; c.updateMatrixWorld();
+  const cs = c.matrixWorld.elements.map(v => v.toFixed(5)).join() + '|' + c.fov.toFixed(3) + '|' + c.aspect.toFixed(4);
+  if (cs !== rz.camSig) { rz.camSig = cs; a.camera.position.copy(c.position); a.camera.quaternion.copy(c.quaternion); a.camera.fov = c.fov; a.camera.aspect = c.aspect; a.camera.updateProjectionMatrix(); a.camera.updateMatrixWorld();
+    try { a.cameraManager.controls.target.copy(controls.target); } catch (e) {}
+    a.needsReset = true; try { a.stages.pathTracer && a.stages.pathTracer.enterInteractionMode(); } catch (e) {} a.wake(); }
+  show(true); rt.tag.textContent = 'Live ray tracing';
+}
+// ---------- render styles: the same room drawn as a blueprint, a white architectural model, or a flat technical drawing ----------
+const STYLES = { real: 'Realistic', blueprint: 'Blueprint', arch: 'Architectural', tech: 'Technical' };
+const sty = { name: 'real', rev: -1, edges: new WeakMap(), mats: new Map(), lineMat: {}, rim: null, bg: null, fillColor: fill ? fill.color.clone() : null };
+try { const v = localStorage.getItem('reno-layout-editor:style'); if (STYLES[v]) sty.name = v; } catch (e) {}
+function styleStandIn(src) { // the stand-in finish for one real finish, shared by everything that uses it
+  const n = sty.name, glass = src.transparent && src.opacity < 0.9, key = n + '|' + (n === 'tech' ? src.color.getHexString() : '') + '|' + (glass ? src.opacity.toFixed(2) : 'o') + '|' + src.side;
+  if (sty.mats.has(key)) return sty.mats.get(key);
+  const base = { side: src.side, clippingPlanes: CLIP, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: glass, opacity: glass ? Math.min(0.35, src.opacity) : 1, depthWrite: !glass };
+  const m = n === 'arch' ? new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, roughness: 0.92, metalness: 0 })
+    : n === 'blueprint' ? new THREE.MeshBasicMaterial({ ...base, color: glass ? 0x6f9fd6 : 0x1b4f95, opacity: glass ? 0.18 : 1 })
+    : new THREE.MeshBasicMaterial({ ...base, color: src.color.clone().lerp(new THREE.Color(0xffffff), 0.25) }); // technical: its own colour, unlit
+  m.name = 'style_' + n; sty.mats.set(key, m); return m;
+}
+function styleSweep() { // idempotent: anything rebuilt or re-finished since the last sweep gets the stand-in again
+  const n = sty.name, lines = n === 'blueprint' || n === 'tech';
+  if (lines && !sty.lineMat[n]) sty.lineMat[n] = new THREE.LineBasicMaterial({ color: n === 'tech' ? 0x111111 : 0xffffff, clippingPlanes: CLIP, transparent: n === 'blueprint', opacity: n === 'blueprint' ? 0.92 : 1 });
+  for (const top of [shellRoot, fixRoot, objRoot]) top.traverse(m => {
+    if (!m.isMesh || m.userData.styleLine || !m.material || Array.isArray(m.material) || !m.material.color) return;
+    if (n === 'real') { if (m.userData.styleMat) { if (m.material === m.userData.styleMat) m.material = m.userData.styleOrig; delete m.userData.styleMat; delete m.userData.styleOrig; } }
+    else if (m.material !== m.userData.styleMat || m.userData.styleName !== n) { if (m.material !== m.userData.styleMat) m.userData.styleOrig = m.material; m.userData.styleMat = styleStandIn(m.userData.styleOrig); m.userData.styleName = n; m.material = m.userData.styleMat; m.castShadow = m.castShadow && n === 'arch'; }
+    let ln = m.children.find(c => c.userData.styleLine);
+    if (lines) { if (!ln) { let eg = sty.edges.get(m.geometry); if (!eg) { eg = new THREE.EdgesGeometry(m.geometry, 38); sty.edges.set(m.geometry, eg); } if (isRound(m.geometry, eg)) m.layers.enable(2); ln = new THREE.LineSegments(eg, sty.lineMat[n]); ln.userData.styleLine = true; ln.raycast = () => {}; m.add(ln); } ln.material = sty.lineMat[n]; ln.visible = true; }
+    else if (ln) ln.visible = false;
+  });
+  sty.rev = sceneRev;
+}
+function setStyle(n) {
+  sty.name = STYLES[n] ? n : 'real'; try { localStorage.setItem('reno-layout-editor:style', sty.name); } catch (e) {}
+  if (sty.bg === null) sty.bg = scene.background || false;
+  scene.background = sty.name === 'blueprint' ? new THREE.Color(0x143f7c) : sty.name === 'tech' ? new THREE.Color(0xffffff) : sty.name === 'arch' ? new THREE.Color(0x202126) : (sty.bg || null);
+  $('#labels').classList.toggle('bp', sty.name === 'blueprint'); $('#labels').classList.toggle('tech', sty.name === 'tech');
+  styleSweep(); applyLights(); syncAllObjects(); styleSweep(); const el = $('#styleSeg'); if (el) el.value = sty.name;
+}
+function styleLights() { // architectural: a white model under three coloured lights; every other style leaves the lights as they are
+  if (!sty.rim) { sty.rim = new THREE.DirectionalLight(0x35e06a, 0); sty.rim.position.set(-3, 2.2, -4); scene.add(sty.rim); }
+  if (!sty.home) sty.home = { key: key.position.clone(), fill: fill ? fill.position.clone() : null };
+  const a = sty.name === 'arch'; sty.rim.intensity = a ? 2.2 : 0;
+  if (a) { // magenta from the front left, orange from the right, green from behind and above; a little white so the model still reads as white
+    hemi.intensity = 0.3; if (scene.environment) scene.environmentIntensity = 0.04; bulb.intensity = 0; sun.intensity = 0;
+    key.intensity = 1.5; key.color.set(0xff2bd0); key.castShadow = true; key.position.set(-4, 3.2, 4.5);
+    if (fill) { fill.intensity = 1.9; fill.color.set(0xff8a1f); fill.position.set(5, 2.2, 2.5); }
+    sty.rim.position.set(1.5, 5, -5);
+  } else { key.position.copy(sty.home.key); if (fill) { fill.position.copy(sty.home.fill); if (sty.fillColor) fill.color.copy(sty.fillColor); } }
+}
+function styleLabels() { // blueprint: every object named, the selected one dimensioned, and the room's overall size along its edges
+  if (sty.name !== 'blueprint') return;
+  lbl('sty_room_w', toW(ROOM.w / 2, -8, 0), fmt(ROOM.w), 'ann dim'); lbl('sty_room_d', toW(-8, ROOM.d / 2, 0), fmt(ROOM.d), 'ann dim'); lbl('sty_room_h', toW(-4, -4, ROOM.h / 2), fmt(ROOM.h) + ' ceiling', 'ann dim');
+}
+// Outlines for round things only. The edge lines above exist where two flat faces meet, so a cylinder or a rounded cushion had no outline along
+// its side. This finds where a round surface ends in front of something else and inks just that; everything with real edges is left alone.
+const ROUND_TYPES = ['CylinderGeometry', 'SphereGeometry', 'LatheGeometry', 'TubeGeometry', 'CapsuleGeometry', 'TorusGeometry', 'ConeGeometry'];
+function isRound(geo, edges) { // a named round shape, or a smooth one: lots of faces and hardly any hard edges
+  if (ROUND_TYPES.includes(geo.type)) return true; const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3, hard = edges.attributes.position.count / 2; return tris > 40 && hard < tris * 0.35;
+}
+const ink = { rt: null, quad: null, cam: null, norm: null, w: 0, h: 0 };
+function inkPass() {
+  const n = sty.name; if (n !== 'blueprint' && n !== 'tech') return;
+  const size = R.getDrawingBufferSize(new THREE.Vector2()), w = size.x, h = size.y; if (w < 2 || h < 2) return;
+  if (!ink.rt || ink.w !== w || ink.h !== h) { if (ink.rt) { ink.rt.depthTexture.dispose(); ink.rt.dispose(); }
+    ink.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); ink.rt.depthTexture = new THREE.DepthTexture(w, h); ink.w = w; ink.h = h; }
+  if (!ink.quad) { ink.norm = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: CLIP }); ink.blank = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, clippingPlanes: CLIP, colorWrite: false }); ink.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    ink.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { tN: { value: null }, tD: { value: null }, texel: { value: new THREE.Vector2() }, near: { value: 0.02 }, far: { value: 200 }, ortho: { value: 0 }, color: { value: new THREE.Color() }, px: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tN; uniform sampler2D tD; uniform vec2 texel; uniform float near; uniform float far; uniform float ortho; uniform vec3 color; uniform float px;
+        float lin(float d) { return ortho > 0.5 ? near + d * (far - near) : (near * far) / (far - d * (far - near)); }
+        void main() { vec4 c = texture2D(tN, vUv); float z = lin(texture2D(tD, vUv).x); vec3 n = c.xyz * 2.0 - 1.0; float e = 0.0;
+          for (int i = 0; i < 4; i++) { vec2 o = (i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * texel * px;
+            vec4 c2 = texture2D(tN, vUv + o); float z2 = lin(texture2D(tD, vUv + o).x);
+            e = max(e, step(0.02 * min(z, z2) + 0.012, abs(z - z2)) * step(z, z2) * step(0.5, c.a)); }   // a round surface ending in front of something further away
+          gl_FragColor = vec4(color, e); }` })); ink.quad.frustumCulled = false; }
+  const c = cam(), hid = [], bg = scene.background, om = scene.overrideMaterial, col = R.getClearColor(new THREE.Color()), al = R.getClearAlpha(), ac = R.autoClear, lm = sty.lineMat[n];
+  for (const k of scene.children) if (k !== root && !k.isLight && k.visible) { k.visible = false; hid.push(k); } if (scanRoot.visible) { scanRoot.visible = false; hid.push(scanRoot); }
+  if (lm) lm.visible = false; scene.background = null; R.setClearColor(0x000000, 0); R.setRenderTarget(ink.rt); R.clear(); scene.overrideMaterial = ink.blank; R.render(scene, c); // depth of everything, so round things are still hidden behind what is in front of them
+  const lay = c.layers.mask; c.layers.set(2); R.autoClear = false; scene.overrideMaterial = ink.norm; R.render(scene, c); R.autoClear = ac; c.layers.mask = lay; // then mark the round surfaces that can actually be seen
+  R.setRenderTarget(null); scene.overrideMaterial = om; scene.background = bg; R.setClearColor(col, al); if (lm) lm.visible = true; hid.forEach(k => { k.visible = true; });
+  const u = ink.quad.material.uniforms; u.tN.value = ink.rt.texture; u.tD.value = ink.rt.depthTexture; u.texel.value.set(1 / w, 1 / h); u.near.value = c.near; u.far.value = c.far; u.ortho.value = c.isOrthographicCamera ? 1 : 0; u.color.value.set(n === 'tech' ? 0x111111 : 0xffffff); u.px.value = Math.max(1, R.getPixelRatio());
+  R.autoClear = false; R.render(ink.quad, ink.cam); R.autoClear = ac;
+}
+
+const bp = { box: null, svg: null, notes: new Map(), lines: new Map() };
+function bpNotes() {
+  if (!bp.box) { bp.box = document.createElement('div'); bp.box.id = 'bpNotes'; bp.box.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg"><defs><marker id="bpArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></marker></defs></svg>'; bp.svg = bp.box.firstChild; $('#stagewrap').appendChild(bp.box); }
+  const on = sty.name === 'blueprint'; bp.box.style.display = on ? '' : 'none'; if (!on) return;
+  const r = stage.getBoundingClientRect(), W = r.width, H = r.height, c = cam(), items = [], done = new Set(), pick = state.sel && state.sel.kind === 'object' ? state.sel.id : null;
+  for (const o of state.objects) { const g = objGroups.get(o.id); if (!g || !g.visible || o.type === 'curtain' || o.type === 'clearance') continue;
+    let key = o.id, name = o.name, at = [o.x, o.y, (o.z || 0) + o.h * 0.62];
+    if (o.group) { const top = o.group.split(SEP)[0]; if (done.has(top)) continue; done.add(top); const ms = state.objects.filter(m => m.group && m.group.split(SEP)[0] === top); key = 'g:' + top; name = top; at = [0, 1, 2].map(i => ms.reduce((a, m) => a + [m.x, m.y, (m.z || 0) + m.h * 0.62][i], 0) / ms.length); } // one note for a whole group
+    else if (o.id === pick) name += '  ' + fmt(o.w) + ' × ' + fmt(o.d) + ' × ' + fmt(o.h);
+    const q = toW(at[0], at[1], at[2]).project(c); if (q.z > 1 || q.z < -1) continue; const sx = (q.x + 1) / 2 * W, sy = (1 - q.y) / 2 * H; if (sx < 4 || sx > W - 4 || sy < 4 || sy > H - 4) continue;
+    items.push({ key, name, sx, sy }); }
+  const used = new Set();
+  for (const left of [true, false]) { const col = items.filter(i => (i.sx < W / 2) === left).sort((a, b) => a.sy - b.sy), gap = Math.max(15, Math.min(26, (H - 96) / Math.max(1, col.length)));
+    let y = 58; for (const it of col) { it.ly = Math.max(y, Math.min(it.sy, H - 34 - gap * (col.length - 1 - col.indexOf(it)))); y = it.ly + gap; }
+    for (const it of col) { used.add(it.key);
+      let el = bp.notes.get(it.key); if (!el) { el = document.createElement('div'); el.className = 'bpn'; let h = 0; for (const ch of it.key) h = (h * 31 + ch.charCodeAt(0)) % 997; el.dataset.tilt = ((h % 7) - 3) * 0.5; bp.box.appendChild(el); bp.notes.set(it.key, el); }
+      if (el.textContent !== it.name) el.textContent = it.name; el.style.display = '';
+      const tw = el.offsetWidth, lx = left ? 16 : W - 16 - tw; el.style.transform = `translate(${lx.toFixed(1)}px, ${(it.ly - 9).toFixed(1)}px) rotate(${el.dataset.tilt}deg)`;
+      let ln = bp.lines.get(it.key); if (!ln) { ln = document.createElementNS('http://www.w3.org/2000/svg', 'path'); ln.setAttribute('fill', 'none'); ln.setAttribute('stroke', '#fff'); ln.setAttribute('stroke-width', '1.1'); ln.setAttribute('stroke-linecap', 'round'); ln.setAttribute('opacity', '0.9'); ln.setAttribute('marker-end', 'url(#bpArrow)'); bp.svg.appendChild(ln); bp.lines.set(it.key, ln); }
+      const x0 = left ? lx + tw + 6 : lx - 6, x1 = x0 + (left ? 16 : -16), bow = (it.sy - it.ly) * 0.12; ln.style.display = '';
+      ln.setAttribute('d', `M${x0.toFixed(1)} ${it.ly.toFixed(1)} L${x1.toFixed(1)} ${it.ly.toFixed(1)} Q${((x1 + it.sx) / 2).toFixed(1)} ${((it.ly + it.sy) / 2 - bow).toFixed(1)} ${it.sx.toFixed(1)} ${it.sy.toFixed(1)}`); } }
+  for (const [k, el] of bp.notes) if (!used.has(k)) { el.style.display = 'none'; const ln = bp.lines.get(k); if (ln) ln.style.display = 'none'; }
+}
+
+function initStyles() {
+  let hand = ''; try { hand = new URL('../vendor/fonts/architects-daughter-latin-400-normal.woff2', import.meta.url).href; } catch (e) {}
+  const css = document.createElement('style'); css.textContent = `@font-face { font-family: 'RenoHand'; src: url('${hand}') format('woff2'); font-display: swap; }
+    #bpNotes { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } #bpNotes svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .bpn { position: absolute; left: 0; top: 0; white-space: nowrap; color: #fff; font: 15px/18px 'RenoHand', 'Segoe Print', 'Bradley Hand', 'Chalkboard SE', 'Comic Sans MS', cursive; transform-origin: left center; text-shadow: 0 0 4px #143f7c; }
+    #labels.bp .ml.ann.dim { font-family: 'RenoHand', 'Segoe Print', 'Bradley Hand', cursive; font-size: 14px; }
+    .ml.ann { background: none; box-shadow: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; letter-spacing: .02em; pointer-events: none; }
+    #labels.bp .ml { color: #fff; background: rgba(20,63,124,.55); box-shadow: 0 0 0 1px rgba(255,255,255,.55); } #labels.bp .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #143f7c, 0 0 3px #143f7c; } #labels.bp .ml.ann.dim { box-shadow: 0 1px 0 0 #fff; }
+    #labels.tech .ml { color: #111; background: rgba(255,255,255,.8); box-shadow: 0 0 0 1px #111; } #labels.tech .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff; } #labels.tech .ml.ann.dim { box-shadow: 0 1px 0 0 #111; }`; document.head.appendChild(css);
+  const f = $('#lightSeg') && $('#lightSeg').closest('.field');
+  if (f) { f.insertAdjacentHTML('beforebegin', '<div class="field"><label>Render style</label><select class="input" id="styleSeg">' + Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('') + '</select></div>');
+    $('#styleSeg').value = sty.name; $('#styleSeg').addEventListener('change', e => setStyle(e.target.value)); }
+  if (sty.name !== 'real') setStyle(sty.name);
+}
+
+// ---------- light study: where daylight really lands, seen from inside the room ----------
+// Sun position for San Francisco from the hour (solar time) and the season; north is a setting because the plan has no compass on it.
+const study = { on: false, hour: 14, season: 'equinox', north: 'map', outside: 'built', spot: 'hall', A: null, showA: false, cur: null, saved: null, pick: false };
+// From the three map points: the lightwell is about 3.3 m north of the flat's centre and the gap outside the sink window about 4.2 m south-south-east,
+// so the line from the lightwell window to the sink window runs at a bearing of about 172 degrees. North is therefore the lightwell wall, a touch toward the flue.
+const PLAN_Y_BEARING = 172, NORTH = { map: [Math.sin(-PLAN_Y_BEARING * D2R), Math.cos(-PLAN_Y_BEARING * D2R)], flue: [-1, 0], hall: [1, 0], window: [0, -1], sink: [0, 1] };
+const NORTH_LABEL = { map: 'the lightwell wall (from your map points)', flue: 'the flue wall', hall: 'the hall-door wall', window: 'the lightwell-window wall', sink: 'the sink wall' };
+// What is outside, for the light study only: a lightwell shaft outside the lightwell window, the neighbouring house across a narrow gap outside the sink
+// window, and the rest of the flat behind every other wall, so no daylight sneaks in through a door's glass. Sizes are estimates until measured.
+const studyCtx = new THREE.Group(); studyCtx.name = 'outside_for_light_study'; studyCtx.visible = false; scene.add(studyCtx);
+{ const pale = new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.95, side: THREE.DoubleSide }), dark = new THREE.MeshStandardMaterial({ color: 0x4a4844, roughness: 0.95, side: THREE.DoubleSide });
+  const bx = (x0, x1, y0, y1, z0, z1, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry((x1 - x0) * K, (z1 - z0) * K, (y1 - y0) * K), m); q.position.copy(toW((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)); studyCtx.add(q); };
+  const TOP = 360; // about three storeys of wall above the ground-floor windows
+  bx(-10, 64, -58, -56, 0, TOP, pale); bx(-12, -10, -58, -8, 0, TOP, pale); bx(64, 66, -58, -8, 0, TOP, pale); bx(-12, 66, -10, -8, 126, TOP, pale); bx(-12, 66, -58, -8, -2, 0, dark); // lightwell: 4 ft deep, about 6 ft wide, open to the sky
+  bx(-240, 372, 206, 208, -24, TOP, pale); bx(-240, 372, 164, 166, 126, TOP, pale); bx(-240, 0, 164, 166, -24, 126, pale); bx(132, 372, 171, 173, -24, 126, pale); bx(-240, 372, 164, 208, -26, -24, dark); // the gap to the next house: about 3 ft 6 wide, open above and at both ends
+  bx(66, 146, -14, -12, 0, 130, dark); bx(142, 144, -14, 180, 0, 130, dark); bx(-14, -12, -14, 180, 0, 130, dark); bx(44, 146, 176, 178, 0, 130, dark); // rooms behind the other walls
+  bx(-14, 146, -8, 164, 128, 130, dark); bx(66, 146, -14, -8, 128, 130, dark); bx(44, 146, 164, 180, 128, 130, dark); // the floor above
+}
+const SPOTS = { hall: ['In the hall doorway', 126, 45, 60, 96], bed: ['In the bed-room doorway', 88, 6, 60, 110], sink: ['At the sink', 30, 126, 100, 40], chair: ['Sitting, middle of the room', 66, 78, 110, 30], back: ['By the back-room door', 110, 150, 40, 40] };
+function sunAngles() { // elevation and compass bearing (from north, clockwise), degrees
+  const lat = 37.77 * D2R, dec = { summer: 23.44, equinox: 0, winter: -23.44 }[study.season] * D2R, H = (study.hour - 12) * 15 * D2R;
+  const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) + Math.PI;
+  return { el: el / D2R, az: ((az / D2R) % 360 + 360) % 360 };
+}
+const skyLevel = () => { const e = sunAngles().el; return e <= -6 ? 0.02 : e <= 0 ? 0.02 + (e + 6) / 6 * 0.25 : 0.27 + 1.9 * Math.sin(e * D2R); }; // brightness of the open sky outside
+function placeSun() { // called whenever the lights are applied
+  if (!study.on) return;
+  const { el, az } = sunAngles(), n = NORTH[study.north], e = [-n[1], n[0]]; // east is north turned a quarter clockwise on the plan
+  const a = az * D2R, c = Math.cos(el * D2R), px = (Math.cos(a) * n[0] + Math.sin(a) * e[0]) * c, py = (Math.cos(a) * n[1] + Math.sin(a) * e[1]) * c;
+  sun.target.position.copy(toW(ROOM.w / 2, ROOM.d / 2, 40)); sun.position.copy(sun.target.position).add(new THREE.Vector3(px, Math.sin(el * D2R), -py).multiplyScalar(9)); sun.target.updateMatrixWorld();
+  const up = Math.max(0, Math.sin(el * D2R)); sun.visible = el > 0.5; sun.intensity = el > 0.5 ? 1.2 + 4.2 * up : 0; sun.castShadow = sun.visible;
+  sun.color.set(0xffffff).lerp(new THREE.Color(0xff9a4a), Math.max(0, 1 - up * 3)); // low sun is warmer
+  hemi.intensity = 0.12 + 0.5 * Math.min(1, skyLevel()); key.intensity = 0; if (fill) fill.intensity = 0; if (scene.environment) scene.environmentIntensity = 0.1 + 0.4 * Math.min(1, skyLevel());
+}
+function standAt(x, y, lx, ly, eye = 64) { // eye-height camera inside the room, looking toward a point
+  const from = toW(x, y, eye), to = toW(lx, ly, eye - 8), dir = to.clone().sub(from).normalize();
+  tween = null; persp.position.copy(from); controls.target.copy(from).addScaledVector(dir, 0.35); controls.update();
+}
+function studyUI() {
+  const el = $('#studyBox'); if (!el) return; const a = sunAngles(), hh = Math.floor(study.hour), mm = Math.round((study.hour - hh) * 60);
+  el.querySelector('#stRead').textContent = (a.el > 0.5 ? 'Sun ' + a.el.toFixed(0) + '° up, bearing ' + a.az.toFixed(0) + '°' : 'Sun is down') + ' · ' + (hh % 12 || 12) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' am' : ' pm') + ' solar time';
+  el.querySelector('#stBody').style.display = study.on ? '' : 'none'; el.querySelector('#stOn').textContent = study.on ? 'Leave light study' : 'Start light study'; el.querySelector('#stOn').classList.toggle('btn-primary', !study.on);
+  el.querySelector('#stAB').textContent = study.A ? (study.showA ? 'Showing layout A · back to current' : 'Compare: show layout A') : 'Compare: show layout A'; el.querySelector('#stAB').disabled = !study.A;
+}
+function setStudy(on) {
+  if (on === study.on) return;
+  if (on) {
+    study.saved = { lights: clone(state.lights), fov: persp.fov, pos: persp.position.clone(), tgt: controls.target.clone(), min: controls.minDistance, cut: state.autoCut, ray: rt.on, expo: R.toneMappingExposure };
+    { const ex = $('#expo'); if (ex) { ex.max = 16; ex.value = 7; } R.toneMappingExposure = 7; } // indoors by window light is far dimmer than outdoors, so the eye (and the exposure) opens up
+    if (state.view !== 'persp') setView('persp', true);
+    state.lights.studio.on = false; state.lights.sun.on = true; study.on = true; state.autoCut = true;
+    persp.fov = 68; persp.updateProjectionMatrix(); controls.minDistance = 0.05; const sp = SPOTS[study.spot]; standAt(sp[1], sp[2], sp[3], sp[4]);
+    syncLightUI(); applyLights(); toast('Light study: you are standing inside the room. Drag to look around.');
+    rt.noLive = true; if (rt.on && rt.live) $('#tRay').click(); if (!rt.on) $('#tRay').click(); // the slower tracer: it is the one whose light I have checked
+  } else {
+    if (study.showA) studySwap(false);
+    study.on = false; const sv = study.saved; state.lights = sv.lights; state.autoCut = sv.cut; persp.fov = sv.fov; persp.updateProjectionMatrix(); controls.minDistance = sv.min; persp.position.copy(sv.pos); controls.target.copy(sv.tgt); controls.update();
+    rt.noLive = false; if (rt.on && !sv.ray) $('#tRay').click();
+    { const ex = $('#expo'); R.toneMappingExposure = sv.expo; if (ex) { ex.max = 2; ex.value = sv.expo; } }
+    sun.position.copy(toW(40, 330, 210)); sun.target.position.copy(toW(80, 60, 0)); sun.target.updateMatrixWorld(); sun.color.copy(srgb(state.lights.sun.color));
+    syncLightUI(); applyLights();
+  }
+  studyUI();
+}
+function studySwap(showA) { // look at the same view with an earlier layout, without touching the current one
+  if (showA === study.showA || !study.A) return;
+  if (showA) { study.cur = state.objects; state.objects = clone(study.A); state.sel = null; } else { state.objects = study.cur; study.cur = null; }
+  study.showA = showA; syncAllObjects(); renderAll(); studyUI();
+}
+function initStudy() {
+  const f = $('#lightSeg') && $('#lightSeg').closest('.field'); if (!f) return;
+  const opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${Array.isArray(v) ? v[0] : v}</option>`).join('');
+  f.insertAdjacentHTML('beforebegin', `<div class="field" id="studyBox"><label>Light study</label>
+    <div class="btnrow"><button class="btn btn-primary" id="stOn">Start light study</button></div>
+    <div id="stBody" style="display:none">
+      <div class="field"><label for="stHour">Time of day</label><input type="range" id="stHour" min="5" max="20.5" step="0.25" value="${study.hour}"></div>
+      <div class="kv c2"><div class="field"><label for="stSeason">Season</label><select class="input" id="stSeason">${opt({ summer: 'Midsummer', equinox: 'Spring / autumn', winter: 'Midwinter' }, study.season)}</select></div>
+        <div class="field"><label for="stNorth">North is toward</label><select class="input" id="stNorth">${opt(NORTH_LABEL, study.north)}</select></div></div>
+      <div class="field"><label for="stOut">Outside the windows</label><select class="input" id="stOut">${opt({ built: 'Lightwell and the next house', open: 'Open sky (brightest case)' }, study.outside)}</select></div>
+      <div class="field"><label for="stSpot">Stand</label><select class="input" id="stSpot">${opt(SPOTS, study.spot)}<option value="pick">Pick a spot on the floor…</option></select></div>
+      <p class="note" id="stRead"></p>
+      <div class="btnrow"><button class="btn btn-secondary" id="stMark" title="Remember the layout as it is now, to compare against later">Keep this layout as A</button><button class="btn btn-secondary" id="stAB" disabled>Compare: show layout A</button></div>
+      <p class="note">Every wall and the ceiling are in place, so the only daylight is what comes through the windows. Move things, then compare against A from the same spot and time. The lightwell and the gap to the next house are drawn at estimated sizes.</p>
+    </div></div>`);
+  const q = id => $('#' + id), relight = () => { applyLights(); studyUI(); };
+  q('stOn').addEventListener('click', () => setStudy(!study.on));
+  q('stHour').addEventListener('input', e => { study.hour = +e.target.value; relight(); }); q('stSeason').addEventListener('change', e => { study.season = e.target.value; relight(); }); q('stNorth').addEventListener('change', e => { study.north = e.target.value; relight(); }); q('stOut').addEventListener('change', e => { study.outside = e.target.value; relight(); });
+  q('stSpot').addEventListener('change', e => { if (e.target.value === 'pick') { study.pick = true; toast('Click the floor where you want to stand'); return; } study.spot = e.target.value; const sp = SPOTS[study.spot]; standAt(sp[1], sp[2], sp[3], sp[4]); });
+  q('stMark').addEventListener('click', () => { study.A = clone(study.showA ? study.A : state.objects); toast('Layout A kept'); studyUI(); }); q('stAB').addEventListener('click', () => studySwap(!study.showA));
+  stage.addEventListener('pointerdown', e => { if (!study.on || !study.pick) return; const p = planeHit(e, 0); study.pick = false; if (p) { e.stopPropagation(); e.preventDefault(); standAt(Math.max(4, Math.min(ROOM.w - 4, p.x)), Math.max(4, Math.min(ROOM.d - 4, p.y)), ROOM.w / 2, ROOM.d / 2); } }, true);
+  studyUI();
+}
+
+// ---------- trunk: a chest beside the room that holds things you have taken out of the layout ----------
+// Drop an object (or a group) on it to store it; open it to put things back exactly where they were. It is not part of the room: it never exports, ray traces or snaps.
+const TRUNK = { x: ROOM.w + 44, y: 104, w: 40, d: 22, h: 22 };
+const trunkG = new THREE.Group(); trunkG.name = 'trunk'; trunkG.position.copy(toW(TRUNK.x, TRUNK.y, 0)); scene.add(trunkG);
+let trunkLid = null, trunkHot = false, trunkDlg = null;
+{ const wood = new THREE.MeshStandardMaterial({ color: srgb('#6e4a2c'), roughness: 0.7 }), band = new THREE.MeshStandardMaterial({ color: srgb('#26282e'), roughness: 0.45, metalness: 0.6 }), brass = new THREE.MeshStandardMaterial({ color: srgb('#b48e4f'), roughness: 0.35, metalness: 0.7 });
+  const bx = (par, w, h, d, x, y, z, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w * K, h * K, d * K), m); q.position.set(x * K, y * K, z * K); q.castShadow = true; q.receiveShadow = true; par.add(q); return q; };
+  const { w, d } = TRUNK, bh = 15, lh = 6;
+  bx(trunkG, w, bh, d, 0, bh / 2, 0, wood); for (const sx of [-w / 2 + 5, 0, w / 2 - 5]) bx(trunkG, 2, bh + 0.3, d + 0.5, sx, bh / 2, 0, band); bx(trunkG, w + 0.5, 1.2, d + 0.5, 0, 0.6, 0, band);
+  trunkLid = new THREE.Group(); trunkLid.position.set(0, bh * K, -d / 2 * K); trunkG.add(trunkLid); // hinged along the back edge
+  bx(trunkLid, w, lh, d, 0, lh / 2, d / 2, wood); for (const sx of [-w / 2 + 5, 0, w / 2 - 5]) bx(trunkLid, 2, lh + 0.3, d + 0.5, sx, lh / 2, d / 2, band); bx(trunkLid, 4, 3.5, 0.8, 0, 1.2, d + 0.3, brass);
+  for (const sx of [-1, 1]) bx(trunkG, 0.8, 4, 6, sx * (w / 2 + 0.5), bh - 4, 0, brass); // side handles
+}
+let trunkPtr = null; window.addEventListener('pointermove', e => { trunkPtr = e; }, true);
+// on the trunk = the object's centre has been moved over it, or the pointer itself is on the chest
+// on the trunk = the object's centre is over the chest, the pointer is on the chest, or the pointer is on the trunk button in the top bar
+const onTrunkButton = () => { const b = $('#bTrunk'); if (!b || !trunkPtr) return false; const r = b.getBoundingClientRect(); return trunkPtr.clientX >= r.left - 6 && trunkPtr.clientX <= r.right + 6 && trunkPtr.clientY >= r.top - 6 && trunkPtr.clientY <= r.bottom + 10; };
+const overTrunk = o => onTrunkButton() || (trunkG.visible && ((Math.abs(o.x - TRUNK.x) < TRUNK.w / 2 + 14 && Math.abs(o.y - TRUNK.y) < TRUNK.d / 2 + 14) || (!!trunkPtr && (setRay(trunkPtr), ray.intersectObject(trunkG, true).length > 0))));
+const trunkCount = () => state.trunk.reduce((a, b) => a + b.items.length, 0);
+const trunkPref = { hidden: false }; try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:trunk') || 'null'); if (v) { if (isFinite(v.x) && isFinite(v.y)) { TRUNK.x = v.x; TRUNK.y = v.y; } trunkPref.hidden = !!v.hidden; } } catch (e) {}
+const trunkSave = () => { try { localStorage.setItem('reno-layout-editor:trunk', JSON.stringify({ x: TRUNK.x, y: TRUNK.y, hidden: trunkPref.hidden })); } catch (e) {} };
+function trunkPlace(x, y) { // the chest lives outside the floor plan: a spot inside the room is pushed out through the nearest wall
+  const m = Math.max(TRUNK.w, TRUNK.d) / 2 + 14;
+  if (x > -m && x < ROOM.w + m && y > -m && y < ROOM.d + m) { const dl = x + m, dr = ROOM.w + m - x, db = y + m, dt = ROOM.d + m - y, k = Math.min(dl, dr, db, dt); if (k === dl) x = -m; else if (k === dr) x = ROOM.w + m; else if (k === db) y = -m; else y = ROOM.d + m; }
+  TRUNK.x = Math.round(x); TRUNK.y = Math.round(y); trunkG.position.copy(toW(TRUNK.x, TRUNK.y, 0));
+}
+trunkPlace(TRUNK.x, TRUNK.y);
+let trunkGrab = null; // a press on the chest: becomes a move if held or pulled, otherwise a click that opens it
+function trunkPress(e) {
+  if (state.tool !== 'select' || !trunkG.visible) return false; setRay(e); if (!ray.intersectObject(trunkG, true).length) return false;
+  const p = planeHit(e, 0) || { x: TRUNK.x, y: TRUNK.y }; trunkGrab = { x: e.clientX, y: e.clientY, off: { x: TRUNK.x - p.x, y: TRUNK.y - p.y }, moving: false, t: setTimeout(() => { if (trunkGrab) { trunkGrab.moving = true; stage.style.cursor = 'grabbing'; } }, 220) };
+  controls.enabled = false; return true;
+}
+window.addEventListener('pointermove', e => { if (!trunkGrab) return; if (!trunkGrab.moving && Math.hypot(e.clientX - trunkGrab.x, e.clientY - trunkGrab.y) > 5) { trunkGrab.moving = true; stage.style.cursor = 'grabbing'; } if (trunkGrab.moving) { const p = planeHit(e, 0); if (p) trunkPlace(p.x + trunkGrab.off.x, p.y + trunkGrab.off.y); } });
+window.addEventListener('pointerup', () => { if (!trunkGrab) return; const g = trunkGrab; trunkGrab = null; clearTimeout(g.t); controls.enabled = true; stage.style.cursor = ''; if (g.moving) trunkSave(); else trunkOpen(); });
+// a small picture of some objects, built loose (not in the room) and drawn off-screen
+function looseThumb(items) {
+  const S = 144; if (!thumbKit) { const sc = new THREE.Scene(); sc.background = new THREE.Color(0x2a2b33); sc.add(new THREE.HemisphereLight(0xffffff, 0x555560, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 3, 2.5); sc.add(dl);
+    thumbKit = { sc, cam: new THREE.PerspectiveCamera(28, 1, 0.001, 1e6), rt: new THREE.WebGLRenderTarget(S, S), grp: new THREE.Group(), cv: document.createElement('canvas'), lut: Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * Math.pow(i / 255, 1 / 2.2))) }; sc.add(thumbKit.grp); thumbKit.cv.width = thumbKit.cv.height = S; }
+  const T = thumbKit, hold = new THREE.Group(); T.grp.clear(); T.grp.add(hold); T.sc.environment = scene.environment; T.sc.environmentIntensity = 0.9; // so steel and gloss have something to reflect
+  for (const o of items) { if (!BUILD[o.type]) continue; const g = new THREE.Group(), sl = slug(o.name);
+    try { if (o.rep && modelTpl.has(o.rep)) modelInto(g, sl, modelTpl.get(o.rep), o, o.repUp || 0, o.repRot || 0, true); else BUILD[o.type](o, g, sl); } catch (e) { continue; }
+    g.traverse(m => { if (m.isMesh && m.material && m.material.map && !m.userData.keepUV) boxUV(m.geometry, m.material.userData.texInches || 12); });
+    g.position.copy(toW(o.x, o.y, o.z)); g.rotation.y = o.rot * D2R; hold.add(g); }
+  const box = new THREE.Box3().setFromObject(hold); if (box.isEmpty()) { T.grp.clear(); return ''; }
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2, dist = r / Math.sin(14 * D2R) * 1.05;
+  T.cam.near = dist / 100; T.cam.far = dist * 10; T.cam.position.set(c.x + dist * 0.55, c.y + dist * 0.3, c.z + dist * 0.78); T.cam.lookAt(c); T.cam.updateProjectionMatrix();
+  const prev = R.getRenderTarget(), clip = R.localClippingEnabled, px = new Uint8Array(S * S * 4); R.localClippingEnabled = false; R.setRenderTarget(T.rt); R.render(T.sc, T.cam); R.readRenderTargetPixels(T.rt, 0, 0, S, S, px); R.setRenderTarget(prev); R.localClippingEnabled = clip;
+  disposeTree(hold); T.grp.clear();
+  const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = T.lut[px[a]]; im.data[b + 1] = T.lut[px[a + 1]]; im.data[b + 2] = T.lut[px[a + 2]]; im.data[b + 3] = 255; }
+  ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
+}
+function trunkStash(list, home) { // list: the objects going in; home: where each was before it was picked up
+  if (!list.length) return; const ids = new Set(list.map(o => o.id)), first = list[0];
+  const items = list.map(o => { const c = clone(o), h = home && home.get(o.id); if (h) { c.x = h.x; c.y = h.y; c.rot = h.rot; if (h.z !== undefined) c.z = h.z; } return c; });
+  state.trunk.push({ name: list.length > 1 && first.group ? first.group.split(SEP)[0] : first.name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
+  if (!trunkIsOpen() && onTrunkButton()) trunkOpen(); // thrown at the button: show it landing
+  state.objects = state.objects.filter(o => !ids.has(o.id)); state.sel = null; state.partSel = null;
+  syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); trunkUI(); toast(items.length === 1 ? items[0].name + ' is in the trunk' : items.length + ' things are in the trunk');
+}
+function trunkUnpack(i, at) { // i: one bundle, or -1 for everything; at: put it here instead of where it was
+  const out = i < 0 ? state.trunk.splice(0) : state.trunk.splice(i, 1), back = [];
+  for (const b of out) { if (at && b.items.length) { const cx = b.items.reduce((a, o) => a + o.x, 0) / b.items.length, cy = b.items.reduce((a, o) => a + o.y, 0) / b.items.length; for (const o of b.items) { o.x = snapStep(o.x - cx + at.x); o.y = snapStep(o.y - cy + at.y); } }
+    for (const o of b.items) { if (!BUILD[o.type]) continue; if (state.objects.some(x => x.id === o.id)) o.id = uid('o'); state.objects.push(o); back.push(o); } }
+  if (!back.length) return; syncAllObjects(); applyVisibility(); state.sel = { kind: 'object', id: back[0].id }; commit(); renderAll(); trunkUI(); toast(at ? back[0].name + ' is out of the trunk' : back.length === 1 ? back[0].name + ' is back where it was' : back.length + ' things are back where they were');
+}
+function trunkUI() {
+  const b = $('#bTrunk'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', n > 0); }
+  if (!trunkDlg || trunkDlg.style.display === 'none') return;
+  const o = sel(), n = o ? members(o).length : 0;
+  trunkDlg.querySelector('#trList').innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = looseThumb(t.items); } catch (e) { pic = ''; } trunkPics.set(t, pic); }
+    return `<button class="mtile" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})"></div><span>${esc(t.name)}</span><span class="note" style="margin:0">${t.items.length === 1 ? fmt(t.items[0].w) + ' × ' + fmt(t.items[0].d) : t.items.length + ' pieces'}</span></button>`; }).join('') : '<p class="note" style="grid-column:1/-1">Empty. Drag something onto the chest or onto this button, or select something and use Store below.</p>';
+  trunkDlg.querySelector('#trAll').disabled = !state.trunk.length; const st = trunkDlg.querySelector('#trStash'); st.disabled = !o || o.locked; st.textContent = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) : 'Store the selection';
+}
+function trunkOpen() {
+  if (!trunkDlg) { trunkDlg = document.createElement('div'); trunkDlg.id = 'trPanel'; trunkDlg.className = 'elev-sm';
+    trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">Trunk</b><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div><div id="trList"></div>
+      <div style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-secondary" id="trStash" style="flex:1">Store the selection</button><button class="btn btn-secondary" id="trAll">Unpack all</button></div>`;
+    document.body.appendChild(trunkDlg);
+    trunkDlg.addEventListener('click', e => { const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
+    trunkDlg.addEventListener('dragstart', e => { const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
+  const r = $('#bTrunk').getBoundingClientRect(); trunkDlg.style.display = ''; trunkDlg.style.top = (r.bottom + 8) + 'px'; trunkDlg.style.right = Math.max(8, window.innerWidth - r.right - 120) + 'px'; trunkUI();
+}
+const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
+const trunkClose = () => { if (trunkDlg) trunkDlg.style.display = 'none'; };
+const trunkIsOpen = () => !!trunkDlg && trunkDlg.style.display !== 'none';
+function trunkFrame() { // lid: wide open while something is held over it or the list is open, ajar when it holds something, shut when empty
+  trunkG.visible = !trunkPref.hidden && state.view !== 'front' && state.view !== 'side';
+  trunkHot = !!(drag && drag.kind === 'move' && overTrunk(drag.o)); const b = $('#bTrunk'); if (b) b.classList.toggle('hot', trunkHot && onTrunkButton());
+  const want = trunkHot || trunkIsOpen() ? -1.25 : trunkCount() ? -0.3 : 0; trunkLid.rotation.x += (want - trunkLid.rotation.x) * 0.2;
+  if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the trunk' : trunkHot ? 'Drop to store' : trunkCount() ? 'Trunk · ' + trunkCount() : 'Trunk', trunkHot ? 'acc' : 'clr');
+}
+function initTrunk() {
+  const css = document.createElement('style'); css.textContent = `#bTrunk { position: relative; } #bTrunk .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent, #8f7cf6); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
+    #bTrunk.hot { outline: 2px solid var(--color-accent, #8f7cf6); outline-offset: 2px; transform: scale(1.15); }
+    #trPanel { position: fixed; z-index: 30; width: 372px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
+    #trPanel #trList { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow: auto; }
+    #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
+    #trMenu button { all: unset; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: inherit; } #trMenu button:hover { background: rgba(255,255,255,.08); }`; document.head.appendChild(css);
+  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Trunk: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-package"></i><span class="cnt" style="display:none"></span></button>');
+  const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
+  b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
+    m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show the chest beside the room' : 'Hide the chest beside the room'}</button><button data-m="home">Put the chest back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
+    m.style.top = (e.clientY + 6) + 'px'; m.style.left = Math.min(e.clientX, window.innerWidth - 220) + 'px'; document.body.appendChild(m);
+    const off = ev => { if (!m.contains(ev.target)) { m.remove(); window.removeEventListener('pointerdown', off, true); } }; setTimeout(() => window.addEventListener('pointerdown', off, true), 0);
+    m.addEventListener('click', ev => { const k = ev.target.dataset.m; if (k === 'vis') { trunkPref.hidden = !trunkPref.hidden; trunkSave(); } else if (k === 'home') { trunkPref.hidden = false; trunkPlace(ROOM.w + 44, 104); trunkSave(); } else if (k === 'open') { trunkIsOpen() ? trunkClose() : trunkOpen(); } m.remove(); window.removeEventListener('pointerdown', off, true); }); });
+  trunkUI();
+}
+
+function rayFrame() {
+  if (rt.on && rt.live && rz.app && !rz.failed) { try { rzFrame(); } catch (e) { console.warn('Live ray tracing stopped:', e); rz.failed = true; } return; }
+  if (rt.on && rt.live && rz.failed) { rt.live = false; if (rz.box) rz.box.style.opacity = 0; rz.shown = false; toast('Falling back to the slower ray tracer'); $('#tRay').click(); $('#tRay').click(); return; }
+  if (!rt.on || !rt.pt) return;
+  try {
+    // moving or editing something in the room drops back to the normal view until it has been still for a moment; then the room is read again
+    let hsh = 0; for (const g of objGroups.values()) hsh += g.position.x * 1.37 + g.position.y * 2.11 + g.position.z * 3.07 + g.rotation.y * 5.3 + (g.visible ? 0.5 : 0);
+    if (rt.hsh !== undefined && Math.abs(hsh - rt.hsh) > 1e-7) { rt.hold = performance.now() + 350; rt.built = -1; } rt.hsh = hsh;
+    if (performance.now() < rt.hold) { rt.tag.textContent = 'Ray tracing · waiting for the room to settle'; return; }
+    const vis = [...nodes.values()].map(n => n.obj.visible ? 1 : 0).join('');
+    if (rt.built !== sceneRev || vis !== rt.vis) { rt.tag.textContent = 'Ray tracing · reading the room…'; rayBuild(vis); return; }
+    const c = cam(); if (c !== rt.camObj) { rt.pt.setCamera(c); rt.camObj = c; }
+    c.updateMatrixWorld(); const sig = c.matrixWorld.elements.map(v => v.toFixed(5)).join() + '|' + c.projectionMatrix.elements[0].toFixed(5) + '|' + c.projectionMatrix.elements[5].toFixed(5) + '|' + R.domElement.width + 'x' + R.domElement.height;
+    if (sig !== rt.camSig) { rt.camSig = sig; rt.pt.updateCamera(); rt.still = performance.now() + 220; }
+    if (performance.now() < rt.still) { rt.tag.textContent = 'Ray tracing · resumes when the view is still'; return; } // one pass per frame is speckle, so the normal view shows while the camera moves
+    rt.pt.renderSample(); rt.tag.textContent = 'Ray tracing · ' + Math.floor(rt.pt.samples) + ' passes';
+  } catch (e) { console.warn('Ray tracing stopped:', e); rt.on = false; $('#tRay').classList.remove('on'); rt.tag.style.display = 'none'; toast('Ray tracing stopped: ' + (e && e.message || e)); }
+}
+$('#tSnap').insertAdjacentHTML('afterend', '<button class="tb" id="tRay" title="Ray-traced view: real bounced light, reflections and soft shadows. Sharpens while the view is still."><i class="ph ph-aperture"></i><span class="tl">Ray trace</span></button>');
+$('#tRay').addEventListener('click', async () => {
+  if (rt.on) { rt.on = false; $('#tRay').classList.remove('on'); rt.tag.style.display = 'none'; if (rz.box) { rz.box.style.opacity = 0; rz.shown = false; } if (rz.app) { try { rz.app.pause(); } catch (e) {} } return; }
+  if (!rt.tag) { rt.tag = document.createElement('div'); rt.tag.style.cssText = 'position:absolute;right:12px;top:10px;padding:3px 10px;border-radius:999px;font-size:11px;background:rgba(20,20,26,.72);color:#fff;pointer-events:none'; $('#stagewrap').appendChild(rt.tag);
+  }
+  rt.tag.style.display = ''; rt.tag.textContent = 'Ray tracing · starting…';
+  if (!rz.failed && !rt.noLive) { // the real-time tracer first; the slower one below is the fallback where WebGPU is missing
+    try { if (!rz.app) await rzStart(); else { try { rz.app.resume(); } catch (e) {} } rz.sig = ''; rt.live = true; rt.on = true; $('#tRay').classList.add('on'); return; }
+    catch (e) { console.warn('Live ray tracing unavailable:', e); rz.failed = true; rt.live = false; toast('No real-time ray tracing here (' + (e && e.message || e) + '); using the slower one'); }
+  }
+  try {
+    if (!rt.pt) { const lib = await import(new URL('../vendor/pathtracer/pathtracer.js', import.meta.url).href);
+      const pt = new lib.WebGLPathTracer(R); pt.rasterizeScene = false; pt.bounces = 6; pt.filterGlossyFactor = 0.5; pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0; pt.tiles.set(1, 1);
+      // an edge-keeping blur over the first few dozen passes, strongest on the very first, so a moving view reads as a soft picture instead of speckle; it fades out as real detail arrives
+      const dn = new lib.DenoiseMaterial(); let dq = null;
+      pt.renderToCanvasCallback = (target, renderer, quad) => { const n = pt.samples, ac = renderer.autoClear; renderer.autoClear = false;
+        if (n < 40) { if (!dq) dq = new quad.constructor(dn); const k = Math.max(0, 1 - n / 40); dn.map = target.texture; dn.sigma = 2 + 6 * k; dn.kSigma = 1.3; dn.threshold = 0.05 + 0.6 * k * k; dn.opacity = quad.material.opacity; dq.render(renderer); }
+        else quad.render(renderer);
+        renderer.autoClear = ac; }; pt.renderScale = Math.min(1, 1.25 / R.getPixelRatio());
+      const sky = new lib.GradientEquirectTexture(); sky.topColor.set(0xe9f1fb); sky.bottomColor.set(0x9da2a8); sky.update(); rt.sky = sky; rt.pt = pt; }
+    rt.built = -1; rt.on = true; $('#tRay').classList.add('on');
+  } catch (e) { console.warn('Ray tracing unavailable:', e); rt.tag.style.display = 'none'; toast('Ray tracing could not start here: ' + (e && e.message || e)); }
+});
+{ const after = stage.onAfterRender; stage.onAfterRender = () => { if (after) after(); rayFrame(); }; }
+toggle('#tTex', 'texOn', () => { syncAllObjects(); for (const id of Object.keys(state.shellMats)) applyNodeMat(id); renderInspector(); toast(state.texOn ? 'Textures on' : 'Textures off: colours and finishes only'); });
+$('#tFrame').addEventListener('click', frameSelection);
+$('#bUndo').addEventListener('click', undo); $('#bRedo').addEventListener('click', redo);
+$('#viewMode').addEventListener('change', e => setViewMode(e.target.value));
+$('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
+{ // per-light switches under the presets: on/off, colour, strength
+  const names = { studio: 'Studio', lamp: 'Kitchen lamp', sun: 'Sunlight' };
+  const host = $('#lightSeg').closest('.field') || $('#lightSeg');
+  host.insertAdjacentHTML('afterend', '<div class="field" id="lightRows"><label>Lights on together</label>' + Object.keys(names).map(k =>
+    `<div style="display:flex;align-items:center;gap:6px;margin-top:4px"><label class="chk" style="flex:1 1 0;min-width:0"><input type="checkbox" data-l="${k}" data-f="on">${names[k]}</label>
+     <input type="color" data-l="${k}" data-f="color" title="Light colour" style="width:26px;height:22px;padding:0;border:0;background:none">
+     <input type="range" data-l="${k}" data-f="k" min="0" max="2" step="0.05" title="Strength" style="flex:1 1 0;min-width:0"></div>`).join('') + '</div>');
+  $('#lightRows').addEventListener('input', e => {
+    const l = e.target.dataset.l, f = e.target.dataset.f; if (!l || !state.lights[l]) return;
+    state.lights[l][f] = f === 'on' ? e.target.checked : f === 'k' ? parseFloat(e.target.value) : e.target.value;
+    applyLights();
+  });
+}
+$('#unitSeg').addEventListener('change', e => { state.units = e.target.value; renderAll(); updCut(); });
+$('#expo').addEventListener('input', e => R.toneMappingExposure = +e.target.value);
+$('#snapStep').addEventListener('change', e => state.snap = +e.target.value);
+$('#angStep').addEventListener('change', e => state.ang = +e.target.value);
+$('#gridWalls').addEventListener('change', e => state.gridWalls = e.target.checked);
+$('#clearDims').addEventListener('change', e => state.clearDims = e.target.checked);
+function updCut() { const v = +$('#cutH').value; CUT.constant = v >= 130 ? 1e6 : v * K; $('#cutHv').textContent = v >= 130 ? '· off' : '· ' + fmt(v); }
+$('#cutH').addEventListener('input', updCut);
+$('#bImport').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; });
+$('#bLoadScan').addEventListener('click', async () => {
+  const b = $('#bLoadScan'); b.disabled = true; toast('Loading the Scaniverse scan (6.9 MB)…');
+  try { const r = await fetch(window.__resources?.scanPly || 'uploads/RENO/Scaniverse 2026-11-29 053051.ply'); if (!r.ok) throw new Error(r.status); makeScan(parsePLY(await r.arrayBuffer()), 'Scaniverse 2026-11-29 053051.ply'); }
+  catch (e) { toast('Could not load the scan: ' + e.message); } b.disabled = false;
+});
+
+// export
+const menu = $('#exportMenu');
+$('#bExport').addEventListener('click', e => { e.stopPropagation(); menu.classList.toggle('open'); });
+document.addEventListener('click', () => menu.classList.remove('open'));
+function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+menu.addEventListener('click', async e => {
+  const t = e.target.closest('[data-exp]')?.dataset.exp; if (!t) return;
+  if (t === 'json') dl(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }), 'reno-kitchen-layout.json');
+  else if (t === 'png' || t === 'plan') {
+    const prev = state.view; if (t === 'plan') setView('plan');
+    stage.onBeforeRender(); R.render(scene, cam());
+    R.domElement.toBlob(b => { dl(b, t === 'plan' ? 'reno-kitchen-plan.png' : 'reno-kitchen-view.png'); if (t === 'plan' && prev !== 'plan') setView(prev, true); }, 'image/png');
+  } else {
+    // export everything the user has visible, including walls the auto-cut is hiding
+    const cut = state.autoCut; state.autoCut = false; stage.onBeforeRender();
+    try { await stage._runExport(t); toast('Exported ' + t.toUpperCase()); } catch (err) { toast('Export failed: ' + err.message); }
+    state.autoCut = cut;
+  }
+});
+
+// layouts dialog
+const dlg = $('#dlg');
+const saves = () => { try { return JSON.parse(localStorage.getItem(LS_SAVES) || '{}'); } catch (e) { return {}; } };
+function renderSaves() {
+  const s = saves(), names = Object.keys(s).sort((a, b) => (s[b].savedAt || '').localeCompare(s[a].savedAt || ''));
+  $('#saves').innerHTML = names.length ? names.map(n => `<div class="save"><i class="ph ph-floppy-disk muted"></i><span class="nm">${esc(n)}</span>
+    <span class="muted mono" style="font-size:11px">${new Date(s[n].savedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+    <button class="btn btn-primary" data-load="${esc(n)}">Load</button><button class="btn btn-secondary" data-delsave="${esc(n)}" title="Delete"><i class="ph ph-trash"></i></button></div>`).join('')
+    : '<p class="note">No saved layouts yet.</p>';
+}
+function openDlg() { renderSaves(); dlg.classList.add('open'); $('#saveName').focus(); }
+$('#bLayouts').addEventListener('click', openDlg);
+$('#bClose').addEventListener('click', () => dlg.classList.remove('open'));
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.classList.remove('open'); });
+$('#bSave').addEventListener('click', () => {
+  const n = $('#saveName').value.trim() || 'Layout ' + new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const s = saves(); s[n] = serialize(); localStorage.setItem(LS_SAVES, JSON.stringify(s)); $('#saveName').value = ''; renderSaves(); toast('Saved “' + n + '”');
+});
+$('#saveName').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('#bSave').click(); });
+$('#saves').addEventListener('click', e => {
+  const l = e.target.closest('[data-load]')?.dataset.load, d = e.target.closest('[data-delsave]')?.dataset.delsave;
+  if (l) { applyLayout(saves()[l], 'Loaded “' + l + '”'); dlg.classList.remove('open'); }
+  if (d) { const s = saves(); delete s[d]; localStorage.setItem(LS_SAVES, JSON.stringify(s)); renderSaves(); }
+});
+$('#bReset').addEventListener('click', () => { applyLayout({ objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, shellMats: clone(DEFAULT_SHELL_MATS) }, 'Reset to the measured layout'); dlg.classList.remove('open'); });
+
+// keyboard
+window.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input, select, textarea')) return;
+  const k = e.key, mod = e.metaKey || e.ctrlKey;
+  if (mod && k.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && k.toLowerCase() === 's') { e.preventDefault(); openDlg(); return; }
+  if (mod && k.toLowerCase() === 'd') { e.preventDefault(); duplicate(); return; }
+  if (mod) return;
+  const step = (state.snap || 1) * (e.shiftKey ? 12 : 1);
+  switch (k) {
+    case 'v': case 'V': setTool('select'); break;
+    case 'm': case 'M': setTool('measure'); break;
+    case 'c': case 'C': setTool('curtain'); break;
+    case 'r': rotateSel(90); break; case 'R': rotateSel(-90); break;
+    case '[': rotateSel(-(state.ang || 15)); break; case ']': rotateSel(state.ang || 15); break;
+    case 'Delete': case 'Backspace': del(); break;
+    case 'Escape': if (state.tool === 'curtain') setTool('select'); else if (mA) { mA = null; } else if (dlg.classList.contains('open')) dlg.classList.remove('open'); else { state.sel = null; rebuildMeasures(); renderAll(); } break;
+    case 'f': case 'F': frameSelection(); break;
+    case 'g': case 'G': $('#tGrid').click(); break;
+    case 'h': case 'H': if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } break;
+    case '1': setView('persp'); break; case '2': setView('plan'); break; case '3': setView('front'); break; case '4': setView('side'); break;
+    case 'ArrowLeft': e.preventDefault(); nudge(-step, 0); break; case 'ArrowRight': e.preventDefault(); nudge(step, 0); break;
+    case 'ArrowUp': e.preventDefault(); nudge(0, step); break; case 'ArrowDown': e.preventDefault(); nudge(0, -step); break;
+  }
+});
+
+// ---------- boot ----------
+state.objects.forEach(syncObj);
+stage.setObject(root);
+persp.near = 0.02; persp.far = 200; persp.updateProjectionMatrix();
+applyLight('studio');
+applyAllNodeMats();
+let restored = false;
+try { const a = JSON.parse(localStorage.getItem(LS_AUTO) || 'null'); if (a && a.objects) { applyLayout(a); restored = true; } } catch (e) {}
+// one-time: add the divider shelves to a restored session saved before they existed
+try {
+  const LS_SEED = 'reno-layout-editor:seed-divider-shelves';
+  if (restored && !localStorage.getItem(LS_SEED)) {
+    const add = DEFAULT_OBJECTS.filter(o => o.id.startsWith('divider') && !state.objects.some(p => p.id === o.id));
+    if (add.length) { state.objects.push(...clone(add)); syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED, '1');
+} catch (e) {}
+// one-time: split every whole shelf in a restored session into its two halves, and add the scale figure
+try {
+  const LS_SEED3 = 'reno-layout-editor:seed-split-shelves-person';
+  if (restored && !localStorage.getItem(LS_SEED3)) {
+    let ch = false;
+    state.objects = state.objects.flatMap(o => o.type === 'shelf' && !o.half && !o.group ? (ch = true, splitShelf(o)) : [o]);
+    if (!state.objects.some(o => o.type === 'person')) { state.objects.push(clone(DEFAULT_OBJECTS.find(o => o.type === 'person'))); ch = true; }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED3, '1');
+} catch (e) {}
+// one-time: add the two kitchen islands to a restored session saved before they existed
+try {
+  const LS_SEED4 = 'reno-layout-editor:seed-kitchen-islands';
+  if (restored && !localStorage.getItem(LS_SEED4) && !state.objects.some(o => o.type === 'island')) {
+    state.objects.push(...clone(DEFAULT_OBJECTS.filter(o => o.type === 'island' && o.id.startsWith('island')))); syncAllObjects(); commit();
+  }
+  localStorage.setItem(LS_SEED4, '1');
+} catch (e) {}
+// one-time: add the hood island to a restored session saved before it existed
+try {
+  const LS_SEED5 = 'reno-layout-editor:seed-hood-island';
+  if (restored && !localStorage.getItem(LS_SEED5) && !state.objects.some(o => o.type === 'hood_island')) {
+    state.objects.push(...clone(DEFAULT_OBJECTS.filter(o => o.type === 'hood_island'))); syncAllObjects(); commit();
+  }
+  localStorage.setItem(LS_SEED5, '1');
+} catch (e) {}
+// one-time: correct a restored hood island still at its first guessed size (19.5 x 20.5) to the measured 39.5 x 19.5
+try {
+  const LS_SEED6 = 'reno-layout-editor:seed-hood-island-size';
+  if (restored && !localStorage.getItem(LS_SEED6)) {
+    let ch = false;
+    for (const o of state.objects) if (o.type === 'hood_island' && o.w === 19.5 && o.d === 20.5) { o.w = 39.5; o.d = 19.5; ch = true; }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED6, '1');
+} catch (e) {}
+// one-time: a restored hood island still at 39.5 x 19.5 gets its measured 23.5 depth
+try {
+  const LS_SEED7 = 'reno-layout-editor:seed-hood-island-depth';
+  if (restored && !localStorage.getItem(LS_SEED7)) {
+    let ch = false;
+    for (const o of state.objects) if (o.type === 'hood_island' && o.w === 39.5 && o.d === 19.5) { o.d = 23.5; ch = true; }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED7, '1');
+} catch (e) {}
+// one-time: add the three glazed doors to a restored session saved before they existed
+try {
+  const LS_SEED8 = 'reno-layout-editor:seed-doors';
+  if (restored && !localStorage.getItem(LS_SEED8) && !state.objects.some(o => o.type === 'door')) {
+    state.objects.push(...clone(DEFAULT_OBJECTS.filter(o => o.type === 'door'))); syncAllObjects(); commit();
+  }
+  localStorage.setItem(LS_SEED8, '1');
+} catch (e) {}
+// one-time: add the bath door to a restored session saved before it existed
+try {
+  const LS_SEED9 = 'reno-layout-editor:seed-bath-door';
+  if (restored && !localStorage.getItem(LS_SEED9) && !state.objects.some(o => o.id === 'doorBath')) {
+    state.objects.push(...clone(DEFAULT_OBJECTS.filter(o => o.id === 'doorBath'))); syncAllObjects(); commit();
+  }
+  localStorage.setItem(LS_SEED9, '1');
+} catch (e) {}
+// one-time: unlock the doors in a restored session and set the bath door to its measured 29.75 in width
+try {
+  const LS_SEED10 = 'reno-layout-editor:seed-doors-movable';
+  if (restored && !localStorage.getItem(LS_SEED10)) {
+    let ch = false;
+    for (const o of state.objects) if (o.type === 'door') {
+      if (o.locked) { o.locked = false; ch = true; }
+      if (o.id === 'doorBath' && o.w === 30) { o.w = 29.75; ch = true; }
+    }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED10, '1');
+} catch (e) {}
+// one-time: add the pantry and hallway doors to a restored session saved before they existed
+try {
+  const LS_SEED11 = 'reno-layout-editor:seed-pantry-hallway-doors';
+  if (restored && !localStorage.getItem(LS_SEED11)) {
+    const add = DEFAULT_OBJECTS.filter(o => (o.id === 'doorPantry' || o.id === 'doorHallway') && !state.objects.some(q => q.id === o.id));
+    if (add.length) { state.objects.push(...clone(add)); syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED11, '1');
+} catch (e) {}
+// one-time: add the tankless heater, leather chair and footstool to a restored session saved before they existed
+try {
+  const LS_SEED12 = 'reno-layout-editor:seed-tankless-chair';
+  if (restored && !localStorage.getItem(LS_SEED12)) {
+    const add = DEFAULT_OBJECTS.filter(o => ['tankless', 'chair', 'footstool'].includes(o.id) && !state.objects.some(q => q.type === o.type));
+    if (add.length) { state.objects.push(...clone(add)); syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED12, '1');
+} catch (e) {}
+// one-time: measured shelf heights and split points, chair and footstool heights, for a restored session
+try {
+  const LS_SEED13 = 'reno-layout-editor:seed-shelf-decks-chair-heights';
+  if (restored && !localStorage.getItem(LS_SEED13)) {
+    let ch = false;
+    const SPEC = [{ w: 45.5, d: 20.25, h: 81, sp: 39.5, decks: [19, 26.25, 41.5, 69.5] }, { w: 39.5, d: 14, h: 71, sp: 30.5, decks: [2, 28.5, 32.5, 63.5] }];
+    for (const o of state.objects) {
+      if (o.type === 'chair' && o.h === 32) { o.h = 35.5; ch = true; }
+      if (o.type === 'footstool' && o.h === 15) { o.h = 17.5; ch = true; }
+      if (o.type !== 'shelf' || o.decks) continue;
+      const S = SPEC.find(q => q.w === o.w && q.d === o.d); if (!S) continue;
+      if (o.h === S.h) { o.decks = S.decks.slice(); o.splitAt = S.sp; o.tiers = S.decks.length; ch = true; }
+      else if (o.h === S.h / 2 && o.half === 'lower') { o.h = S.sp; o.decks = S.decks.filter(v => v <= S.sp); o.tiers = o.decks.length; ch = true; }
+      else if (o.h === S.h / 2 && o.half === 'upper') { if (Math.abs((o.z || 0) - S.h / 2) < 0.01) o.z = S.sp; o.h = S.h - S.sp; o.decks = S.decks.filter(v => v > S.sp).map(v => +(v - S.sp).toFixed(3)); o.tiers = o.decks.length; ch = true; }
+    }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED13, '1');
+} catch (e) {}
+// one-time: shelves split exactly in half again, each with a top shelf; the small ones get their second shelf 6 in lower
+try {
+  const LS_SEED14 = 'reno-layout-editor:seed-shelf-decks-v2';
+  if (restored && !localStorage.getItem(LS_SEED14)) {
+    let ch = false;
+    const SPEC = [{ w: 45.5, d: 20.25, h: 81, old: 39.5, decks: [19, 26.25, 41.5, 69.5, 81] }, { w: 39.5, d: 14, h: 71, old: 30.5, decks: [2, 22.5, 32.5, 63.5, 71] }];
+    for (const o of state.objects) {
+      if (o.type !== 'shelf') continue;
+      const S = SPEC.find(q => q.w === o.w && q.d === o.d); if (!S) continue;
+      const sp = S.h / 2;
+      if (o.h === S.h) { o.decks = S.decks.slice(); delete o.splitAt; o.tiers = S.decks.length; ch = true; }
+      else if (o.half === 'lower' && (o.h === S.old || o.h === sp)) { o.h = sp; o.decks = S.decks.filter(v => v <= sp); o.tiers = o.decks.length; ch = true; }
+      else if (o.half === 'upper' && (o.h === S.h - S.old || o.h === sp)) { if (Math.abs((o.z || 0) - S.old) < 0.01) o.z = sp; o.h = sp; o.decks = S.decks.filter(v => v > sp).map(v => +(v - sp).toFixed(3)); o.tiers = o.decks.length; ch = true; }
+    }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED14, '1');
+} catch (e) {}
+// one-time: the old tank's measured size and place in a restored session, with its vent arm and water lines attached
+try {
+  const LS_SEED15 = 'reno-layout-editor:seed-old-heater';
+  if (restored && !localStorage.getItem(LS_SEED15)) {
+    const o = state.objects.find(q => q.id === 'heater' && q.type === 'water_heater');
+    if (o && !o.plumbed) {
+      if (o.x === 12 && o.y === 31) { o.x = 10.5; o.y = 29.5; }
+      if (o.w === 24) { o.w = 15; o.d = 15; }
+      if (o.h === 60) o.h = 48;
+      if (o.name === 'Water heater') o.name = 'Old water heater';
+      o.plumbed = true; syncAllObjects(); commit();
+    }
+  }
+  localStorage.setItem(LS_SEED15, '1');
+} catch (e) {}
+// one-time: the old tank's measured 56 in height in a restored session
+try {
+  const LS_SEED16 = 'reno-layout-editor:seed-old-heater-height';
+  if (restored && !localStorage.getItem(LS_SEED16)) {
+    const o = state.objects.find(q => q.id === 'heater' && q.plumbed && q.h === 48);
+    if (o) { o.h = 56; syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED16, '1');
+} catch (e) {}
+// one-time: name the tankless heater for the unit it is sized on, and add the condensing alternative
+try {
+  const LS_SEED17 = 'reno-layout-editor:seed-tankless-names';
+  if (restored && !localStorage.getItem(LS_SEED17)) {
+    let ch = false;
+    for (const o of state.objects) if (o.type === 'tankless' && (o.name === 'Tankless water heater (gas)' || o.name === 'Tankless heater')) { o.name = 'Rinnai RE160iN (tankless, non-condensing)'; ch = true; }
+    if (!state.objects.some(o => o.type === 'tankless_c')) { state.objects.push(clone(DEFAULT_OBJECTS.find(o => o.id === 'tanklessRX'))); ch = true; }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED17, '1');
+} catch (e) {}
+// one-time: lower shelf units get their top shelf level with the post tops, and the hood island comes apart into base, frame and hood
+try {
+  const LS_SEED19 = 'reno-layout-editor:seed-flush-decks-hood-split';
+  if (restored && !localStorage.getItem(LS_SEED19)) {
+    let ch = false;
+    const same = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+    for (const o of state.objects) {
+      if (o.type !== 'shelf') continue;
+      if (o.half === 'lower' && same(o.decks, [2, 22.5, 32.5])) { o.decks = [2, 22.5, 35.5]; ch = true; }
+      if (o.half === 'lower' && same(o.decks, [19, 26.25])) { o.decks = [19, 26.25, 40.5]; o.tiers = 3; ch = true; }
+      if (o.half === 'upper' && same(o.decks, [1, 29, 40.5])) { o.decks = [29, 40.5]; o.tiers = 2; ch = true; }
+      if (same(o.decks, [2, 22.5, 32.5, 63.5, 71])) { o.decks = [2, 22.5, 35.5, 63.5, 71]; ch = true; }
+      if (same(o.decks, [19, 26.25, 41.5, 69.5, 81])) { o.decks = [19, 26.25, 40.5, 69.5, 81]; ch = true; }
+    }
+    if (state.objects.some(o => o.type === 'hood_island')) { state.objects = state.objects.flatMap(o => o.type === 'hood_island' ? splitHoodIsland(o) : [o]); ch = true; }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED19, '1');
+} catch (e) {}
+// one-time: add the dishwasher, the kitchen lamp and the curtains to a restored session saved before they existed
+try {
+  const LS_SEED20 = 'reno-layout-editor:seed-dishwasher-lamp-curtains';
+  if (restored && !localStorage.getItem(LS_SEED20)) {
+    const add = DEFAULT_OBJECTS.filter(o => ['dishwasher', 'pendant', 'curtain'].includes(o.type) && !state.objects.some(q => q.type === o.type));
+    if (add.length) { state.objects.push(...clone(add)); syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED20, '1');
+} catch (e) {}
+// one-time: move the six curtains onto tension rods inside their openings, unless they have already been moved or resized
+try {
+  const LS_SEED21 = 'reno-layout-editor:seed-tension-curtains';
+  if (restored && !localStorage.getItem(LS_SEED21)) {
+    const OLD = {"curtainBigWindow": [32.5, 3.5, 53], "curtainSinkWindow": [23, 153.5, 46], "curtainBedDoor": [88, 2.5, 40], "curtainBackDoor": [111, 160.5, 41], "curtainHallDoor": [129.5, 45, 48], "curtainPantryDoor": [66.5, 153.5, 40]}; let ch = false;
+    for (const o of state.objects) { const was = OLD[o.id], now = DEFAULT_OBJECTS.find(q => q.id === o.id);
+      if (o.type === 'curtain' && was && now && o.x === was[0] && o.y === was[1] && o.w === was[2]) { Object.assign(o, { x: now.x, y: now.y, z: now.z, w: now.w, h: now.h, tension: true }); ch = true; } }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED21, '1');
+} catch (e) {}
+// one-time: centre the door curtains in the thickness of their openings, unless they have been moved since
+try {
+  const LS_SEED22 = 'reno-layout-editor:seed-curtains-centred';
+  if (restored && !localStorage.getItem(LS_SEED22)) {
+    const WAS = { curtainBedDoor: [88, -4], curtainBackDoor: [111, 167], curtainHallDoor: [135.5, 45], curtainPantryDoor: [66.5, 160] }; let ch = false;
+    for (const o of state.objects) { const was = WAS[o.id], now = DEFAULT_OBJECTS.find(q => q.id === o.id); if (was && now && o.x === was[0] && o.y === was[1]) { o.x = now.x; o.y = now.y; ch = true; } }
+    if (ch) { syncAllObjects(); commit(); }
+  }
+  localStorage.setItem(LS_SEED22, '1');
+} catch (e) {}
+// one-time: add the two sash windows to a restored session saved before they existed
+try {
+  const LS_SEED25 = 'reno-layout-editor:seed-sash-windows';
+  if (restored && !localStorage.getItem(LS_SEED25) && !state.objects.some(o => o.type === 'window')) { state.objects.push(...clone(DEFAULT_OBJECTS.filter(o => o.type === 'window'))); syncAllObjects(); commit(); }
+  localStorage.setItem(LS_SEED25, '1');
+} catch (e) {}
+// one-time: give a restored session the room's finishes on any surface that has not been styled by hand
+try {
+  const LS_SEED26 = 'reno-layout-editor:seed-room-finishes';
+  if (restored && !localStorage.getItem(LS_SEED26)) {
+    let ch = false;
+    for (const id in DEFAULT_SHELL_MATS) if (!state.shellMats[id]) { state.shellMats[id] = clone(DEFAULT_SHELL_MATS[id]); ch = true; }
+    if (ch) { applyAllNodeMats(); commit(); }
+  }
+  localStorage.setItem(LS_SEED26, '1');
+} catch (e) {}
+// one-time: second pass of the room's finishes for a restored session. Surfaces still on the first-pass finish move to the new one;
+// anything restyled by hand is left alone. Also the bigger rectangular lamp tent and the bed-room door's painted-over glass.
+try {
+  const LS_SEED27 = 'reno-layout-editor:seed-room-finishes-2';
+  if (restored && !localStorage.getItem(LS_SEED27)) {
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), was = id => id === 'wainscot' ? OLD_SHELL_MATS.wainscot : id.includes('molding') || id.includes('band') || id.includes('lip') ? OLD_SHELL_MATS.trim : OLD_SHELL_MATS.grey;
+    for (const id in DEFAULT_SHELL_MATS) if (!state.shellMats[id] || eq(state.shellMats[id], was(id))) state.shellMats[id] = clone(DEFAULT_SHELL_MATS[id]);
+    for (const o of state.objects) {
+      if (o.type === 'pendant' && o.w === 24 && o.d === 24 && o.h === 14) { o.z = Math.max(0, (o.z || 0) - 2); o.w = 36; o.d = 24; o.h = 16; if (o.name === 'Kitchen lamp (diffuser)') o.name = 'Kitchen lamp (flash tent)'; }
+      if (o.id === 'doorBedRoom') { o.paintedGlass = true; o.worn = true; }
+    }
+    applyAllNodeMats(); syncAllObjects(); commit();
+  }
+  localStorage.setItem(LS_SEED27, '1');
+} catch (e) {}
+// one-time: third pass for a restored session. The wainscot goes back to the plain slats and the floor gets its glossier finish, unless restyled by hand
+try {
+  const LS_SEED28 = 'reno-layout-editor:seed-room-finishes-3';
+  if (restored && !localStorage.getItem(LS_SEED28)) {
+    let ch = false;
+    for (const id of ['wainscot', 'floor']) if (!state.shellMats[id] || JSON.stringify(state.shellMats[id]) === JSON.stringify(PREV_SHELL_MATS[id])) { state.shellMats[id] = clone(DEFAULT_SHELL_MATS[id]); ch = true; }
+    if (ch) { applyAllNodeMats(); commit(); }
+  }
+  localStorage.setItem(LS_SEED28, '1');
+} catch (e) {}
+// one-time: put every room surface back on the described finishes, replacing any hand restyling (asked for)
+try {
+  const LS_SEED29 = 'reno-layout-editor:seed-room-finishes-4';
+  if (restored && !localStorage.getItem(LS_SEED29)) { state.shellMats = clone(DEFAULT_SHELL_MATS); applyAllNodeMats(); syncAllObjects(); commit(); }
+  localStorage.setItem(LS_SEED29, '1');
+} catch (e) {}
+// one-time: the glossier grey for walls still on the previous grey in a restored session
+try {
+  const LS_SEED30 = 'reno-layout-editor:seed-room-finishes-5';
+  if (restored && !localStorage.getItem(LS_SEED30)) {
+    let ch = false;
+    for (const id in state.shellMats) if (JSON.stringify(state.shellMats[id]) === JSON.stringify(PREV_GREY_WALL)) { state.shellMats[id] = clone(GREY_WALL); ch = true; }
+    if (ch) { applyAllNodeMats(); commit(); }
+  }
+  localStorage.setItem(LS_SEED30, '1');
+} catch (e) {}
+try { const F = 'reno-layout-editor:seed-flue-brick'; if (!localStorage.getItem(F)) { if (!state.shellMats.flue_brick) { state.shellMats.flue_brick = clone(DEFAULT_SHELL_MATS.flue_brick); applyAllNodeMats(); } localStorage.setItem(F, '1'); } } catch (e) {}
+try { const F = 'reno-layout-editor:seed-lightwell-name'; if (!localStorage.getItem(F)) { let ch = false; for (const o of state.objects) if (/big window/i.test(o.name || '')) { o.name = o.name.replace(/Big window/, 'Lightwell window').replace(/big window/, 'lightwell window'); ch = true; } if (ch) { commit(); renderAll(); } localStorage.setItem(F, '1'); } } catch (e) {}
+loadRealTextures();
+try { initTrunk(); } catch (e) { console.warn('Trunk unavailable:', e && e.message); }
+try { initStudy(); } catch (e) { console.warn('Light study unavailable:', e && e.message); }
+try { initStyles(); } catch (e) { console.warn('Render styles unavailable:', e && e.message); }
+try { modelBrowser = initModelBrowser(); } catch (e) { console.warn('Model browser unavailable:', e && e.message); }
+{ // safety net after the one-time upgrades above: never keep two objects with the same id
+  const seen = new Set(), n = state.objects.length;
+  state.objects = state.objects.filter(o => !seen.has(o.id) && seen.add(o.id));
+  if (state.objects.length !== n) { syncAllObjects(); commit(); }
+}
+if (!restored) { syncAllObjects(); commit(); }
+hist = [hist[hist.length - 1]]; hi = 0; updUndo();
+applyVisibility(); rebuildMeasures(); applyVisibility(); setView('persp', true); updCut(); renderAll();
+if (restored) toast('Restored your last session');

@@ -1,0 +1,2 @@
+Rayzee real-time WebGPU path tracing engine 12.13.0 by Atul Mourya, MIT licence.
+https://github.com/atul-mourya/rayzee-renderer
