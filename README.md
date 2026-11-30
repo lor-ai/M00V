@@ -2,99 +2,150 @@
 
 # M00V
 
-**Move Over.** A planning tool for people who eat a great deal of beef, and for the plumbing that has to live with them.
+**Move Over.** Calculate your m00vs. Resize your pipes. Eat as much meat as you want.
 
-M00V does two jobs that turn out to be the same job. It helps you keep an honest record of what a beef-forward diet is doing to your schedule, and it helps you lay out the room where the consequences arrive, to scale, in inches, so that the fixtures, the pipe runs and the people waiting in the hall can all be moved over to make room.
+A **m00v** is a bowel movement. M00V is the application that calculates them, and then recalculates the pipe diameters and plumbing of your home to suit, so that there is no cut, no quantity and no frequency of beef that your household cannot handle. You bring the appetite. M00V makes sure you can always make a movement.
 
-It is a personal tool, made by someone with a freezer full of brisket and one bathroom. It is not a medical device, a nutrition app or a plumbing code reference.
+It is a personal tool, built by someone with a freezer full of brisket, one bathroom, and a plumber on first-name terms.
 
 ## Contents
 
 1. [The problem](#the-problem)
 2. [Who this is for](#who-this-is-for)
-3. [How it works](#how-it-works)
-4. [The room](#the-room)
-5. [Fixtures and blocks](#fixtures-and-blocks)
-6. [Measuring runs](#measuring-runs)
-7. [The log](#the-log)
-8. [Working from the plumber's sketch](#working-from-the-plumbers-sketch)
-9. [Views and drawing styles](#views-and-drawing-styles)
-10. [Daylight](#daylight)
-11. [The trunk](#the-trunk)
-12. [Running it](#running-it)
-13. [Repository layout](#repository-layout)
-14. [Frequently asked questions](#frequently-asked-questions)
-15. [Limitations](#limitations)
-16. [Status](#status)
+3. [What a m00v is](#what-a-m00v-is)
+4. [How it works](#how-it-works)
+5. [The room](#the-room)
+6. [Fixtures and blocks](#fixtures-and-blocks)
+7. [Measuring the runs](#measuring-the-runs)
+8. [Recalculating the pipework](#recalculating-the-pipework)
+9. [M00V Packer and the .move file](#m00v-packer-and-the-move-file)
+10. [Working from the plumber's sketch](#working-from-the-plumbers-sketch)
+11. [Views and drawing styles](#views-and-drawing-styles)
+12. [Daylight](#daylight)
+13. [The trunk](#the-trunk)
+14. [Running it](#running-it)
+15. [Repository layout](#repository-layout)
+16. [Frequently asked questions](#frequently-asked-questions)
+17. [Limitations](#limitations)
+18. [Status](#status)
 
 ## The problem
 
-A household that moves from an ordinary diet to one built around beef finds out two things, in this order.
+Domestic plumbing is designed around an assumption nobody says out loud: that the people in the house eat a mixed diet in moderate amounts. Every pipe diameter, every bend and every low-flow fixture in your walls quietly depends on it.
 
-First, the timetable changes. Visits become less frequent, less predictable and considerably more of an event. Nobody writes this down, so nobody can say whether Tuesday was unusual or whether Tuesday is simply what happens after a tomahawk.
+Then someone in the house discovers the reverse sear.
 
-Second, the house was not designed for it. The bathroom in most homes was laid out by someone who assumed a brisk turnover: in, out, next. A long sitting changes everything. The door swings into the knees. The towel rail is in the wrong place. There is nowhere to put a book. The old low-flow unit, specified in a more innocent time, is not equal to what is being asked of it. And there is a queue in the hall, and the queue has opinions.
+What follows is well known to anyone who has lived it. The m00vs become fewer, larger and more decisive. The plumbing, sized for a gentler era, begins to object. There is a plunger that now lives beside the fixture instead of under the sink. There is a household rule about flushing twice. There is the plumber's number, saved under a first name.
 
-The usual response is to do nothing and call the plumber after the third incident. M00V is for the people who would prefer to plan.
+The conventional advice is to eat less meat. M00V rejects the premise. The diet is not the problem. The pipes are the problem. Move the pipes.
 
 ## Who this is for
 
-- People on a carnivore, keto, or simply enthusiastic diet who want a clear picture of their own rhythm.
-- People who smoke their own brisket and have stopped pretending it is for guests.
-- Anyone sharing one bathroom with such a person.
-- Anyone about to redo a bathroom who suspects the standard layout will not serve.
+- People on a carnivore, keto or simply committed diet who are tired of negotiating with their own house.
+- People who smoke their own brisket and no longer pretend it is for guests.
+- Anyone who has stood over a fixture holding a plunger and thought, there must be a way to engineer around this.
+- Anyone sharing one bathroom with any of the above.
+
+## What a m00v is
+
+One m00v is one movement. M00V treats it as what it is from the building's point of view: a load, with a size, arriving at a time, that the fixture and everything downstream of it must carry away in one go.
+
+Two numbers describe a household's m00vs well enough to plan around:
+
+- **Peak m00v.** The largest single event the system will ever be asked to pass. This sets diameters.
+- **M00v interval.** How long the system rests between events. This sets how much can go wrong unnoticed.
+
+A beef-forward household has a high peak and a long interval, which is the worst combination a drain can be given, and the reason this tool exists.
 
 ## How it works
 
-You draw the room. You put the fixtures in it as simple scaled blocks. You measure the distances that matter. Then you move things until the room works for the way it is really used, which is the part most layouts skip.
+1. **Draw the room** to scale, in inches.
+2. **Place the fixtures** as blocks: the seat, the basin, the heater, the cabinet.
+3. **Measure the runs** from each fixture to the stack.
+4. **Recalculate.** Move things over until the runs are short and straight and the room suits the way it is really used.
+5. **Bag it.** Pack the whole plan into a single `.move` file and hand it to the person holding the pipe wrench.
 
-**Move Over** is the whole method. The vanity moves over so the door can open fully. The seat moves over so there is elbow room. The towel rail moves over so it can be reached from where you actually are. And, on a good day, the person in the hall is told to move over because the room is free.
+**Move Over** is the method and the instruction. The vanity moves over so the door can open. The seat moves over so the run to the stack loses a bend. The old three-inch line moves over for something with ambition. And when it is all done, the person waiting in the hall is told to move over, because the room is free and it works.
 
 ## The room
 
-The drawing starts with a floor, walls, a ceiling, and the openings in them. Doors and windows sit in their openings and can be opened, closed, curtained or taken off entirely to see what the room would be like without them.
+The drawing starts with a floor, walls, a ceiling and the openings in them. Doors and windows sit in their openings and can be opened, shut, curtained or lifted out to see how the room would be without them.
 
-The sample that loads by default is a service room of 132 × 156 inches (11 × 13 feet) with a 126 inch ceiling, two windows, several doors, a sink cabinet, an old tank water heater and two tankless units on the wall. It was measured by hand in an old building where none of the walls are quite straight, which is the kind of room these problems usually live in.
+The sample that loads by default is a service room of 132 × 156 inches (11 × 13 feet) with a 126 inch ceiling, two windows, several doors, a sink cabinet, an old tank water heater and two tankless units on the wall. It was measured by hand in an old building where no wall is quite straight, which is exactly the kind of building whose drains were never meant for this.
 
-Walls and fixtures can be hidden one at a time, and a cut height slices the whole room off at any level so you can look straight down into it.
+Walls and fixtures can be hidden one at a time, and a cut height slices the room off at any level so you can look straight down into it.
 
 ## Fixtures and blocks
 
-Everything movable is a block with a width, a depth, a height, a name and a position. The library includes:
+Everything movable is a block with a width, a depth, a height, a name and a position.
 
-- **Block.** A plain box. Size it to the thing in question. The seat, the bidet you are thinking about, the magazine rack you are no longer embarrassed to want.
-- **Sink cabinet, base cabinet, shelving.** Storage, which matters more than people admit.
-- **Water heater and tankless units.** Because the hot water run is always part of the conversation once a plumber is in the house.
-- **Clearance zone.** A flat marker for floor that has to stay empty: knee room, door swing, the standing space in front of a basin.
-- **Scale figure.** A six foot person, so you can see at a glance whether a human being fits where you have put one.
-- **Wall.** A partition of any length, for the day you decide the answer is a second room.
-- **Door and curtain.** For privacy, which is the other half of the problem.
+- **Block.** A plain box. Size it to the fixture in question, or to the one you are thinking of upgrading to.
+- **Sink cabinet, base cabinet, shelving.** Storage, including somewhere for the plunger to retire to.
+- **Water heater and tankless units.** A long sitting is followed by a long wash. The hot water has to keep up.
+- **Clearance zone.** Floor that must stay empty: knee room, door swing, standing room at the basin.
+- **Scale figure.** A six foot person, to check that a human being fits where you have put one, comfortably, for some time.
+- **Wall.** A partition of any length, for the day the answer turns out to be a second room.
+- **Door and curtain.** Privacy is half the engineering.
 
-Blocks drag on the floor, snap to a grid step, rotate by a fixed step, stack, group, lock and hide. Anything that would pass through a wall stops at the wall. If you have a 3D model file of a real fixture (STL, OBJ, GLB/glTF, FBX, 3MF or PLY), a block can wear it at the right size.
+Blocks drag across the floor, snap to a grid step, rotate by a fixed step, stack, group, lock and hide. Anything that would pass through a wall stops at the wall. If you have a 3D model file of a real fixture (STL, OBJ, GLB/glTF, FBX, 3MF or PLY), a block can wear it at the right size.
 
-## Measuring runs
+## Measuring the runs
 
-Pick the measure tool and click two points. Corners catch the pointer so you land exactly on them. Holding Shift locks the line to one axis.
+Pick the measure tool and click two points. Corners catch the pointer so you land on them exactly. Holding Shift locks the line to one axis, which is how you take a true horizontal run.
 
-The measures worth taking in this kind of room:
-
-| Measure | Why it matters |
+| Measure | What it decides |
 | --- | --- |
+| Fixture to stack | The length of the waste run. Shorter is always better |
+| Number of turns in that run | Every bend is a place for a m00v to reconsider |
 | Seat centre to side wall | Elbow room over a long sitting |
-| Seat front to facing wall or door | Knee room, and whether the door can open |
+| Seat front to door | Knee room, and whether the door can open at all |
 | Seat to towel rail | Reach, without standing |
-| Seat to nearest shelf | Somewhere to put things down |
-| Fixture to stack | The length of the waste run a plumber will have to deal with |
 | Heater to furthest tap | How long the hot water takes to arrive |
-| Door to hall | Where the queue stands |
+| Door to hall | Where the queue forms |
 
-Every measure keeps its length and its across, along and vertical parts, has a name you can change, and is saved with the layout.
+Every measure keeps its length and its across, along and vertical parts, has a name you can change, and is saved with the plan.
 
-## The log
+## Recalculating the pipework
 
-M00V keeps your layouts, measures and notes in the browser's own storage on the machine you are using, and nowhere else. Name your saved layouts by date and you have a record of how the room changed as your understanding of the problem improved.
+This is the point of the exercise. With the fixtures placed and the runs measured, you can see what the house is being asked to do and change it:
 
-The diary itself, meaning what was eaten and what followed and when, is yours to keep in whatever form you can face. A notebook on the shelf you measured for is traditional. Nothing about you leaves your computer, there are no accounts, and nobody else will ever see a chart of it. That is a design decision.
+- **Shorten the run.** Drag the fixture toward the stack and watch the measure fall.
+- **Take out the bends.** A fixture turned through ninety degrees often saves a turn in the pipe behind it.
+- **Go up a size.** Draw the larger line in as a block and check that it clears the joists, the heater and the cabinet. If it does not, something moves over.
+- **Compare before and after.** Save the house as it is and the house as it should be as two plans, and put them side by side.
+
+The result is a room laid out around its real load, and a drawing a tradesperson can price from. After that, the menu is your own business.
+
+## M00V Packer and the .move file
+
+When a plan is ready to leave the house, you bag it.
+
+**M00V Packer** is a small command-line utility that takes everything in a folder, seals it into one file with the extension `.move`, and labels the bag. With no folder named, it bags this whole repository: the application, the sample room, everything.
+
+```
+npm run pack                                   # bag this repository
+node packer/m00v-pack.mjs pack some/folder     # bag a folder
+node packer/m00v-pack.mjs analyze sample.move  # read the label and analyse the contents
+node packer/m00v-pack.mjs unpack sample.move   # empty the bag into a folder
+```
+
+A `.move` file is a sealed sample. On the way in, the packer runs an analysis of what you have produced and reports its **protein content**:
+
+```
+Bagged and sealed: M00V_0.1.0-preview.1_202611302043.move (5.57 MB)
+  sample        M00V 0.1.0-preview.1
+  contents      111 pieces, 13.80 MB
+  protein       78%   (code)
+  fat           20%   (pictures, fonts, models)
+  fibre         2%   (everything else)
+  verdict       a high-protein movement
+```
+
+Protein is the part that does the work. Fat is dense and slow to move. Fibre is everything else, and as in life there is rarely enough of it. A sample that comes back under thirty percent protein is marked **needs more meat**.
+
+Technically, a `.move` file is an ordinary zip archive with one extra file inside, `MOVEMENT.json`, which lists every piece in the bag with its size and a checksum. Any unzip tool will open one. When the packer empties a bag it checks each piece against the label and refuses anything that does not match, so what comes out is what went in. The packer has no dependencies and runs on Node 18 or later.
+
+Please label your samples. Nobody wants to open an unlabelled bag.
 
 ## Working from the plumber's sketch
 
@@ -114,19 +165,17 @@ Four views of the same room: 3D, plan from above, front and side. The plan and e
 Four ways of drawing it:
 
 - **Realistic.** Surfaces, materials and shadows.
-- **Blueprint.** White line on blue, with every piece named in hand lettering and an arrow to it. Print this one and hand it to the plumber.
+- **Blueprint.** White line on blue, every piece named in hand lettering with an arrow to it. Print this one for the plumber.
 - **Architectural.** All white, lit from three sides in three colours.
 - **Technical.** Flat colour with black outlines.
 
 ## Daylight
 
-A room where a person may spend some time ought to have decent light, and a window that works. The light study places the sun for an hour of the day and a season, traces daylight in through the openings, and shows where it lands. Two layouts can be compared from the same standing, or sitting, position.
-
-The sun is worked out for one fixed latitude and the surroundings outside the windows are estimates. Use it to compare one layout with another, not as a lighting calculation.
+A room where a person may spend some time deserves decent light and a window that opens. The light study places the sun for an hour of the day and a season, traces daylight in through the openings, and shows where it lands. Two plans can be compared from the same standing, or sitting, position.
 
 ## The trunk
 
-Beside the room sits a chest. Drag something onto it and it is put away; open the chest to see what is inside, and unpack a piece to put it back exactly where it was. It is for trying the room without the laundry basket, the scales, or the exercise bike that somebody put in there in January.
+Beside the room sits a chest. Drag something onto it and it is put away; open the chest to see what is inside, and unpack a piece to put it back exactly where it was. It is for trying the room without the laundry basket, the scales, or the exercise bike somebody put in there in January.
 
 ## Running it
 
@@ -145,12 +194,15 @@ npm install
 npm start
 ```
 
+Plans are kept in the browser's own storage on the machine you are using, and nowhere else. Nothing about your m00vs leaves your computer unless you bag it yourself.
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `index.html` | The page |
 | `editor/app.js` | The application |
+| `packer/m00v-pack.mjs` | M00V Packer |
 | `data/` | The sample room |
 | `three-d-stage.js` | The 3D viewport |
 | `assets/` | The mark and icons |
@@ -165,27 +217,29 @@ npm start
 You know why.
 
 **Why are those zeros and not the letter O?**
-Because the name is M, zero, zero, V. Two zeros. Draw your own conclusions.
+The name is M, zero, zero, V. Two zeros, side by side. Draw your own conclusions.
 
-**Does it tell me to eat more vegetables?**
-No. It has no opinion about your plate. It only notes that the room has to cope.
+**Will it tell me to eat more vegetables?**
+Never. It has no opinion about your plate. Its position is that the house should cope.
 
-**Does it size pipes?**
-No. It measures how far apart things are. What goes between them is a matter for a licensed plumber and your local code.
+**How much meat is too much?**
+That is a pipe diameter question.
 
-**Can it track more than one person?**
-It tracks rooms, not people. A household with two enthusiasts and one bathroom has a scheduling problem that no drawing will fix, though a second door has been known to help.
+**What is in the bag?**
+Open it and see. It is labelled.
+
+**Can it handle more than one person?**
+It plans rooms, not people. Two enthusiasts and one bathroom is a scheduling problem, though a second door has been known to help.
 
 **Is this a joke?**
-It is a room planner. The room is real, the tape measure is real, and so, regrettably, is the problem.
+It is a room planner with a tape measure and a packing utility. The room is real, the measurements are real and so, regrettably, is the problem.
 
 ## Limitations
 
-- It is not medical advice. A lasting change in habits, pain, or anything else that worries you is a matter for a doctor, not a floor plan.
-- It is not plumbing or building advice. Clearances, falls, venting and fixture ratings come from the code that applies where you live.
-- It measures straight lines between two points and nothing else.
+- M00V draws rooms and measures straight lines between two points. Pipe sizes, falls, venting and fixture ratings are for a licensed plumber and the code where you live.
+- The packer analyses files. It has not met you and knows nothing about your health; anything that worries you is a matter for a doctor.
 - Blocks are boxes. A box the size of a fixture shows the space it needs and little more.
-- Everything is stored on one machine. Export a layout as a file to keep it or move it.
+- Everything is stored on one machine until you bag it.
 
 ## Status
 

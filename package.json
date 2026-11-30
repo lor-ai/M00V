@@ -10,7 +10,9 @@
   "scripts": {
     "start": "electron .",
     "web": "python3 -m http.server 8000",
-    "dist": "electron-builder --publish never"
+    "dist": "electron-builder --publish never",
+    "pack": "node packer/m00v-pack.mjs pack",
+    "analyze": "node packer/m00v-pack.mjs analyze"
   },
   "devDependencies": {
     "electron": "^45.0.0",
