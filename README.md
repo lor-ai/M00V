@@ -12,6 +12,7 @@ M00V is a room blocking tool that runs in the browser. You lay out a room from m
 
 - **Block out a room** in inches: walls, doors, windows, fixtures, furniture. Plan view and 3D view of the same layout.
 - **Move things** by dragging; measure between any two points; group, hide and lock pieces.
+- **Sketch import**: drop in a photo of a hand drawing, click the two ends of one line you measured and type its length to set the scale, then trace walls and blocks over it.
 - **Trunk**: a chest outside the floor plan that holds things you have taken out of the room, and puts them back where they were.
 - **Render styles**: Realistic, Blueprint (white line, hand-lettered callouts with arrows), Architectural (white model, three coloured lights), Technical (flat with black outlines).
 - **Light Study**: sun position by hour and season, daylight traced through the windows, and an A/B compare of two layouts from a standing viewpoint.

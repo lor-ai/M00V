@@ -115,6 +115,7 @@ const LIB = [
   { type: 'sink_cabinet', name: 'Sink cabinet', icon: 'ph-drop', w: 51, d: 29.25, h: 37.8 },
   { type: 'base_cabinet', name: 'Base cabinet', icon: 'ph-archive-box', w: 24, d: 24, h: 36 },
   { type: 'box', name: 'Block', icon: 'ph-cube', w: 24, d: 24, h: 24 },
+  { type: 'wall', name: 'Wall', icon: 'ph-wall', w: 96, d: 4.5, h: 96 },
   { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
   { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
   { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
@@ -165,6 +166,8 @@ const objRoot = new THREE.Group(); objRoot.name = 'furniture';
 const scanRoot = new THREE.Group(); scanRoot.name = 'scan';
 root.add(shellRoot, fixRoot, objRoot, scanRoot);
 const overlay = new THREE.Group(); scene.add(overlay); // never exported
+const sketchRoot = new THREE.Group(); sketchRoot.name = 'sketch'; scene.add(sketchRoot); // a drawing laid on the floor to trace over; never exported
+const sk = { img: null, xf: null, mesh: null, px: [1, 1], pts: [], hover: null, drag: null, made: [] };
 
 // ---------- shell from measured model ----------
 const SHELL_PARTS = { walls: 'Walls', floor: 'Floor', ceiling: 'Ceiling', ceiling_cove: 'Ceiling curve', door_window_molding: 'Door + window molding',
@@ -303,6 +306,7 @@ const BUILD = {
     }
   },
   box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
+  wall(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_wall', o.color || '#e9e6dd', 0.9), s + '_wall'); },
   clearance(o, g, s) {
     const c = o.color || '#9184d9';
     const m = B(g, o.w, Math.max(o.h, 0.1), o.d, 0, Math.max(o.h, 0.1) / 2 + 0.06, 0, M(s + '_zone', c, 1, 0, { transparent: true, opacity: 0.2, depthWrite: false }), s + '_zone');
@@ -1300,6 +1304,7 @@ function applyVisibility() {
   for (const o of state.objects) { const g = objGroups.get(o.id); if (g) g.visible = objVisible(o); }
   objRoot.traverse(m => { if (m.userData.knob) m.visible = !state.hidden.knobs; }); // one switch for every doorknob
   scanRoot.visible = !!scan && !state.hidden['scan'] && !state.hidden['f-scan'] && modeAllows('scan');
+  sketchRoot.visible = !!sk.img && !state.hidden['sketch'] && !state.hidden['f-sketch'];
   state.measures.forEach((m, i) => { const v = !state.hidden['f-meas'] && m.visible !== false; measGroup.children[i * 2] && (measGroup.children[i * 2].visible = v, measGroup.children[i * 2 + 1].visible = v); });
 }
 
@@ -1323,8 +1328,8 @@ function undo() { if (hi > 0) { hi--; restoreSnap(hist[hi]); toast('Undo'); updU
 function redo() { if (hi < hist.length - 1) { hi++; restoreSnap(hist[hi]); toast('Redo'); updUndo(); } }
 function updUndo() { $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >= hist.length - 1; }
 
-function serialize() {
-  return { app: 'reno-layout-editor', version: 1, savedAt: new Date().toISOString(), room: 'kitchen',
+function serialize(full) {
+  return { ...(full && sk.img ? { sketchImg: sk.img, sketch: clone(sk.xf) } : {}), app: 'reno-layout-editor', version: 1, savedAt: new Date().toISOString(), room: 'kitchen',
     objects: state.objects, trunk: state.trunk, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
 }
 function applyLayout(d, msg) {
@@ -1333,6 +1338,7 @@ function applyLayout(d, msg) {
   setViewMode(d.viewMode || 'all');
   if (d.scan && scan) { scan.xf = d.scan; applyScanXf(); }
   pendingScanXf = d.scan || null;
+  if (d.sketchImg) setSketch(d.sketchImg, d.sketch);
   state.sel = null; syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); if (msg) toast(msg);
 }
 
@@ -1636,16 +1642,19 @@ stage.addEventListener('pointerdown', e => {
   const o = sel();
   if (o && ring.visible && !o.locked && ray.intersectObject(ring).length) { startRotate(e, o); e.stopPropagation(); return; }
   const hit = pickObject();
+  if (!hit && skGrab(e)) { e.stopPropagation(); return; }
   if (hit) {
     if (state.sel?.id !== hit.id || state.partSel) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; renderAll(); }
     if (!hit.locked) { startMove(e, hit); e.stopPropagation(); }
   }
 }, true);
 window.addEventListener('pointermove', e => {
+  if (sk.drag) { skDragMove(e); return; }
   if (drag) { onDrag(e); return; }
   if (!e.target.closest || e.target !== stage) return;
   const p = planeHit(e, 0);
   $('#sCursor').textContent = p ? `x ${fmt(p.x)}   y ${fmt(p.y)}` : '';
+  if (SK_TOOLS.includes(state.tool)) { const q = skPoint(e); sk.hover = q; }
   if (state.tool === 'measure' && performance.now() - lastHover > 40) {
     lastHover = performance.now();
     const h = pickSurface(e, true);
@@ -1657,15 +1666,17 @@ window.addEventListener('pointermove', e => {
   }
 });
 window.addEventListener('pointerup', e => {
+  if (sk.drag) { sk.drag = null; down = null; skSave(); renderInspector(); return; }
   if (drag) { endDrag(); down = null; return; }
   if (!down || e.target !== stage) { down = null; return; }
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4; down = null;
   if (moved) return;
   if (state.tool === 'measure') measureClick(e);
+  else if (SK_TOOLS.includes(state.tool)) skClick(e);
   else if (state.tool === 'curtain') curtainClick(e);
-  else { setRay(e); if (trunkG.visible && ray.intersectObject(trunkG, true).length) { trunkOpen(); return; } if (!pickObject() && state.sel) { state.sel = null; rebuildMeasures(); renderAll(); } }
+  else { setRay(e); if (trunkG.visible && ray.intersectObject(trunkG, true).length) { trunkOpen(); return; } if (!pickObject()) { const on = skOver(e); if (on && state.sel?.kind !== 'sketch') { state.sel = { kind: 'sketch', id: 'sketch' }; rebuildMeasures(); renderAll(); } else if (!on && state.sel) { state.sel = null; rebuildMeasures(); renderAll(); } } }
 });
-stage.addEventListener('dblclick', () => { if (state.tool === 'select' && sel()) frameSelection(); });
+stage.addEventListener('dblclick', () => { if (state.tool === 'wall') skFinish(); else if (state.tool === 'select' && sel()) frameSelection(); });
 
 // library drag/drop + file drop
 stage.addEventListener('dragover', e => { e.preventDefault(); $('#drophint').classList.add('on'); });
@@ -1676,7 +1687,7 @@ stage.addEventListener('drop', e => {
   const t = e.dataTransfer.getData('text/x-reno-lib');
   if (t) { const p = planeHit(e, 0); addFromLib(LIB.find(l => l.type === t), p); return; }
   const f0 = e.dataTransfer.files[0];
-  if (f0 && /^image\//.test(f0.type || '')) { setRay(e); const hit = pickObject(); if (hit) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; } else if (state.sel?.kind === 'object') state.sel = null; setTexFromFile(f0); return; }
+  if (f0 && /^image\//.test(f0.type || '')) { setRay(e); const hit = pickObject(); if (!hit && !['shell', 'fixture'].includes(state.sel?.kind)) { loadSketchFile(f0, planeHit(e, 0)); return; } if (hit) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; } else if (state.sel?.kind === 'object') state.sel = null; setTexFromFile(f0); return; }
   if (f0 && modelBrowser && ['stl', 'glb', 'gltf', 'fbx', '3mf', 'zip'].includes(extOf(f0.name))) { const p = planeHit(e, 0); modelBrowser.take([...e.dataTransfer.files].map(f => ({ path: f.name, file: f })), 'Dropped').then(list => { if (list[0]) addModel(list[0].id, p); }); return; }
   if (f0) loadFile(f0);
 });
@@ -1756,6 +1767,7 @@ stage.onAfterRender = () => {
     const s = state.sel?.kind === 'measure' && state.sel.id === m.id;
     lbl(m.id, toW((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2, (m.a.z + m.b.z) / 2), fmt(mLen(m)), s ? 'acc' : '');
   });
+  skFrame();
   // pending measure
   if (state.tool === 'measure' && mHover) {
     cursorPt.visible = true; cursorPt.position.copy(mHover.p); cursorPt.material.color.copy(mHover.snapped ? ACC_L : ACC);
@@ -1763,7 +1775,7 @@ stage.onAfterRender = () => {
       const a = pendLine.geometry.attributes.position; a.setXYZ(0, mA.x, mA.y, mA.z); a.setXYZ(1, mHover.p.x, mHover.p.y, mHover.p.z); a.needsUpdate = true; pendLine.visible = true;
       lbl('pending', mA.clone().lerp(mHover.p, 0.5), fmt(mA.distanceTo(mHover.p) / K), 'acc');
     }
-  } else { cursorPt.visible = false; pendLine.visible = false; }
+  } else { if (!(SK_TOOLS.includes(state.tool) && sk.hover)) cursorPt.visible = false; pendLine.visible = false; }
   // clearance dims
   const o = sel(); const pts = [];
   if (o && state.clearDims && objGroups.get(o.id)?.visible) {
@@ -1835,6 +1847,7 @@ function renderTree() {
   }
   folder('f-obj', 'ph-cube', 'Furniture + equipment', 'object', objItems);
   folder('f-scan', 'ph-scan', 'Scan', 'scan', scan ? [row(2, 'scan', 'ph-scan', esc(scan.name), (scan.count / 1000).toFixed(0) + 'k', { eye: !h.scan, selected: isSel('scan', 'scan'), kind: 'scan' })] : []);
+  folder('f-sketch', 'ph-pencil-simple', 'Sketch', 'measure', sk.img ? [row(2, 'sketch', 'ph-pencil-simple', esc(sk.xf.name || 'Sketch'), sk.xf.scaled ? fmt(sk.px[0] * sk.xf.s) : 'no scale', { eye: !h.sketch, selected: isSel('sketch', 'sketch'), kind: 'sketch' })] : []);
   folder('f-meas', 'ph-ruler', 'Measurements', 'measure', state.measures.map(m => row(2, m.id, 'ph-ruler', esc(m.name), fmt(mLen(m)), { eye: m.visible !== false, selected: isSel('measure', m.id), kind: 'measure' })));
   TREE.innerHTML = out;
 }
@@ -1964,6 +1977,8 @@ function renderInspector(live) {
       <dl class="readout"><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(mLen(m))}</dd><dt>Across (x)</dt><dd>${fmt(Math.abs(m.b.x - m.a.x))}</dd><dt>Along (y)</dt><dd>${fmt(Math.abs(m.b.y - m.a.y))}</dd><dt>Vertical</dt><dd>${fmt(Math.abs(m.b.z - m.a.z))}</dd>
       <dt>Start</dt><dd>${fmt(m.a.x)}, ${fmt(m.a.y)}, ${fmt(m.a.z)}</dd><dt>End</dt><dd>${fmt(m.b.x)}, ${fmt(m.b.y)}, ${fmt(m.b.z)}</dd></dl>
       <div class="btnrow"><button class="btn btn-secondary" data-a="mdel"><i class="ph ph-trash"></i>Delete</button><button class="btn btn-secondary" data-a="mclear">Clear all</button></div></div>`;
+  } else if (S.kind === 'sketch' && sk.img) {
+    h = sketchPanel();
   } else if (S.kind === 'scan' && scan) {
     const x = scan.xf;
     h = `<div class="sec"><div class="sec-h"><i class="ph ph-scan"></i>Scan alignment</div>
@@ -2063,6 +2078,7 @@ INS.addEventListener('input', e => {
     const t = matTarget(true), f = k.slice(2);
     if (f === 'preset' || f === 'tex') { if (v === '') delete t.sp[f]; else t.sp[f] = v; } else if (f === 'color') t.sp.color = v; else { const n = parseFloat(v); if (isFinite(n)) t.sp[f] = n; }
     t.apply();
+  } else if (S.kind === 'sketch') { sketchField(k, v);
   } else if (S.kind === 'scan') {
     const map = { sx: 'x', sy: 'y', sz: 'z', srx: 'rx', sry: 'ry', srz: 'rz', ss: 's', spt: 'pt', sop: 'op' }; scan.xf[map[k]] = v; applyScanXf();
   } else if (S.kind === 'measure' && k === 'mname') { state.measures.find(m => m.id === S.id).name = v; }
@@ -2109,6 +2125,7 @@ INS.addEventListener('click', e => {
   else if (a === 'sT') { scan.xf.ry = (scan.xf.ry + 90) % 360; applyScanXf(); centerScan(); renderInspector(); }
   else if (a === 'sC') { centerScan(); renderInspector(); }
   else if (a === 'sIn') { scan.xf.s = +(scan.xf.s / 39.3701).toFixed(5); applyScanXf(); centerScan(); renderInspector(); }
+  else if (a[0] === 'k' && sketchAct(a)) {}
   else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
 });
 
@@ -2149,10 +2166,11 @@ function nudge(dx, dy) {
   for (const m of members(o)) { m.x += dx * ax[0] + dy * ay[0]; m.y += dx * ax[1] + dy * ay[1]; syncObj(m); } renderInspector(true); clearTimeout(nudge.t); nudge.t = setTimeout(commit, 400);
 }
 function setTool(t) {
-  state.tool = t; mA = null; mHover = null;
+  state.tool = t; mA = null; mHover = null; sk.pts = []; sk.hover = null; skLine.visible = false; skAsk(false);
   document.querySelectorAll('#tools .tb').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   stage.style.cursor = t === 'measure' || t === 'curtain' ? 'crosshair' : '';
   $('#sTool').textContent = t === 'measure' ? 'Measure · click two points; corners snap. Shift locks an axis. Esc cancels' : t === 'curtain' ? 'Curtain · click the point the top of the curtain hangs from. Esc cancels' : 'Select · drag objects to move, Shift-drag to raise or lower, drag the ring to rotate';
+  skToolText(t);
 }
 function setViewMode(v) { state.viewMode = v; document.querySelectorAll('#viewMode input').forEach(i => i.checked = i.value === v); applyVisibility(); renderTree(); }
 function renderAll() { renderTree(); renderInspector(); }
@@ -2640,7 +2658,7 @@ document.addEventListener('click', () => menu.classList.remove('open'));
 function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 menu.addEventListener('click', async e => {
   const t = e.target.closest('[data-exp]')?.dataset.exp; if (!t) return;
-  if (t === 'json') dl(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }), 'reno-kitchen-layout.json');
+  if (t === 'json') dl(new Blob([JSON.stringify(serialize(true), null, 1)], { type: 'application/json' }), 'reno-kitchen-layout.json');
   else if (t === 'png' || t === 'plan') {
     const prev = state.view; if (t === 'plan') setView('plan');
     stage.onBeforeRender(); R.render(scene, cam());
@@ -2696,7 +2714,8 @@ window.addEventListener('keydown', e => {
     case 'r': rotateSel(90); break; case 'R': rotateSel(-90); break;
     case '[': rotateSel(-(state.ang || 15)); break; case ']': rotateSel(state.ang || 15); break;
     case 'Delete': case 'Backspace': del(); break;
-    case 'Escape': if (state.tool === 'curtain') setTool('select'); else if (mA) { mA = null; } else if (dlg.classList.contains('open')) dlg.classList.remove('open'); else { state.sel = null; rebuildMeasures(); renderAll(); } break;
+    case 'Enter': if (state.tool === 'wall') skFinish(); break;
+    case 'Escape': if (SK_TOOLS.includes(state.tool)) { if (state.tool === 'wall' && sk.pts.length > 1) skFinish(); else setTool('select'); } else if (state.tool === 'curtain') setTool('select'); else if (mA) { mA = null; } else if (dlg.classList.contains('open')) dlg.classList.remove('open'); else { state.sel = null; rebuildMeasures(); renderAll(); } break;
     case 'f': case 'F': frameSelection(); break;
     case 'g': case 'G': $('#tGrid').click(); break;
     case 'h': case 'H': if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } break;
@@ -2705,6 +2724,176 @@ window.addEventListener('keydown', e => {
     case 'ArrowUp': e.preventDefault(); nudge(0, step); break; case 'ArrowDown': e.preventDefault(); nudge(0, -step); break;
   }
 });
+
+
+// ---------- sketch: a photo of a hand drawing, laid on the floor at true size, to trace walls and blocks over ----------
+// The picture lies flat at floor level. One measured line sets its scale: click both ends, type the real length. Tracing makes ordinary
+// objects (walls, blocks), so everything after that is the normal editor. The picture is kept in this browser, apart from saved layouts,
+// and travels inside an exported layout file.
+const SK_TOOLS = ['scale', 'wall', 'block'], LS_SKETCH = 'reno-layout-editor:sketch';
+const skLine = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Array(3 * 66).fill(0), 3)),
+  new THREE.LineBasicMaterial({ color: srgb('#3d52ff'), depthTest: false })); skLine.renderOrder = 12; skLine.visible = false; skLine.frustumCulled = false; overlay.add(skLine);
+function parseLen(str) { // inches from: 136 · 136in · 11' 4" · 11ft 4 1/2in · 3.45m · 345cm · 3450mm
+  const t = String(str).trim().toLowerCase().replace(/[′’]/g, "'").replace(/[″”]/g, '"'); if (!t) return NaN;
+  const frac = q => { q = q.trim(); if (!q) return 0; let n = 0; for (const part of q.split(/\s+/)) { const f = part.split('/'); n += f.length === 2 ? parseFloat(f[0]) / parseFloat(f[1]) : parseFloat(part); } return n; };
+  let m = t.match(/^([\d.]+)\s*(mm|cm|m)$/); if (m) return parseFloat(m[1]) * { mm: 1 / 25.4, cm: 1 / 2.54, m: 39.3701 }[m[2]];
+  m = t.match(/^([\d.]+)\s*(?:'|ft|feet|foot)\s*(.*)$/); if (m) return parseFloat(m[1]) * 12 + frac(m[2].replace(/"|in(ch(es)?)?$/g, ''));
+  return frac(t.replace(/"|in(ch(es)?)?$/g, ''));
+}
+function skSave() { if (!sk.img) { try { localStorage.removeItem(LS_SKETCH); } catch (e) {} return; }
+  try { localStorage.setItem(LS_SKETCH, JSON.stringify({ img: sk.img, xf: sk.xf })); } catch (e) { if (!skSave.warned) { skSave.warned = true; toast('The sketch is too big to keep in this browser. It stays until you reload; export the layout to keep it.'); } } }
+function applySketch() {
+  if (!sk.mesh) return; const x = sk.xf;
+  sketchRoot.position.copy(toW(x.x, x.y, 0.12)); sketchRoot.rotation.y = x.rot * D2R; sk.mesh.scale.set(sk.px[0] * x.s * K, sk.px[1] * x.s * K, 1);
+  sk.mesh.material.opacity = x.op; sceneRev++;
+}
+function setSketch(dataUrl, xf, at) {
+  const im = new Image();
+  im.onload = () => {
+    if (sk.mesh) { sketchRoot.remove(sk.mesh); sk.mesh.material.map.dispose(); sk.mesh.material.dispose(); sk.mesh.geometry.dispose(); }
+    const tex = new THREE.Texture(im); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    sk.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ name: 'sketch_paper', map: tex, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    sk.mesh.name = 'sketch_paper'; sk.mesh.rotation.x = -Math.PI / 2; sk.mesh.renderOrder = 1; sketchRoot.add(sk.mesh);
+    sk.img = dataUrl; sk.px = [im.width, im.height];
+    // no scale yet: lay it out so the longer side of the page is a bit bigger than the room, centred where it was dropped
+    sk.xf = xf ? { op: 0.9, rot: 0, ...xf } : { name: 'Sketch', x: at ? at.x : CX, y: at ? at.y : CY, rot: 0, s: 1.15 * Math.max(ROOM.w, ROOM.d) / Math.max(im.width, im.height), op: 0.9, scaled: false, locked: false };
+    applySketch(); state.hidden.sketch = false; applyVisibility(); skSave();
+    if (!xf) { state.sel = { kind: 'sketch', id: 'sketch' }; if (state.view !== 'plan') setView('plan'); setTool('scale'); toast('Sketch in. Click the two ends of a line you measured, then type its length.'); }
+    renderAll();
+  };
+  im.onerror = () => toast('That picture could not be read');
+  im.src = dataUrl;
+}
+function loadSketchFile(file, at) {
+  const rd = new FileReader();
+  rd.onload = () => { const im = new Image(); im.onload = () => {
+    const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    setSketch(c.toDataURL('image/jpeg', 0.8), null, at); if (sk.xf) sk.xf.name = file.name.replace(/\.[^.]+$/, '');
+  }; im.onerror = () => toast('That picture could not be read'); im.src = rd.result; };
+  rd.readAsDataURL(file);
+}
+function pickSketchFile() { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { if (i.files[0]) loadSketchFile(i.files[0]); }; i.click(); }
+function removeSketch() { if (sk.mesh) { sketchRoot.remove(sk.mesh); sk.mesh.material.map.dispose(); sk.mesh.material.dispose(); sk.mesh.geometry.dispose(); } sk.mesh = null; sk.img = null; sk.xf = null; skSave(); if (SK_TOOLS.includes(state.tool)) setTool('select'); state.sel = null; applyVisibility(); sceneRev++; renderAll(); }
+// where a plan point falls on the page, in page inches from its centre (u right, v up)
+const skLocal = p => { const x = sk.xf, c = Math.cos(x.rot * D2R), s = Math.sin(x.rot * D2R), dx = p.x - x.x, dy = p.y - x.y; return { u: dx * c + dy * s, v: -dx * s + dy * c }; };
+function skOver(e) { if (!sk.img || !sketchRoot.visible || sk.xf.locked) return false; const p = planeHit(e, 0); if (!p) return false; const q = skLocal(p); return Math.abs(q.u) <= sk.px[0] * sk.xf.s / 2 && Math.abs(q.v) <= sk.px[1] * sk.xf.s / 2; }
+function skGrab(e) { if (state.sel?.kind !== 'sketch' || !skOver(e)) return false; const p = planeHit(e, 0); sk.drag = { dx: sk.xf.x - p.x, dy: sk.xf.y - p.y }; return true; }
+function skDragMove(e) { const p = planeHit(e, 0); if (!p) return; sk.xf.x = +(p.x + sk.drag.dx).toFixed(2); sk.xf.y = +(p.y + sk.drag.dy).toFixed(2); applySketch(); }
+// a traced point: on the floor, on the grid step unless the scale is still being set, pulled onto a corner already placed, Shift keeps it square to the last one
+function skPoint(e) {
+  let p = planeHit(e, 0); if (!p) return null; p = { x: p.x, y: p.y };
+  const last = sk.pts[sk.pts.length - 1];
+  if (state.tool !== 'scale') { p.x = snapStep(p.x); p.y = snapStep(p.y); }
+  if (e.shiftKey && last) { if (Math.abs(p.x - last.x) > Math.abs(p.y - last.y)) p.y = last.y; else p.x = last.x; }
+  if (state.tool === 'wall') { const grab = 5 / Math.max(0.2, pxPerInchAt()); for (const q of [...sk.pts.slice(0, -1), ...sk.made]) if (Math.hypot(q.x - p.x, q.y - p.y) < Math.max(3, grab)) { p = { x: q.x, y: q.y }; break; } }
+  return p;
+}
+function pxPerInchAt() { const r = stage.getBoundingClientRect(), a = toW(CX, CY, 0).project(cam()), b = toW(CX + 12, CY, 0).project(cam()); return Math.hypot((a.x - b.x) * r.width / 2, (a.y - b.y) * r.height / 2) / 12; }
+function skClick(e) {
+  const p = skPoint(e); if (!p) return;
+  if (state.tool === 'scale') {
+    if (!sk.img) { setTool('select'); return; }
+    if (sk.pts.length >= 2) sk.pts = [];
+    sk.pts.push(p); if (sk.pts.length === 2) { if (Math.hypot(sk.pts[1].x - sk.pts[0].x, sk.pts[1].y - sk.pts[0].y) < 0.5) sk.pts.pop(); else skAsk(true); }
+  } else if (state.tool === 'block') {
+    sk.pts.push(p); if (sk.pts.length < 2) return;
+    const [a, b] = sk.pts; sk.pts = []; const w = Math.abs(b.x - a.x), d = Math.abs(b.y - a.y); if (w < 1 || d < 1) return;
+    const n = state.objects.filter(o => o.type === 'box').length;
+    const o = { id: uid('o'), type: 'box', name: 'Block ' + (n + 1), x: +((a.x + b.x) / 2).toFixed(2), y: +((a.y + b.y) / 2).toFixed(2), z: 0, rot: 0, w: +w.toFixed(2), d: +d.toFixed(2), h: 30 };
+    state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; state.partSel = null; commit(); renderAll();
+  } else if (state.tool === 'wall') {
+    const last = sk.pts[sk.pts.length - 1]; if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.5) return;
+    sk.pts.push(p); if (sk.pts.length > 2 && p.x === sk.pts[0].x && p.y === sk.pts[0].y) skFinish(); else if (sk.pts.length > 64) skFinish();
+  }
+}
+function skFinish() { // turn the clicked run of points into wall pieces, one per straight length, in one group
+  const pts = sk.pts; sk.pts = []; if (pts.length < 2) return;
+  const T = 4.5, n0 = state.objects.filter(o => o.type === 'wall').length; let made = 0, first = null;
+  const runs = new Set(state.objects.map(o => o.group).filter(g => g && g.startsWith('Traced walls'))), grp = 'Traced walls' + (runs.size ? ' ' + (runs.size + 1) : '');
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 0.5) continue;
+    const o = { id: uid('o'), type: 'wall', name: 'Wall ' + (n0 + ++made), group: grp, x: +((a.x + b.x) / 2).toFixed(2), y: +((a.y + b.y) / 2).toFixed(2), z: 0, rot: +(((Math.atan2(b.y - a.y, b.x - a.x) / D2R) % 360 + 360) % 360).toFixed(2), w: +(len + T).toFixed(2), d: T, h: 96 };
+    state.objects.push(o); syncObj(o); first = first || o;
+  }
+  sk.made.push(...pts); if (sk.made.length > 200) sk.made.splice(0, sk.made.length - 200);
+  if (first) { applyVisibility(); state.groupMove = true; state.sel = { kind: 'object', id: first.id }; state.partSel = null; commit(); renderAll(); toast(made + (made === 1 ? ' wall' : ' walls') + ' traced. They are ordinary objects now: move, resize or delete them.'); }
+}
+function skFrame() { // the run being drawn, with the length of the piece under the pointer
+  const tool = state.tool; if (!SK_TOOLS.includes(tool)) { if (skLine.visible) skLine.visible = false; return; }
+  let pts = sk.pts.slice(); const hov = sk.hover && !(tool === 'scale' && pts.length >= 2) ? sk.hover : null; if (hov) pts.push(hov);
+  if (tool === 'block' && pts.length === 2) { const [a, b] = pts; pts = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]; }
+  if (hov) { cursorPt.visible = true; cursorPt.position.copy(toW(hov.x, hov.y, 0.3)); cursorPt.material.color.copy(ACC_L); }
+  if (pts.length < 2) { skLine.visible = false; return; }
+  const g = skLine.geometry.attributes.position; pts.slice(0, 66).forEach((p, i) => { const w = toW(p.x, p.y, 0.3); g.setXYZ(i, w.x, w.y, w.z); }); g.needsUpdate = true; skLine.geometry.setDrawRange(0, Math.min(66, pts.length)); skLine.visible = true;
+  if (tool === 'block') { const a = pts[0], b = pts[2]; lbl('skw', toW((a.x + b.x) / 2, a.y, 0.3), fmt(Math.abs(b.x - a.x)), 'acc'); lbl('skd', toW(b.x, (a.y + b.y) / 2, 0.3), fmt(Math.abs(b.y - a.y)), 'acc'); }
+  else { const a = pts[pts.length - 2], b = pts[pts.length - 1], d = Math.hypot(b.x - a.x, b.y - a.y); lbl('skw', toW((a.x + b.x) / 2, (a.y + b.y) / 2, 0.3), tool === 'scale' && !sk.xf?.scaled ? '?' : fmt(d), 'acc'); }
+}
+// the little box that asks how long the clicked line really is
+let skBox = null;
+function skAsk(on) {
+  if (!on) { if (skBox) skBox.style.display = 'none'; return; }
+  if (!skBox) {
+    skBox = document.createElement('div'); skBox.id = 'skAsk';
+    skBox.style.cssText = 'position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:30;display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--color-surface-2,#1b1c2b);border:1px solid var(--color-accent,#8f84ff);box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px';
+    skBox.innerHTML = '<span>This line is really</span><input class="input" id="skLen" style="width:120px" placeholder="11\' 4&quot; or 136" autocomplete="off"><button class="btn btn-primary" id="skOk">Set scale</button><button class="btn btn-secondary" id="skNo">Cancel</button>';
+    (stage.parentElement || document.body).appendChild(skBox);
+    const go = () => { const L = parseLen(skBox.querySelector('#skLen').value); if (!(L > 0)) { toast('Type a length, like 11\' 4" or 136 or 3.4m'); return; } skScale(L); };
+    skBox.querySelector('#skOk').addEventListener('click', go); skBox.querySelector('#skNo').addEventListener('click', () => { sk.pts = []; skAsk(false); });
+    skBox.querySelector('#skLen').addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') go(); if (ev.key === 'Escape') { sk.pts = []; skAsk(false); } });
+    ['pointerdown', 'pointerup', 'click', 'dblclick'].forEach(t => skBox.addEventListener(t, ev => ev.stopPropagation()));
+  }
+  skBox.style.display = 'flex'; const inp = skBox.querySelector('#skLen'); inp.value = ''; setTimeout(() => inp.focus(), 0);
+}
+function skScale(L) { // stretch the page about the first point so the clicked line is L inches, then square it up if the line is nearly level or upright
+  const [a, b] = sk.pts, x = sk.xf, f = L / Math.hypot(b.x - a.x, b.y - a.y);
+  let cx = a.x + (x.x - a.x) * f, cy = a.y + (x.y - a.y) * f; x.s *= f;
+  const ang = Math.atan2(b.y - a.y, b.x - a.x) / D2R, to = Math.round(ang / 90) * 90, dlt = to - ang; let squared = false;
+  if (Math.abs(dlt) > 0.05 && Math.abs(dlt) <= 15) { const c = Math.cos(dlt * D2R), s = Math.sin(dlt * D2R), dx = cx - a.x, dy = cy - a.y; cx = a.x + dx * c - dy * s; cy = a.y + dx * s + dy * c; x.rot = +(x.rot + dlt).toFixed(2); squared = true; }
+  x.x = +cx.toFixed(2); x.y = +cy.toFixed(2); x.scaled = true; sk.pts = []; skAsk(false); applySketch(); skSave(); setTool('select'); state.sel = { kind: 'sketch', id: 'sketch' }; renderAll();
+  toast('Scale set: the page is ' + fmt(sk.px[0] * x.s) + ' × ' + fmt(sk.px[1] * x.s) + (squared ? ', turned ' + Math.abs(dlt).toFixed(1) + '° to square that line up.' : '.') + ' Now trace walls or blocks over it.');
+}
+function skToolText(t) {
+  if (!SK_TOOLS.includes(t)) return; stage.style.cursor = 'crosshair';
+  $('#sTool').textContent = t === 'scale' ? 'Set scale · click the two ends of a line you measured, then type its real length. Esc cancels'
+    : t === 'wall' ? 'Trace walls · click each corner in turn. Shift keeps it square. Double-click, Enter or Esc ends the run; clicking the first corner closes it'
+    : 'Trace block · click two opposite corners of the thing. Esc when done';
+}
+function sketchPanel() {
+  const x = sk.xf, W = sk.px[0] * x.s, H = sk.px[1] * x.s;
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-pencil-simple"></i>Sketch to trace</div>
+    <div class="card-title" style="font-size:14px;overflow-wrap:anywhere">${esc(x.name || 'Sketch')}</div>
+    <dl class="readout"><dt>Scale</dt><dd${x.scaled ? '' : ' style="color:var(--color-accent-300)"'}>${x.scaled ? 'set' : 'not set yet'}</dd><dt>Page size</dt><dd>${x.scaled ? fmt(W) + ' × ' + fmt(H) : 'unknown'}</dd></dl>
+    <div class="btnrow"><button class="btn btn-primary" data-a="kScale"><i class="ph ph-ruler"></i>Set scale</button></div>
+    <div class="btnrow"><button class="btn btn-secondary" data-a="kWall"><i class="ph ph-wall"></i>Trace walls</button><button class="btn btn-secondary" data-a="kBlock"><i class="ph ph-cube"></i>Trace block</button></div>
+    <div class="kv c3">${num('kx', 'X in', x.x, 0.5)}${num('ky', 'Y in', x.y, 0.5)}${num('krot', 'Turn°', x.rot, 0.5)}</div>
+    <div class="kv c3">${num('kw', 'Width in', +W.toFixed(2), 1, 'min="1"')}${num('kop', 'Opacity', x.op, 0.05, 'min="0.1" max="1"')}</div>
+    <div class="btnrow"><button class="btn btn-secondary" data-a="kTurn"><i class="ph ph-arrow-clockwise"></i>Turn 90°</button><button class="btn btn-secondary" data-a="kLock"><i class="ph ph-lock"></i>${x.locked ? 'Unlock' : 'Lock in place'}</button></div>
+    <div class="btnrow"><button class="btn btn-secondary" data-a="kNew"><i class="ph ph-image"></i>Replace picture</button><button class="btn btn-secondary" data-a="kDel"><i class="ph ph-trash"></i>Remove</button></div>
+    <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">Drag the page to slide it under the room. Lock it once it sits right, so clicks go to what you trace.</p></div>`;
+}
+function sketchField(k, v) {
+  const x = sk.xf; if (!x || !isFinite(v)) return;
+  if (k === 'kx') x.x = v; else if (k === 'ky') x.y = v; else if (k === 'krot') x.rot = v; else if (k === 'kop') x.op = Math.min(1, Math.max(0.1, v)); else if (k === 'kw' && v > 0) { x.s = v / sk.px[0]; x.scaled = true; }
+  applySketch(); skSave();
+}
+function sketchAct(a) {
+  const x = sk.xf; if (!x) return false;
+  if (a === 'kScale') { if (state.view !== 'plan') setView('plan'); setTool('scale'); }
+  else if (a === 'kWall' || a === 'kBlock') { if (!x.scaled) toast('The scale is not set yet, so sizes will be off. Set the scale first if you can.'); if (state.view !== 'plan') setView('plan'); setTool(a === 'kWall' ? 'wall' : 'block'); }
+  else if (a === 'kTurn') { x.rot = (x.rot + 90) % 360; applySketch(); skSave(); renderInspector(); }
+  else if (a === 'kLock') { x.locked = !x.locked; skSave(); renderInspector(); }
+  else if (a === 'kNew') pickSketchFile();
+  else if (a === 'kDel') removeSketch();
+  else return false;
+  return true;
+}
+function initSketch() {
+  $('#tools').insertAdjacentHTML('beforeend', '<button class="tb" id="bSketch" title="Sketch: bring in a photo of a hand drawing, set its scale from one measured line, and trace walls and blocks over it"><i class="ph ph-pencil-simple"></i><span class="tl">Sketch</span></button>');
+  $('#bSketch').addEventListener('click', e => { e.stopPropagation(); if (!sk.img) pickSketchFile(); else { state.hidden.sketch = false; applyVisibility(); state.sel = { kind: 'sketch', id: 'sketch' }; renderAll(); } });
+  try { const d = JSON.parse(localStorage.getItem(LS_SKETCH) || 'null'); if (d && d.img && d.xf) setSketch(d.img, d.xf); } catch (e) {}
+}
+initSketch();
 
 // ---------- boot ----------
 state.objects.forEach(syncObj);
