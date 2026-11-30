@@ -1,0 +1,67 @@
+{
+  "name": "m00v",
+  "productName": "M00V",
+  "version": "0.1.0-preview.1",
+  "description": "M00V (Matter 0ut 0f View): block out a room, move things around, see what fits and where the light goes.",
+  "homepage": "https://github.com/lor-ai/M00V",
+  "author": "lor-ai",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "python3 -m http.server 8000",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "ai.lor.m00v",
+    "productName": "M00V",
+    "artifactName": "M00V-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "three-d-stage.js",
+      "manifest.webmanifest",
+      "editor/**",
+      "data/**",
+      "assets/**",
+      "textures/**",
+      "vendor/**",
+      "_ds/**",
+      "desktop/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.graphics-design"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Graphics",
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "m00v.desktop"
+}

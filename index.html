@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>M00V · Matter 0ut 0f View</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#143f7c">
+<link rel="icon" type="image/svg+xml" href="assets/m00v-sigil-blueprint.svg">
+<link rel="apple-touch-icon" href="assets/icons/m00v-192.png">
 <script type="importmap">
 {
   "imports": {
@@ -283,5 +287,9 @@ three-d-stage { width: 100%; height: 100%; }
 
 <script src="three-d-stage.js"></script>
 <script type="module" src="editor/app.js"></script>
+<script>
+// installable web app: keep the files for offline use (only on a real web address, not inside the desktop app)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
 </body>
 </html>
