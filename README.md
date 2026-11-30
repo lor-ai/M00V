@@ -2,32 +2,48 @@
 
 # M00V
 
-**Move Over.** Calculate your m00vs. Resize your pipes. Eat as much meat as you want.
+**Your movements belong to you.**
 
-A **m00v** is a bowel movement. M00V is the application that calculates them, and then recalculates the pipe diameters and plumbing of your home to suit, so that there is no cut, no quantity and no frequency of beef that your household cannot handle. You bring the appetite. M00V makes sure you can always make a movement.
+A **m00v** is a bowel movement. M00V lets you take control of yours: package them, analyse them for protein, and work out exactly how big your septic system needs to be.
+
+Because we are what we eat. We eat meat. And that means your movements have momentum.
+
+For too long the answer has been to step aside: eat less, flush twice, apologise to the plumber. No more. Take back your m00v.
+
+**Don't m00v over. M00v forward.**
 
 It is a personal tool, built by someone with a freezer full of brisket, one bathroom, and a plumber on first-name terms.
 
 ## Contents
 
-1. [The problem](#the-problem)
-2. [Who this is for](#who-this-is-for)
-3. [What a m00v is](#what-a-m00v-is)
-4. [How it works](#how-it-works)
-5. [The room](#the-room)
-6. [Fixtures and blocks](#fixtures-and-blocks)
-7. [Measuring the runs](#measuring-the-runs)
-8. [Recalculating the pipework](#recalculating-the-pipework)
-9. [M00V Packer and the .move file](#m00v-packer-and-the-move-file)
-10. [Working from the plumber's sketch](#working-from-the-plumbers-sketch)
-11. [Views and drawing styles](#views-and-drawing-styles)
-12. [Daylight](#daylight)
-13. [The trunk](#the-trunk)
-14. [Running it](#running-it)
-15. [Repository layout](#repository-layout)
-16. [Frequently asked questions](#frequently-asked-questions)
-17. [Limitations](#limitations)
-18. [Status](#status)
+1. [What we believe](#what-we-believe)
+2. [The problem](#the-problem)
+3. [Who this is for](#who-this-is-for)
+4. [What a m00v is](#what-a-m00v-is)
+5. [How it works](#how-it-works)
+6. [The room](#the-room)
+7. [Fixtures and blocks](#fixtures-and-blocks)
+8. [Measuring the runs](#measuring-the-runs)
+9. [Recalculating the pipework](#recalculating-the-pipework)
+10. [M00V Packer and the .move file](#m00v-packer-and-the-move-file)
+11. [Working from the plumber's sketch](#working-from-the-plumbers-sketch)
+12. [Views and drawing styles](#views-and-drawing-styles)
+13. [Daylight](#daylight)
+14. [The trunk](#the-trunk)
+15. [Running it](#running-it)
+16. [Repository layout](#repository-layout)
+17. [Frequently asked questions](#frequently-asked-questions)
+18. [Limitations](#limitations)
+19. [Status](#status)
+
+## What we believe
+
+1. **Your movements belong to you.** Not to the water company, not to the building code of 1904, and not to whoever specified a three-inch line and called it a day.
+2. **You are what you eat.** If what you eat is a rib roast, then what you are is substantial, and so is everything that follows.
+3. **Mass times velocity is momentum.** A m00v has both. Infrastructure that ignores this is infrastructure in denial.
+4. **A movement should be packaged.** Bagged, sealed, labelled and analysed. What gets measured gets managed.
+5. **The system should fit the person.** You do not shrink the appetite to suit the tank. You size the tank.
+6. **Forward is the only direction.** A m00v that goes any other way is a plumbing emergency.
 
 ## The problem
 
@@ -37,7 +53,7 @@ Then someone in the house discovers the reverse sear.
 
 What follows is well known to anyone who has lived it. The m00vs become fewer, larger and more decisive. The plumbing, sized for a gentler era, begins to object. There is a plunger that now lives beside the fixture instead of under the sink. There is a household rule about flushing twice. There is the plumber's number, saved under a first name.
 
-The conventional advice is to eat less meat. M00V rejects the premise. The diet is not the problem. The pipes are the problem. Move the pipes.
+The conventional advice is to eat less meat and m00v over. M00V rejects the premise. The diet is not the problem. The pipes are the problem, and behind the pipes, the tank. Size them for the life you actually lead, and m00v forward.
 
 ## Who this is for
 
@@ -63,9 +79,10 @@ A beef-forward household has a high peak and a long interval, which is the worst
 2. **Place the fixtures** as blocks: the seat, the basin, the heater, the cabinet.
 3. **Measure the runs** from each fixture to the stack.
 4. **Recalculate.** Move things over until the runs are short and straight and the room suits the way it is really used.
-5. **Bag it.** Pack the whole plan into a single `.move` file and hand it to the person holding the pipe wrench.
+5. **Size the system.** Follow the run past the stack and out to the tank, and give it the capacity your momentum calls for.
+6. **Package it.** Seal the whole thing into a single `.move` file, labelled and analysed, and hand it to the person holding the pipe wrench.
 
-**Move Over** is the method and the instruction. The vanity moves over so the door can open. The seat moves over so the run to the stack loses a bend. The old three-inch line moves over for something with ambition. And when it is all done, the person waiting in the hall is told to move over, because the room is free and it works.
+M00V once stood for *Move Over*, back when that seemed like the polite thing to do. It is the furniture that moves over now. The vanity moves over so the door can open. The seat moves over so the run to the stack loses a bend. The old three-inch line moves over for something with ambition. You do not move over for anybody. You m00v forward.
 
 ## The room
 
@@ -114,11 +131,13 @@ This is the point of the exercise. With the fixtures placed and the runs measure
 - **Go up a size.** Draw the larger line in as a block and check that it clears the joists, the heater and the cabinet. If it does not, something moves over.
 - **Compare before and after.** Save the house as it is and the house as it should be as two plans, and put them side by side.
 
-The result is a room laid out around its real load, and a drawing a tradesperson can price from. After that, the menu is your own business.
+- **Size the septic system.** A tank is sized for the people it serves and what they send it. Mark the tank and the field out as blocks at the scale of the rest of the plan, measure the run to them, and see what your momentum demands of the ground outside. If it will not fit in the yard, that is useful to know before the excavator arrives.
+
+The result is a house laid out around its real load, from the seat to the soil, and a drawing a tradesperson can price from. After that, the menu is your own business.
 
 ## M00V Packer and the .move file
 
-When a plan is ready to leave the house, you bag it.
+Taking control of your m00vs starts with packaging them. A movement left loose belongs to nobody. A movement that is bagged, sealed and labelled is yours.
 
 **M00V Packer** is a small command-line utility that takes everything in a folder, seals it into one file with the extension `.move`, and labels the bag. With no folder named, it bags this whole repository: the application, the sample room, everything.
 
@@ -219,11 +238,17 @@ You know why.
 **Why are those zeros and not the letter O?**
 The name is M, zero, zero, V. Two zeros, side by side. Draw your own conclusions.
 
+**Who owns my m00vs?**
+You do. Nothing leaves your machine unless you package it yourself.
+
 **Will it tell me to eat more vegetables?**
 Never. It has no opinion about your plate. Its position is that the house should cope.
 
 **How much meat is too much?**
-That is a pipe diameter question.
+That is a pipe diameter question, and after that a tank capacity question.
+
+**Should I m00v over?**
+No. Forward.
 
 **What is in the bag?**
 Open it and see. It is labelled.
@@ -236,7 +261,7 @@ It is a room planner with a tape measure and a packing utility. The room is real
 
 ## Limitations
 
-- M00V draws rooms and measures straight lines between two points. Pipe sizes, falls, venting and fixture ratings are for a licensed plumber and the code where you live.
+- M00V draws rooms and measures straight lines between two points. Pipe sizes, falls, venting, fixture ratings and septic design are for licensed trades and the code where you live.
 - The packer analyses files. It has not met you and knows nothing about your health; anything that worries you is a matter for a doctor.
 - Blocks are boxes. A box the size of a fixture shows the space it needs and little more.
 - Everything is stored on one machine until you bag it.
