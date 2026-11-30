@@ -120,7 +120,7 @@ const LIB = [
   { type: 'service', svc: 'drain', name: 'Drain stack', icon: 'ph-pipe', w: 4, d: 4, h: 14, z0: 0 },
   { type: 'service', svc: 'gas', name: 'Gas supply', icon: 'ph-flame', w: 4, d: 4, h: 4, z0: 8 },
   { type: 'service', svc: 'power', name: 'Electrical panel', icon: 'ph-lightning', w: 14, d: 4, h: 20, z0: 54 },
-  { type: 'service', svc: 'power', name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
+  { type: 'service', svc: 'power', outlet: true, name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
   { type: 'service', svc: 'vent', name: 'Vent exit', icon: 'ph-fan', w: 7, d: 3, h: 7, z0: 84 },
   { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
   { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
@@ -1784,7 +1784,7 @@ stage.onAfterRender = () => {
     const s = state.sel?.kind === 'measure' && state.sel.id === m.id;
     lbl(m.id, toW((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2, (m.a.z + m.b.z) / 2), fmt(mLen(m)), s ? 'acc' : '');
   });
-  skFrame(); hookFrame();
+  skFrame(); hookFrame(); hookReach();
   // pending measure
   if (state.tool === 'measure' && mHover) {
     cursorPt.visible = true; cursorPt.position.copy(mHover.p); cursorPt.material.color.copy(mHover.snapped ? ACC_L : ACC);
@@ -2396,7 +2396,10 @@ function initStyles() {
 
 // ---------- light study: where daylight really lands, seen from inside the room ----------
 // Sun position for San Francisco from the hour (solar time) and the season; north is a setting because the plan has no compass on it.
-const study = { on: false, hour: 14, season: 'equinox', north: 'map', outside: 'built', spot: 'hall', A: null, showA: false, cur: null, saved: null, pick: false };
+const study = { on: false, hour: 14, season: 'equinox', north: 'map', outside: 'built', spot: 'hall', A: null, showA: false, cur: null, saved: null, pick: false,
+  mode: 'simple', lat: 37.77, lon: -122.42, date: new Date().toISOString().slice(0, 10), off: -8, moments: [] }; // exact mode: a place, a date and a clock time (hour is then clock time at that place)
+try { const d = JSON.parse(localStorage.getItem('reno-layout-editor:study') || 'null'); if (d) for (const k of ['mode', 'lat', 'lon', 'date', 'off', 'moments', 'hour']) if (d[k] != null) study[k] = d[k]; } catch (e) {}
+const studySave = () => { try { localStorage.setItem('reno-layout-editor:study', JSON.stringify({ mode: study.mode, lat: study.lat, lon: study.lon, date: study.date, off: study.off, moments: study.moments, hour: study.hour })); } catch (e) {} };
 // From the three map points: the lightwell is about 3.3 m north of the flat's centre and the gap outside the sink window about 4.2 m south-south-east,
 // so the line from the lightwell window to the sink window runs at a bearing of about 172 degrees. North is therefore the lightwell wall, a touch toward the flue.
 const PLAN_Y_BEARING = 172, NORTH = { map: [Math.sin(-PLAN_Y_BEARING * D2R), Math.cos(-PLAN_Y_BEARING * D2R)], flue: [-1, 0], hall: [1, 0], window: [0, -1], sink: [0, 1] };
@@ -2413,8 +2416,15 @@ const studyCtx = new THREE.Group(); studyCtx.name = 'outside_for_light_study'; s
   bx(-14, 146, -8, 164, 128, 130, dark); bx(66, 146, -14, -8, 128, 130, dark); bx(44, 146, 164, 180, 128, 130, dark); // the floor above
 }
 const SPOTS = { hall: ['In the hall doorway', 126, 45, 60, 96], bed: ['In the bed-room doorway', 88, 6, 60, 110], sink: ['At the sink', 30, 126, 100, 40], chair: ['Sitting, middle of the room', 66, 78, 110, 30], back: ['By the back-room door', 110, 150, 40, 40] };
+function sunExact() { // declination and hour angle (radians) for the place, date and clock time, by the Astronomical Almanac's low-precision formulae
+  const [Y, M, Dd] = String(study.date).split('-').map(Number), ut = study.hour - study.off, jd0 = Date.UTC(Y || 2000, (M || 1) - 1, Dd || 1) / 86400000 + 2440587.5, n = jd0 + ut / 24 - 2451545;
+  const L = (280.46 + 0.9856474 * n) * D2R, g = (357.528 + 0.9856003 * n) * D2R, lam = L + (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D2R, eps = (23.439 - 4e-7 * n) * D2R;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam)), gmst = 6.697375 + 0.0657098242 * n + ut;
+  return { dec, H: ((gmst * 15 + study.lon) * D2R - ra) };
+}
 function sunAngles() { // elevation and compass bearing (from north, clockwise), degrees
-  const lat = 37.77 * D2R, dec = { summer: 23.44, equinox: 0, winter: -23.44 }[study.season] * D2R, H = (study.hour - 12) * 15 * D2R;
+  const ex = study.mode === 'exact' ? sunExact() : null;
+  const lat = (ex ? study.lat : 37.77) * D2R, dec = ex ? ex.dec : { summer: 23.44, equinox: 0, winter: -23.44 }[study.season] * D2R, H = ex ? ex.H : (study.hour - 12) * 15 * D2R;
   const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
   const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) + Math.PI;
   return { el: el / D2R, az: ((az / D2R) % 360 + 360) % 360 };
@@ -2435,7 +2445,8 @@ function standAt(x, y, lx, ly, eye = 64) { // eye-height camera inside the room,
 }
 function studyUI() {
   const el = $('#studyBox'); if (!el) return; const a = sunAngles(), hh = Math.floor(study.hour), mm = Math.round((study.hour - hh) * 60);
-  el.querySelector('#stRead').textContent = (a.el > 0.5 ? 'Sun ' + a.el.toFixed(0) + '° up, bearing ' + a.az.toFixed(0) + '°' : 'Sun is down') + ' · ' + (hh % 12 || 12) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' am' : ' pm') + ' solar time';
+  el.querySelector('#stRead').textContent = (a.el > 0.5 ? 'Sun ' + a.el.toFixed(0) + '° up, bearing ' + a.az.toFixed(0) + '°' : 'Sun is down') + ' · ' + (hh % 12 || 12) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' am' : ' pm') + (study.mode === 'exact' ? ' on ' + study.date + ' at ' + study.lat.toFixed(2) + ', ' + study.lon.toFixed(2) : ' solar time');
+  const xb = el.querySelector('#stExact'); if (xb) { xb.style.display = study.mode === 'exact' ? '' : 'none'; el.querySelector('#stSeason').closest('.field').style.visibility = study.mode === 'exact' ? 'hidden' : ''; }
   el.querySelector('#stBody').style.display = study.on ? '' : 'none'; el.querySelector('#stOn').textContent = study.on ? 'Leave light study' : 'Start light study'; el.querySelector('#stOn').classList.toggle('btn-primary', !study.on);
   el.querySelector('#stAB').textContent = study.A ? (study.showA ? 'Showing layout A · back to current' : 'Compare: show layout A') : 'Compare: show layout A'; el.querySelector('#stAB').disabled = !study.A;
 }
@@ -2470,6 +2481,13 @@ function initStudy() {
   f.insertAdjacentHTML('beforebegin', `<div class="field" id="studyBox"><label>Light study</label>
     <div class="btnrow"><button class="btn btn-primary" id="stOn">Start light study</button></div>
     <div id="stBody" style="display:none">
+      <div class="field"><label for="stMode">Sun from</label><select class="input" id="stMode">${opt({ simple: 'An hour and a season', exact: 'A place, a date and a clock time' }, study.mode)}</select></div>
+      <div id="stExact" style="display:none">
+        <div class="kv c2"><div class="field"><label for="stLat">Latitude</label><input class="input" type="number" step="0.01" id="stLat" value="${study.lat}"></div><div class="field"><label for="stLon">Longitude</label><input class="input" type="number" step="0.01" id="stLon" value="${study.lon}"></div></div>
+        <div class="kv c2"><div class="field"><label for="stDate">Date</label><input class="input" type="date" id="stDate" value="${study.date}"></div><div class="field"><label for="stOff" title="Hours ahead of UTC at that place on that date. Pacific time is -8 in winter and -7 in summer.">Hours from UTC</label><input class="input" type="number" step="0.5" id="stOff" value="${study.off}"></div></div>
+        <div class="btnrow"><button class="btn btn-secondary" id="stPhoto" title="Read where and when a photo was taken, and put the sun there"><i class="ph ph-image"></i>From a photo…</button><button class="btn btn-secondary" id="stKeep" title="Remember this place, date and time"><i class="ph ph-bookmark-simple"></i>Keep moment</button></div>
+        <div class="field"><label for="stMoments">Kept moments</label><select class="input" id="stMoments"></select></div>
+      </div>
       <div class="field"><label for="stHour">Time of day</label><input type="range" id="stHour" min="5" max="20.5" step="0.25" value="${study.hour}"></div>
       <div class="kv c2"><div class="field"><label for="stSeason">Season</label><select class="input" id="stSeason">${opt({ summer: 'Midsummer', equinox: 'Spring / autumn', winter: 'Midwinter' }, study.season)}</select></div>
         <div class="field"><label for="stNorth">North is toward</label><select class="input" id="stNorth">${opt(NORTH_LABEL, study.north)}</select></div></div>
@@ -2481,7 +2499,18 @@ function initStudy() {
     </div></div>`);
   const q = id => $('#' + id), relight = () => { applyLights(); studyUI(); };
   q('stOn').addEventListener('click', () => setStudy(!study.on));
-  q('stHour').addEventListener('input', e => { study.hour = +e.target.value; relight(); }); q('stSeason').addEventListener('change', e => { study.season = e.target.value; relight(); }); q('stNorth').addEventListener('change', e => { study.north = e.target.value; relight(); }); q('stOut').addEventListener('change', e => { study.outside = e.target.value; relight(); });
+  const moments = () => { q('stMoments').innerHTML = '<option value="">' + (study.moments.length ? 'Choose…' : 'None kept yet') + '</option>' + study.moments.map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('') + (study.moments.length ? '<option value="clear">Forget them all</option>' : ''); };
+  const fill = () => { q('stLat').value = study.lat; q('stLon').value = study.lon; q('stDate').value = study.date; q('stOff').value = study.off; q('stHour').value = study.hour; q('stMode').value = study.mode; };
+  study.use = m => { study.mode = 'exact'; if (isFinite(m.lat) && isFinite(m.lon)) { study.lat = m.lat; study.lon = m.lon; } if (m.date) study.date = m.date; if (isFinite(m.hour)) study.hour = m.hour; if (isFinite(m.off)) study.off = m.off; fill(); studySave(); relight(); };
+  q('stMode').addEventListener('change', e => { study.mode = e.target.value; studySave(); relight(); });
+  for (const [id, k] of [['stLat', 'lat'], ['stLon', 'lon'], ['stOff', 'off']]) q(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (isFinite(v)) { study[k] = v; studySave(); relight(); } });
+  q('stDate').addEventListener('input', e => { if (e.target.value) { study.date = e.target.value; studySave(); relight(); } });
+  q('stKeep').addEventListener('click', () => { const hh = Math.floor(study.hour), mm = Math.round((study.hour - hh) * 60); study.moments.push({ name: `${study.date} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${study.lat.toFixed(2)}, ${study.lon.toFixed(2)}`, lat: study.lat, lon: study.lon, date: study.date, hour: study.hour, off: study.off }); studySave(); moments(); toast('Moment kept'); });
+  q('stMoments').addEventListener('change', e => { const v = e.target.value; if (v === 'clear') { study.moments = []; studySave(); moments(); } else if (v !== '') study.use(study.moments[+v]); e.target.value = ''; });
+  q('stPhoto').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/jpeg,image/*'; i.onchange = async () => { const f = i.files[0]; if (!f) return; const x = parseExif(await f.arrayBuffer());
+    if (!x.date && !isFinite(x.lat)) { toast('That photo carries no place or time. Many apps strip them when a picture is shared.'); return; } study.use(x); toast('Sun set from the photo' + (isFinite(x.lat) ? '' : ' (it had a time but no place)') + (x.date ? '' : ' (it had a place but no time)')); }; i.click(); });
+  moments();
+  q('stHour').addEventListener('input', e => { study.hour = +e.target.value; studySave(); relight(); }); q('stSeason').addEventListener('change', e => { study.season = e.target.value; relight(); }); q('stNorth').addEventListener('change', e => { study.north = e.target.value; relight(); }); q('stOut').addEventListener('change', e => { study.outside = e.target.value; relight(); });
   q('stSpot').addEventListener('change', e => { if (e.target.value === 'pick') { study.pick = true; toast('Click the floor where you want to stand'); return; } study.spot = e.target.value; const sp = SPOTS[study.spot]; standAt(sp[1], sp[2], sp[3], sp[4]); });
   q('stMark').addEventListener('click', () => { study.A = clone(study.showA ? study.A : state.objects); toast('Layout A kept'); studyUI(); }); q('stAB').addEventListener('click', () => studySwap(!study.showA));
   stage.addEventListener('pointerdown', e => { if (!study.on || !study.pick) return; const p = planeHit(e, 0); study.pick = false; if (p) { e.stopPropagation(); e.preventDefault(); standAt(Math.max(4, Math.min(ROOM.w - 4, p.x)), Math.max(4, Math.min(ROOM.d - 4, p.y)), ROOM.w / 2, ROOM.d / 2); } }, true);
@@ -2787,12 +2816,28 @@ function setSketch(dataUrl, xf, at) {
   im.onerror = () => toast('That picture could not be read');
   im.src = dataUrl;
 }
+function parseExif(buf) { // where and when a JPEG was taken, if it says: { lat, lon, date 'YYYY-MM-DD', hour (clock, decimal), off (hours from UTC) }
+  const out = {}; try {
+    const v = new DataView(buf); if (v.getUint16(0) !== 0xffd8) return out; let p = 2;
+    while (p + 4 < v.byteLength) { const mk = v.getUint16(p), len = v.getUint16(p + 2); if (mk === 0xffe1 && v.getUint32(p + 4) === 0x45786966) { p += 10; break; } if ((mk & 0xff00) !== 0xff00 || mk === 0xffda) return out; p += 2 + len; }
+    if (p + 8 >= v.byteLength) return out; const le = v.getUint16(p) === 0x4949, u16 = o => v.getUint16(p + o, le), u32 = o => v.getUint32(p + o, le);
+    const ifd = o => { const m = new Map(), n = u16(o); for (let i = 0; i < n; i++) { const e = o + 2 + i * 12; m.set(u16(e), { type: u16(e + 2), count: u32(e + 4), at: e + 8 }); } return m; };
+    const str = t => { if (!t) return ''; const o = t.count > 4 ? u32(t.at) : t.at; let r = ''; for (let i = 0; i < t.count - 1; i++) r += String.fromCharCode(v.getUint8(p + o + i)); return r; };
+    const rats = t => { const o = u32(t.at), r = []; for (let i = 0; i < t.count; i++) r.push(u32(o + i * 8) / (u32(o + i * 8 + 4) || 1)); return r; };
+    const i0 = ifd(u32(4)), gpsT = i0.get(0x8825), exT = i0.get(0x8769);
+    if (gpsT) { const g = ifd(u32(gpsT.at)), la = g.get(2), lo = g.get(4); if (la && lo) { const a = rats(la), b = rats(lo); out.lat = (a[0] + a[1] / 60 + a[2] / 3600) * (str(g.get(1)) === 'S' ? -1 : 1); out.lon = (b[0] + b[1] / 60 + b[2] / 3600) * (str(g.get(3)) === 'W' ? -1 : 1); } }
+    const ex = exT ? ifd(u32(exT.at)) : new Map(), dt = str(ex.get(0x9003)) || str(i0.get(0x0132)), m = dt.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/);
+    if (m) { out.date = `${m[1]}-${m[2]}-${m[3]}`; out.hour = +m[4] + +m[5] / 60; }
+    const of = str(ex.get(0x9011)).match(/^([+-])(\d\d):(\d\d)/); if (of) out.off = (of[1] === '-' ? -1 : 1) * (+of[2] + +of[3] / 60);
+  } catch (e) {} return out;
+}
 function loadSketchFile(file, at) {
+  file.arrayBuffer().then(b => { const x = parseExif(b); sk.exif = x.date || isFinite(x.lat) ? x : null; if (sk.xf && sk.exif) { sk.xf.exif = sk.exif; skSave(); renderInspector(); } }).catch(() => {});
   const rd = new FileReader();
   rd.onload = () => { const im = new Image(); im.onload = () => {
     const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    setSketch(c.toDataURL('image/jpeg', 0.8), null, at); if (sk.xf) sk.xf.name = file.name.replace(/\.[^.]+$/, '');
+    setSketch(c.toDataURL('image/jpeg', 0.8), null, at); if (sk.xf) { sk.xf.name = file.name.replace(/\.[^.]+$/, ''); if (sk.exif) sk.xf.exif = sk.exif; }
   }; im.onerror = () => toast('That picture could not be read'); im.src = rd.result; };
   rd.readAsDataURL(file);
 }
@@ -2892,6 +2937,7 @@ function sketchPanel() {
     <div class="kv c3">${num('kx', 'X in', x.x, 0.5)}${num('ky', 'Y in', x.y, 0.5)}${num('krot', 'Turn°', x.rot, 0.5)}</div>
     <div class="kv c3">${num('kw', 'Width in', +W.toFixed(2), 1, 'min="1"')}${num('kop', 'Opacity', x.op, 0.05, 'min="0.1" max="1"')}</div>
     <div class="btnrow"><button class="btn btn-secondary" data-a="kTurn"><i class="ph ph-arrow-clockwise"></i>Turn 90°</button><button class="btn btn-secondary" data-a="kLock"><i class="ph ph-lock"></i>${x.locked ? 'Unlock' : 'Lock in place'}</button></div>
+    ${x.exif ? `<dl class="readout"><dt>Photo taken</dt><dd>${esc((x.exif.date || 'no date') + (isFinite(x.exif.hour) ? ' ' + String(Math.floor(x.exif.hour)).padStart(2, '0') + ':' + String(Math.round((x.exif.hour % 1) * 60)).padStart(2, '0') : ''))}</dd><dt>Where</dt><dd>${isFinite(x.exif.lat) ? x.exif.lat.toFixed(3) + ', ' + x.exif.lon.toFixed(3) : 'not recorded'}</dd></dl><div class="btnrow"><button class="btn btn-secondary" data-a="kSun"><i class="ph ph-sun"></i>Put the sun where it was</button></div>` : ''}
     <div class="btnrow"><button class="btn btn-secondary" data-a="kNew"><i class="ph ph-image"></i>Replace picture</button><button class="btn btn-secondary" data-a="kDel"><i class="ph ph-trash"></i>Remove</button></div>
     <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">Drag the page to slide it under the room. Lock it once it sits right, so clicks go to what you trace.</p></div>`;
 }
@@ -2906,6 +2952,7 @@ function sketchAct(a) {
   else if (a === 'kWall' || a === 'kBlock') { if (!x.scaled) toast('The scale is not set yet, so sizes will be off. Set the scale first if you can.'); if (state.view !== 'plan') setView('plan'); setTool(a === 'kWall' ? 'wall' : 'block'); }
   else if (a === 'kTurn') { x.rot = (x.rot + 90) % 360; applySketch(); skSave(); renderInspector(); }
   else if (a === 'kLock') { x.locked = !x.locked; skSave(); renderInspector(); }
+  else if (a === 'kSun') { if (x.exif && study.use) { study.use(x.exif); toast('Light study set to when and where that photo was taken. Start the light study to see it.'); } }
   else if (a === 'kNew') pickSketchFile();
   else if (a === 'kDel') removeSketch();
   else return false;
@@ -2928,7 +2975,8 @@ const HK_ICON = { cold: 'ph-drop', hot: 'ph-drop', drain: 'ph-pipe', gas: 'ph-fl
 // u: across the object (-0.5 left … 0.5 right, seen from the front); b: toward its back (0 centre, 0.5 back face); z: inches above its base, or t: fraction of its height
 const PORTS = {
   sink_cabinet: [{ k: 'cold', u: 0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'hot', u: -0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'drain', u: 0, b: 0.45, z: 16, size: '1-1/2' }],
-  dishwasher: [{ k: 'hot', u: -0.3, b: 0.45, z: 3, size: '3/8' }, { k: 'drain', u: 0.3, b: 0.45, z: 3, size: '1-1/2', note: '5/8 in hose to the sink tailpiece or a standpipe' }, { k: 'power', u: 0, b: 0.45, z: 3, amps: 10 }],
+  // a portable dishwasher lives on hoses: supply and drain both go to the sink tap, and it plugs in. Tick 'built in' on the object for fixed pipework instead.
+  dishwasher: [{ k: 'hot', u: -0.3, b: 0.45, z: 3, size: '3/8', hose: 'hoseLen' }, { k: 'drain', u: 0.3, b: 0.45, z: 3, size: '1-1/2', note: '5/8 in hose to the sink tailpiece or a standpipe', hose: 'hoseLen' }, { k: 'power', u: 0, b: 0.45, z: 3, amps: 10, hose: 'cordLen' }],
   fridge: [{ k: 'power', u: 0, b: 0.5, z: 6, amps: 6 }, { k: 'cold', u: 0.3, b: 0.5, z: 6, size: '1/4', opt: true, note: 'ice maker line' }],
   water_heater: [{ k: 'cold', u: -0.25, b: 0, t: 1, size: '3/4' }, { k: 'hot', u: 0.25, b: 0, t: 1, size: '3/4', src: true }, { k: 'gas', u: 0, b: -0.5, z: 10, btu: 40000 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 3 }],
   tankless: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 4, note: 'Category III stainless vent' }],
@@ -2937,6 +2985,7 @@ const PORTS = {
   hood_island: [{ k: 'power', u: 0.3, b: 0.2, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
   pendant: [{ k: 'power', u: 0, b: 0, t: 1, amps: 1 }],
 };
+const HOSE_DEF = { hoseLen: 60, cordLen: 72 }; // inches, until the real ones are measured
 const GAS_CFH = { '1/2': [172, 118, 95, 81, 72, 65, 60, 56, 52, 50], '3/4': [360, 247, 199, 170, 151, 137, 126, 117, 110, 104], '1': [678, 466, 374, 320, 284, 257, 237, 220, 207, 195], '1-1/4': [1390, 957, 768, 657, 583, 528, 486, 452, 424, 400] }; // thousand BTU/h by 10 ft steps of run, low-pressure natural gas, steel pipe
 const WIRE = { 15: [14, 3.14], 20: [12, 1.98], 30: [10, 1.24] }; // breaker: [copper gauge, ohms per 1000 ft]
 // the room's inside face, anticlockwise, with the flue as a notch in the left wall
@@ -3004,7 +3053,7 @@ function hookSize(r, pt) { // what to buy, by rule of thumb
   return { size: pt.size + ' in', detail: pt.note || '' };
 }
 const hookMats = {}, HK_CYL = new THREE.CylinderGeometry(1, 1, 1, 10), HK_BALL = new THREE.SphereGeometry(1, 10, 8);
-function hookMat(kind, on) { const key = kind + (on ? '+' : '') + hk.wall; if (!hookMats[key]) { const c = srgb(HK[kind].color); hookMats[key] = new THREE.MeshStandardMaterial({ name: 'hookup_' + kind, color: c, roughness: 0.45, metalness: kind === 'vent' || kind === 'gas' ? 0.6 : 0.15, emissive: c, emissiveIntensity: on ? 0.9 : 0.18, transparent: hk.wall === 'inwall', opacity: hk.wall === 'inwall' ? 0.85 : 1, depthTest: hk.wall !== 'inwall' }); } return hookMats[key]; }
+function hookMat(kind, on) { const key = kind + (on ? '+' : '') + hk.wall; if (!hookMats[key]) { const c = srgb(kind === 'short' ? '#ff2d55' : HK[kind].color); hookMats[key] = new THREE.MeshStandardMaterial({ name: 'hookup_' + kind, color: c, roughness: 0.45, metalness: kind === 'vent' || kind === 'gas' ? 0.6 : 0.15, emissive: c, emissiveIntensity: kind === 'short' ? 1 : on ? 0.9 : 0.18, transparent: hk.wall === 'inwall', opacity: hk.wall === 'inwall' ? 0.85 : 1, depthTest: hk.wall !== 'inwall' }); } return hookMats[key]; }
 function hookBuild() {
   hk.rev = sceneRev; hk.runs = []; hk.notes = []; while (hookRoot.children.length) hookRoot.remove(hookRoot.children[0]);
   if (!hk.on) { hookRoot.visible = false; hk.sig = ''; renderTree(); return; } hookRoot.visible = true;
@@ -3013,7 +3062,18 @@ function hookBuild() {
   const missing = new Set();
   for (const o of live) (PORTS[o.type] || []).forEach((pt, i) => {
     if (pt.src) return; if (o.noHook ? o.noHook.includes(pt.k) : pt.opt && !(o.hook || []).includes(pt.k)) return;
-    const P = portPos(o, pt), cands = src[pt.k].filter(q => q.o !== o); if (!cands.length) { missing.add(pt.k); return; }
+    const P = portPos(o, pt);
+    if (pt.hose && !o.builtIn) { // a hose or cord: straight to the tap or the socket, as long as it reaches
+      const cord = pt.hose === 'cordLen', max = o[pt.hose] > 0 ? o[pt.hose] : HOSE_DEF[pt.hose];
+      const ends = cord ? live.filter(q => q.type === 'service' && q.outlet).map(q => ({ name: q.name, p: { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 } })) : live.filter(q => q.type === 'sink_cabinet').map(q => ({ name: q.name + ' tap', p: (() => { const t = portPos(q, { u: 0, b: 0.3, t: 1 }); t.z += 6; return t; })() }));
+      if (!ends.length) { hk.notes.push(cord ? `${o.name} plugs in, and there is no Outlet in the room. Add one from the library.` : `${o.name} runs on hoses to a sink tap, and there is no sink.`); return; }
+      const d3 = q => Math.hypot(q.p.x - P.x, q.p.y - P.y, q.p.z - P.z), to = ends.reduce((a, b) => d3(a) <= d3(b) ? a : b), dist = d3(to), spare = max - dist;
+      const mid = { x: (P.x + to.p.x) / 2, y: (P.y + to.p.y) / 2, z: Math.max(1, Math.min(P.z, to.p.z) - Math.max(0, Math.min(10, spare / 2))) };
+      const r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: [P, mid, to.p], len: dist, bends: 0, fall: 0, hose: true, size: cord ? 'cord' : 'hose',
+        flags: spare < 0 ? [`${cord ? 'The cord' : 'The hose'} is ${fmt(max)} and this is ${fmt(dist)} away: ${fmt(-spare)} short`] : [], detail: `${cord ? 'cord' : 'hose'} ${fmt(max)}, ${spare >= 0 ? fmt(spare) + ' to spare' : 'does not reach'}` };
+      hk.runs.push(r); return;
+    }
+    const cands = src[pt.k].filter(q => q.o !== o && !(pt.k === 'power' && q.o.outlet && pt.amps > 12)); if (!cands.length) { missing.add(pt.k); return; }
     const to = cands.reduce((a, b) => Math.hypot(a.p.x - P.x, a.p.y - P.y) <= Math.hypot(b.p.x - P.x, b.p.y - P.y) ? a : b);
     const rt = hookRoute(P, to.p, pt.k, opens), r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, flags: rt.flags, fall: rt.fall };
     Object.assign(r, hookSize(r, pt)); hk.runs.push(r);
@@ -3021,7 +3081,7 @@ function hookBuild() {
   for (const k of missing) hk.notes.push(`No ${HK[k].name.toLowerCase()} point in the room, so nothing that needs it is connected. Add one from the library.`);
   for (const r of hk.runs) {
     if (state.hidden[r.id] || state.hidden['f-hook'] || !hk.show[r.kind]) continue;
-    const on = state.sel?.kind === 'hookup' && state.sel.id === r.id, mat = hookMat(r.kind, on), rad = HK[r.kind].r * (on ? 1.35 : 1) * K, g = new THREE.Group(); g.name = r.id; g.renderOrder = 3;
+    const on = state.sel?.kind === 'hookup' && state.sel.id === r.id, mat = r.hose && r.flags.length ? hookMat('short', on) : hookMat(r.kind, on), rad = HK[r.kind].r * (on ? 1.35 : 1) * K, g = new THREE.Group(); g.name = r.id; g.renderOrder = 3;
     r.pts.forEach((p, i) => { const w = toW(p.x, p.y, p.z), b = new THREE.Mesh(HK_BALL, mat); b.position.copy(w); b.scale.setScalar(rad * 1.12); b.raycast = () => {}; g.add(b);
       if (!i) return; const a = toW(r.pts[i - 1].x, r.pts[i - 1].y, r.pts[i - 1].z), dir = w.clone().sub(a), L = dir.length(); if (L < 1e-5) return;
       const c = new THREE.Mesh(HK_CYL, mat); c.position.copy(a).add(w).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); c.scale.set(rad, L, rad); c.raycast = () => {}; g.add(c); });
@@ -3038,10 +3098,14 @@ function hookFrame() {
   let best = 0, at = null; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); if (L > best) { best = L; at = toW((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); } }
   if (at) lbl('hook', at, `${HK[r.kind].name} · ${r.size} · ${fmt(r.len)}`, 'acc');
 }
+function hookReach() { // while a thing on hoses is selected or being moved, say whether each hose still reaches
+  if (!hk.on) return; const o = sel(); if (!o) return;
+  hk.runs.forEach((r, i) => { if (r.hose && r.objId === o.id && !state.hidden[r.id]) { const m = r.pts[1]; lbl('reach' + i, toW(m.x, m.y, m.z), r.flags.length ? (r.size === 'cord' ? 'Cord ' : 'Hose ') + fmt(r.len - (o[r.size === 'cord' ? 'cordLen' : 'hoseLen'] || HOSE_DEF[r.size === 'cord' ? 'cordLen' : 'hoseLen'])) + ' short' : fmt((o[r.size === 'cord' ? 'cordLen' : 'hoseLen'] || HOSE_DEF[r.size === 'cord' ? 'cordLen' : 'hoseLen']) - r.len) + ' spare', r.flags.length ? '' : 'acc'); } });
+}
 function hookSeed(force) { // a starter set of service points, so there is something to connect to; they are ordinary objects to drag to where the real ones are
   if (!force && state.objects.some(o => o.type === 'service')) return false;
   const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (!state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
-  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 });
+  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 }); mk('Outlet', { x: 62, y: ROOM.d - 1, z: 44 });
   syncAllObjects(); applyVisibility(); commit(); return true;
 }
 function hookToggle(on) {
@@ -3057,7 +3121,7 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
       ${r.flags.map(f => `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
       <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">The route follows the walls and redraws when anything moves. Sizes are rule-of-thumb figures for planning.</p></div>`; }
   if (S?.kind === 'object') { const o = sel(), ps = o && (PORTS[o.type] || []).filter(p => !p.src); if (!ps || !ps.length) return '';
-    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1)}${num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1)}</div><p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
   if (S || !hk.on) return '';
   const tot = {}; for (const r of hk.runs) { const t = tot[r.kind] || (tot[r.kind] = { n: 0, len: 0, bends: 0 }); t.n++; t.len += r.len; t.bends += r.bends; }
   const warn = hk.runs.filter(r => r.flags.length).length;
@@ -3069,6 +3133,8 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
     <div class="btnrow"><button class="btn btn-secondary" data-a="hkCsv"><i class="ph ph-table"></i>Schedule (CSV)</button><button class="btn btn-secondary" data-a="hkSeed"><i class="ph ph-plus"></i>Starter points</button></div></div>`;
 }
 function hookField(k, el) {
+  if (k === 'hk_built') { const o = sel(); if (o) { o.builtIn = el.checked; commit(); renderInspector(); } return; }
+  if (k.startsWith('hk_len_')) { const o = sel(), v = parseFloat(el.value); if (o && v > 0) { o[k.slice(7)] = v; sceneRev++; el.addEventListener('change', () => commit(), { once: true }); } return; }
   if (k === 'hk_wall') hk.wall = el.value; else if (k.startsWith('hk_show_')) hk.show[k.slice(8)] = el.checked;
   else if (k.startsWith('hk_port_')) { const o = sel(), kind = k.slice(8); if (!o) return; const ps = (PORTS[o.type] || []).filter(p => !p.src);
     const offNow = new Set(o.noHook || ps.filter(p => p.opt && !(o.hook || []).includes(p.k)).map(p => p.k)); if (el.checked) offNow.delete(kind); else offNow.add(kind); o.noHook = [...offNow]; delete o.hook; commit(); return; }
