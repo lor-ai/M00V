@@ -116,6 +116,12 @@ const LIB = [
   { type: 'base_cabinet', name: 'Base cabinet', icon: 'ph-archive-box', w: 24, d: 24, h: 36 },
   { type: 'box', name: 'Block', icon: 'ph-cube', w: 24, d: 24, h: 24 },
   { type: 'wall', name: 'Wall', icon: 'ph-wall', w: 96, d: 4.5, h: 96 },
+  { type: 'service', svc: 'cold', name: 'Cold water supply', icon: 'ph-drop', w: 4, d: 4, h: 4, z0: 18 },
+  { type: 'service', svc: 'drain', name: 'Drain stack', icon: 'ph-pipe', w: 4, d: 4, h: 14, z0: 0 },
+  { type: 'service', svc: 'gas', name: 'Gas supply', icon: 'ph-flame', w: 4, d: 4, h: 4, z0: 8 },
+  { type: 'service', svc: 'power', name: 'Electrical panel', icon: 'ph-lightning', w: 14, d: 4, h: 20, z0: 54 },
+  { type: 'service', svc: 'power', name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
+  { type: 'service', svc: 'vent', name: 'Vent exit', icon: 'ph-fan', w: 7, d: 3, h: 7, z0: 84 },
   { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
   { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
   { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
@@ -166,6 +172,10 @@ const objRoot = new THREE.Group(); objRoot.name = 'furniture';
 const scanRoot = new THREE.Group(); scanRoot.name = 'scan';
 root.add(shellRoot, fixRoot, objRoot, scanRoot);
 const overlay = new THREE.Group(); scene.add(overlay); // never exported
+const hookRoot = new THREE.Group(); hookRoot.name = 'hookups'; scene.add(hookRoot); // pipe, cable and flue runs worked out from where things stand; never exported
+const HK = { cold: { name: 'Cold water', color: '#3a9dff', h: 10, r: 0.45 }, hot: { name: 'Hot water', color: '#ff5a4a', h: 14, r: 0.45 }, drain: { name: 'Drain', color: '#4a4f5a', h: 0, r: 0.95 },
+  gas: { name: 'Gas', color: '#f0c22e', h: 20, r: 0.5 }, power: { name: 'Electrical', color: '#ff9838', h: 92, r: 0.32 }, vent: { name: 'Flue / vent', color: '#b9bec9', h: 100, r: 1.6 } };
+const hk = { on: false, wall: 'surface', rev: -1, runs: [], notes: [], show: { cold: true, hot: true, drain: true, gas: true, power: true, vent: true } };
 const sketchRoot = new THREE.Group(); sketchRoot.name = 'sketch'; scene.add(sketchRoot); // a drawing laid on the floor to trace over; never exported
 const sk = { img: null, xf: null, mesh: null, px: [1, 1], pts: [], hover: null, drag: null, made: [] };
 
@@ -307,6 +317,13 @@ const BUILD = {
   },
   box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
   wall(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_wall', o.color || '#e9e6dd', 0.9), s + '_wall'); },
+  service(o, g, s) { // a point the building offers: a supply stub, the stack, the panel, a way out for a flue. Hookups run to the nearest one of the right kind.
+    const c = (HK[o.svc] || HK.cold).color, body = M(s + '_svc', c, 0.5, 0.2);
+    if (o.svc === 'power') { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_box', '#8d929c', 0.6, 0.4), s + '_box'); B(g, o.w * 0.5, o.h * 0.12, o.d * 0.2, 0, o.h * 0.8, o.d / 2, body, s + '_mark'); }
+    else if (o.svc === 'drain') C(g, o.w / 2, o.h, 0, o.h / 2, 0, body, s + '_stack', 20);
+    else if (o.svc === 'vent') { const m = C(g, o.w / 2, o.d, 0, o.h / 2, 0, body, s + '_thimble', 24); m.rotation.x = Math.PI / 2; }
+    else { B(g, o.w, o.h, 0.6, 0, o.h / 2, 0, M(s + '_plate', '#cfd3da', 0.4, 0.6), s + '_plate'); const m = C(g, 0.7, o.d, 0, o.h / 2, 0, body, s + '_stub', 14); m.rotation.x = Math.PI / 2; }
+  },
   clearance(o, g, s) {
     const c = o.color || '#9184d9';
     const m = B(g, o.w, Math.max(o.h, 0.1), o.d, 0, Math.max(o.h, 0.1) / 2 + 0.06, 0, M(s + '_zone', c, 1, 0, { transparent: true, opacity: 0.2, depthWrite: false }), s + '_zone');
@@ -1112,7 +1129,7 @@ function setTexFromFile(file) { // shrink the picture, keep it with the layout, 
   rd.readAsDataURL(file);
 }
 const objGroups = new Map();
-const buildKey = o => [o.type, o.w, o.d, o.h, o.tiers, o.color, o.name, o.frameH, o.frameD, o.cols, o.rows, o.inS, o.inB, o.inT, o.gap, o.frosted, o.panel, (o.decks || []).join(','), o.plumbed, o.wheels, o.noDoors, o.left, o.right, o.tension, o.glassColor, o.glassDirt, o.open, o.type === 'pendant' ? o.z : '', o.mat || o.parts ? JSON.stringify([o.mat, o.parts]) : '', state.texOn, realGen, o.paintedGlass, o.worn, o.src ? o.src + (modelTpl.has(o.src) ? ':ready' : ':wait') + (o.up || 0) : '', o.rep ? o.rep + (modelTpl.has(o.rep) ? ':ready' : ':wait') + (o.repUp || 0) + '/' + (o.repRot || 0) : ''].join('|');
+const buildKey = o => [o.type, o.svc, o.w, o.d, o.h, o.tiers, o.color, o.name, o.frameH, o.frameD, o.cols, o.rows, o.inS, o.inB, o.inT, o.gap, o.frosted, o.panel, (o.decks || []).join(','), o.plumbed, o.wheels, o.noDoors, o.left, o.right, o.tension, o.glassColor, o.glassDirt, o.open, o.type === 'pendant' ? o.z : '', o.mat || o.parts ? JSON.stringify([o.mat, o.parts]) : '', state.texOn, realGen, o.paintedGlass, o.worn, o.src ? o.src + (modelTpl.has(o.src) ? ':ready' : ':wait') + (o.up || 0) : '', o.rep ? o.rep + (modelTpl.has(o.rep) ? ':ready' : ':wait') + (o.repUp || 0) + '/' + (o.repRot || 0) : ''].join('|');
 function disposeTree(g) { g.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach(x => { if (x.map && !x.map.userData.shared) x.map.dispose(); x.dispose(); }); }); }
 function syncObj(o) {
   sceneRev++;
@@ -1282,7 +1299,7 @@ function restZ(o) {
 }
 function obstacles(exceptId) {
   const me = state.objects.find(o => o.id === exceptId), mine = me ? members(me) : [], list = fixedObst(moldInset(mine)), skip = new Set(me ? mine.map(m => m.id) : [exceptId]);
-  for (const o of state.objects) if (!skip.has(o.id) && o.type !== 'clearance' && o.type !== 'person' && o.type !== 'curtain' && o.type !== 'pendant' && !doorWall(o) && objVisible(o)) list.push(footprint(o));
+  for (const o of state.objects) if (!skip.has(o.id) && o.type !== 'clearance' && o.type !== 'service' && o.type !== 'person' && o.type !== 'curtain' && o.type !== 'pendant' && !doorWall(o) && objVisible(o)) list.push(footprint(o));
   return list;
 }
 function fmt(inch) {
@@ -1696,7 +1713,7 @@ function addFromLib(L, p) {
   const base = { ...L }; delete base.icon;
   const n = state.objects.filter(o => o.type === L.type).length;
   const at = p || toP(controls.target);
-  const o = { ...base, id: uid('o'), name: L.name + (n ? ' ' + (n + 1) : ''), x: snapStep(at.x), y: snapStep(at.y), z: 0, rot: 0 };
+  const o = { ...base, id: uid('o'), name: L.name + (n ? ' ' + (n + 1) : ''), x: snapStep(at.x), y: snapStep(at.y), z: base.z0 || 0, rot: 0 }; delete o.z0;
   if (state.magnet) { const m = magnet(o, o.x, o.y); o.x = m.x; o.y = m.y; }
   state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; commit(); renderAll();
 }
@@ -1767,7 +1784,7 @@ stage.onAfterRender = () => {
     const s = state.sel?.kind === 'measure' && state.sel.id === m.id;
     lbl(m.id, toW((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2, (m.a.z + m.b.z) / 2), fmt(mLen(m)), s ? 'acc' : '');
   });
-  skFrame();
+  skFrame(); hookFrame();
   // pending measure
   if (state.tool === 'measure' && mHover) {
     cursorPt.visible = true; cursorPt.position.copy(mHover.p); cursorPt.material.color.copy(mHover.snapped ? ACC_L : ACC);
@@ -1848,6 +1865,7 @@ function renderTree() {
   folder('f-obj', 'ph-cube', 'Furniture + equipment', 'object', objItems);
   folder('f-scan', 'ph-scan', 'Scan', 'scan', scan ? [row(2, 'scan', 'ph-scan', esc(scan.name), (scan.count / 1000).toFixed(0) + 'k', { eye: !h.scan, selected: isSel('scan', 'scan'), kind: 'scan' })] : []);
   folder('f-sketch', 'ph-pencil-simple', 'Sketch', 'measure', sk.img ? [row(2, 'sketch', 'ph-pencil-simple', esc(sk.xf.name || 'Sketch'), sk.xf.scaled ? fmt(sk.px[0] * sk.xf.s) : 'no scale', { eye: !h.sketch, selected: isSel('sketch', 'sketch'), kind: 'sketch' })] : []);
+  if (hk.on) folder('f-hook', 'ph-plugs-connected', 'Hookups', 'measure', hk.runs.map(r => row(2, r.id, HK_ICON[r.kind], esc(HK[r.kind].name + ' · ' + r.from), fmt(r.len), { eye: !h[r.id], selected: isSel('hookup', r.id), kind: 'hookup', dim: !!r.flags.length })));
   folder('f-meas', 'ph-ruler', 'Measurements', 'measure', state.measures.map(m => row(2, m.id, 'ph-ruler', esc(m.name), fmt(mLen(m)), { eye: m.visible !== false, selected: isSel('measure', m.id), kind: 'measure' })));
   TREE.innerHTML = out;
 }
@@ -1996,7 +2014,7 @@ function renderInspector(live) {
       </div>
       <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>`;
   }
-  INS.innerHTML = h;
+  INS.innerHTML = h + hookPanel();
 }
 // Material controls for the selected object, or for one Tab-picked piece of it
 function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the spec of a shell / fixture row
@@ -2027,6 +2045,7 @@ INS.addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
   const S = state.sel, v = e.target.type === 'number' ? parseFloat(e.target.value) : e.target.value;
   if (k === 'hideKnobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); return; }
+  if (k.startsWith('hk_')) { hookField(k, e.target); return; }
   if (e.target.type === 'number' && !isFinite(v)) return;
   if (!S) return;
   if (S.kind === 'object') {
@@ -2126,6 +2145,8 @@ INS.addEventListener('click', e => {
   else if (a === 'sC') { centerScan(); renderInspector(); }
   else if (a === 'sIn') { scan.xf.s = +(scan.xf.s / 39.3701).toFixed(5); applyScanXf(); centerScan(); renderInspector(); }
   else if (a[0] === 'k' && sketchAct(a)) {}
+  else if (a === 'hkCsv') hookCsv();
+  else if (a === 'hkSeed') hookSeed(true);
   else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
 });
 
@@ -2896,6 +2917,175 @@ function initSketch() {
   try { const d = JSON.parse(localStorage.getItem(LS_SKETCH) || 'null'); if (d && d.img && d.xf) setSketch(d.img, d.xf); } catch (e) {}
 }
 initSketch();
+
+
+// ---------- hookups: every appliance connected to the building, worked out from where things stand ----------
+// Each kind of object has ports (cold in, hot in, drain, gas, power, flue). The building offers service points (objects of type 'service').
+// A run goes from a port to the nearest service of its kind: out to the wall, round the walls at that trade's usual height, and in again.
+// It goes over doorways and under or over windows, drains fall a quarter inch a foot, and heaters feed the hot side.
+// Sizes come from ordinary rule-of-thumb tables. They are for planning and pricing, and a licensed trade checks them against the code.
+const HK_ICON = { cold: 'ph-drop', hot: 'ph-drop', drain: 'ph-pipe', gas: 'ph-flame', power: 'ph-lightning', vent: 'ph-fan' };
+// u: across the object (-0.5 left … 0.5 right, seen from the front); b: toward its back (0 centre, 0.5 back face); z: inches above its base, or t: fraction of its height
+const PORTS = {
+  sink_cabinet: [{ k: 'cold', u: 0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'hot', u: -0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'drain', u: 0, b: 0.45, z: 16, size: '1-1/2' }],
+  dishwasher: [{ k: 'hot', u: -0.3, b: 0.45, z: 3, size: '3/8' }, { k: 'drain', u: 0.3, b: 0.45, z: 3, size: '1-1/2', note: '5/8 in hose to the sink tailpiece or a standpipe' }, { k: 'power', u: 0, b: 0.45, z: 3, amps: 10 }],
+  fridge: [{ k: 'power', u: 0, b: 0.5, z: 6, amps: 6 }, { k: 'cold', u: 0.3, b: 0.5, z: 6, size: '1/4', opt: true, note: 'ice maker line' }],
+  water_heater: [{ k: 'cold', u: -0.25, b: 0, t: 1, size: '3/4' }, { k: 'hot', u: 0.25, b: 0, t: 1, size: '3/4', src: true }, { k: 'gas', u: 0, b: -0.5, z: 10, btu: 40000 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 3 }],
+  tankless: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 4, note: 'Category III stainless vent' }],
+  tankless_c: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 2, note: 'PVC vent, condensing' }, { k: 'drain', u: -0.4, b: 0.2, z: 0, size: '1/2', note: 'condensate, needs a neutraliser' }],
+  range_hood: [{ k: 'power', u: 0.3, b: 0.3, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
+  hood_island: [{ k: 'power', u: 0.3, b: 0.2, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
+  pendant: [{ k: 'power', u: 0, b: 0, t: 1, amps: 1 }],
+};
+const GAS_CFH = { '1/2': [172, 118, 95, 81, 72, 65, 60, 56, 52, 50], '3/4': [360, 247, 199, 170, 151, 137, 126, 117, 110, 104], '1': [678, 466, 374, 320, 284, 257, 237, 220, 207, 195], '1-1/4': [1390, 957, 768, 657, 583, 528, 486, 452, 424, 400] }; // thousand BTU/h by 10 ft steps of run, low-pressure natural gas, steel pipe
+const WIRE = { 15: [14, 3.14], 20: [12, 1.98], 30: [10, 1.24] }; // breaker: [copper gauge, ohms per 1000 ft]
+// the room's inside face, anticlockwise, with the flue as a notch in the left wall
+const PERIM = [[0, 0], [ROOM.w, 0], [ROOM.w, ROOM.d], [0, ROOM.d], [0, 68.5], [19.5, 68.5], [19.5, 48], [0, 48]];
+const PE = []; let PL = 0;
+PERIM.forEach((a, i) => { const b = PERIM[(i + 1) % PERIM.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / len, dy = (b[1] - a[1]) / len; PE.push({ a, b, len, s0: PL, dx, dy, nx: -dy, ny: dx }); PL += len; });
+const pmod = s => ((s % PL) + PL) % PL;
+function perimAt(s) { s = pmod(s); let e = PE[PE.length - 1]; for (const q of PE) if (s >= q.s0 && s <= q.s0 + q.len) { e = q; break; } const t = s - e.s0; return { x: e.a[0] + e.dx * t, y: e.a[1] + e.dy * t, nx: e.nx, ny: e.ny }; }
+function perimNear(p) { let best = null; for (const e of PE) { const t = Math.max(0, Math.min(e.len, (p.x - e.a[0]) * e.dx + (p.y - e.a[1]) * e.dy)), x = e.a[0] + e.dx * t, y = e.a[1] + e.dy * t, d = Math.hypot(p.x - x, p.y - y); if (!best || d < best.dist) best = { s: e.s0 + t, dist: d }; } return best; }
+function hookOpenings() { // doors and windows standing in the walls: where on the wall, and from what height to what height
+  const out = [];
+  for (const o of state.objects) { if (o.type !== 'door' && o.type !== 'window') continue; const n = perimNear(o); if (n.dist > IN_WALL) continue;
+    out.push({ s0: n.s - o.w / 2, s1: n.s + o.w / 2, z0: o.type === 'door' ? 0 : (o.z || 0), z1: (o.z || 0) + o.h + (o.type === 'door' ? 2 : 0), door: o.type === 'door', name: o.name }); }
+  return out;
+}
+function portPos(o, pt) { // a port's place in the room
+  const fa = (o.rot + (FRONT_OFF[o.type] || 0)) * D2R, bx = Math.sin(fa), by = -Math.cos(fa), sx = -by, sy = bx;
+  return { x: o.x + sx * pt.u * o.w + bx * pt.b * o.d, y: o.y + sy * pt.u * o.w + by * pt.b * o.d, z: (o.z || 0) + (pt.t != null ? pt.t * o.h : pt.z) };
+}
+function hookRoute(P, Q, kind, opens) {
+  const off = hk.wall === 'inwall' ? -2.25 : HK[kind].r + 0.6, na = perimNear(P), nb = perimNear(Q), overhead = kind === 'power' || kind === 'vent';
+  let best = null;
+  for (const dir of [1, -1]) {
+    const D = dir > 0 ? pmod(nb.s - na.s) : pmod(na.s - nb.s), dOf = s => dir > 0 ? pmod(s - na.s) : pmod(na.s - s), flags = [];
+    const z0 = kind === 'drain' ? Math.max(2, P.z - 2) : Math.max(HK[kind].h, kind === 'vent' ? P.z + 6 : 0);
+    let fall = kind === 'drain' ? 0.25 / 12 : 0;
+    if (kind === 'drain') { const need = z0 - D * fall; if (need < Math.max(1, Q.z)) { const lim = Math.max(1, Q.z); if (z0 <= lim) { flags.push('no fall at all: the outlet is at or below the stack inlet'); fall = 0; } else { fall = (z0 - lim) / Math.max(D, 1); flags.push('not enough fall: ' + (fall * 12).toFixed(2) + ' in per ft where 1/4 is wanted'); } } }
+    const zb = d => z0 - d * fall;
+    const xy = d => { const q = perimAt(na.s + dir * d); return { x: q.x + q.nx * off, y: q.y + q.ny * off }; };
+    const st = [{ d: 0, ...xy(0) }];
+    PE.forEach((e, i) => { const d = dOf(e.s0); if (d > 0.01 && d < D - 0.01) { const pv = PE[(i + PE.length - 1) % PE.length]; st.push({ d, x: e.a[0] + (e.nx + pv.nx) * off, y: e.a[1] + (e.ny + pv.ny) * off }); } });
+    st.push({ d: D, ...xy(D) });
+    const hops = [];
+    for (const op of opens) {
+      let a = dir > 0 ? dOf(op.s0) : dOf(op.s1), b = dir > 0 ? dOf(op.s1) : dOf(op.s0); if (a > b) continue; a -= 3; b += 3; if (a >= D - 0.5 || b <= 0.5) continue; a = Math.max(0.5, a); b = Math.min(D - 0.5, b);
+      const h = zb((a + b) / 2); if (!(h > op.z0 - 1 && h < op.z1 + 1)) continue;
+      if (kind === 'drain') { flags.push('crosses ' + op.name + ': a drain cannot hop it, so this length goes under the floor'); continue; }
+      const H = op.door || op.z0 - 4 < 3 ? op.z1 + 4 : op.z0 - 4; hops.push({ a, b, H }); st.push({ d: a, ...xy(a) }, { d: b, ...xy(b) });
+    }
+    st.sort((p, q) => p.d - q.d);
+    const pts = [];
+    for (const v of st) { const hp = hops.find(q => v.d >= q.a - 1e-6 && v.d <= q.b + 1e-6);
+      if (hp && Math.abs(v.d - hp.a) < 1e-6) pts.push({ x: v.x, y: v.y, z: zb(v.d) }, { x: v.x, y: v.y, z: hp.H });
+      else if (hp && Math.abs(v.d - hp.b) < 1e-6) pts.push({ x: v.x, y: v.y, z: hp.H }, { x: v.x, y: v.y, z: zb(v.d) });
+      else pts.push({ x: v.x, y: v.y, z: hp ? hp.H : zb(v.d) }); }
+    const stub = (R, W, zr, near) => { // from a port to the wall run: straight in if it is at the wall, otherwise along the ceiling or the floor
+      if (near.dist <= 24) return [R, { x: W.x, y: W.y, z: R.z }];
+      const zs = overhead ? 119 : 1.5; if (!overhead && !flags.includes('crosses open floor: that length goes under the floor')) flags.push('crosses open floor: that length goes under the floor');
+      return [R, { x: R.x, y: R.y, z: zs }, { x: W.x, y: W.y, z: zs }];
+    };
+    const all = [...stub(P, pts[0], zb(0), na), ...pts, ...stub(Q, pts[pts.length - 1], zb(D), nb).reverse()].filter((p, i, a) => !i || Math.hypot(p.x - a[i - 1].x, p.y - a[i - 1].y, p.z - a[i - 1].z) > 0.3);
+    let len = 0, bends = 0; for (let i = 1; i < all.length; i++) { const a = all[i - 1], b = all[i]; len += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (i > 1) { const c = all[i - 2], u = [a.x - c.x, a.y - c.y, a.z - c.z], w = [b.x - a.x, b.y - a.y, b.z - a.z], lu = Math.hypot(...u), lw = Math.hypot(...w); if (lu && lw && (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (lu * lw) < 0.985) bends++; } }
+    const cost = len + bends * 6 + flags.filter(f => f.includes('floor') || f.includes('fall')).length * 400;
+    if (!best || cost < best.cost) best = { pts: all, len, bends, flags, cost, fall };
+  }
+  return best;
+}
+function hookSize(r, pt) { // what to buy, by rule of thumb
+  const ft = r.len / 12;
+  if (r.kind === 'gas') { const col = Math.min(9, Math.max(0, Math.ceil(ft / 10) - 1)), need = pt.btu / 1000, size = ['1/2', '3/4', '1', '1-1/4'].find(k => GAS_CFH[k][col] >= need) || 'over 1-1/4'; return { size: size + ' in', detail: `${(pt.btu / 1000).toFixed(0)}k BTU/h over ${Math.ceil(ft)} ft` }; }
+  if (r.kind === 'power') { const br = pt.amps <= 12 ? 15 : pt.amps <= 16 ? 20 : 30, [awg, ohm] = WIRE[br], drop = 2 * ft * pt.amps * ohm / 1000 / 120 * 100; if (drop > 3) r.flags.push('voltage drop ' + drop.toFixed(1) + '%: go up a wire size'); return { size: `${awg} AWG`, detail: `${pt.amps} A load on a ${br} A circuit, ${drop.toFixed(1)}% drop` }; }
+  if (r.kind === 'vent') return { size: pt.dia + ' in', detail: `${r.bends} bends` + (pt.note ? ', ' + pt.note : '') };
+  if (r.kind === 'drain') return { size: pt.size + ' in', detail: `falls ${(r.fall * 12).toFixed(2)} in per ft` + (pt.note ? ', ' + pt.note : '') };
+  return { size: pt.size + ' in', detail: pt.note || '' };
+}
+const hookMats = {}, HK_CYL = new THREE.CylinderGeometry(1, 1, 1, 10), HK_BALL = new THREE.SphereGeometry(1, 10, 8);
+function hookMat(kind, on) { const key = kind + (on ? '+' : '') + hk.wall; if (!hookMats[key]) { const c = srgb(HK[kind].color); hookMats[key] = new THREE.MeshStandardMaterial({ name: 'hookup_' + kind, color: c, roughness: 0.45, metalness: kind === 'vent' || kind === 'gas' ? 0.6 : 0.15, emissive: c, emissiveIntensity: on ? 0.9 : 0.18, transparent: hk.wall === 'inwall', opacity: hk.wall === 'inwall' ? 0.85 : 1, depthTest: hk.wall !== 'inwall' }); } return hookMats[key]; }
+function hookBuild() {
+  hk.rev = sceneRev; hk.runs = []; hk.notes = []; while (hookRoot.children.length) hookRoot.remove(hookRoot.children[0]);
+  if (!hk.on) { hookRoot.visible = false; hk.sig = ''; renderTree(); return; } hookRoot.visible = true;
+  const live = state.objects.filter(o => objVisible(o)), opens = hookOpenings(), src = { cold: [], hot: [], drain: [], gas: [], power: [], vent: [] };
+  for (const o of live) { if (o.type === 'service' && src[o.svc]) src[o.svc].push({ o, p: { x: o.x, y: o.y, z: (o.z || 0) + o.h / 2 }, name: o.name }); for (const pt of PORTS[o.type] || []) if (pt.src) src[pt.k].push({ o, p: portPos(o, pt), name: o.name }); }
+  const missing = new Set();
+  for (const o of live) (PORTS[o.type] || []).forEach((pt, i) => {
+    if (pt.src) return; if (o.noHook ? o.noHook.includes(pt.k) : pt.opt && !(o.hook || []).includes(pt.k)) return;
+    const P = portPos(o, pt), cands = src[pt.k].filter(q => q.o !== o); if (!cands.length) { missing.add(pt.k); return; }
+    const to = cands.reduce((a, b) => Math.hypot(a.p.x - P.x, a.p.y - P.y) <= Math.hypot(b.p.x - P.x, b.p.y - P.y) ? a : b);
+    const rt = hookRoute(P, to.p, pt.k, opens), r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, flags: rt.flags, fall: rt.fall };
+    Object.assign(r, hookSize(r, pt)); hk.runs.push(r);
+  });
+  for (const k of missing) hk.notes.push(`No ${HK[k].name.toLowerCase()} point in the room, so nothing that needs it is connected. Add one from the library.`);
+  for (const r of hk.runs) {
+    if (state.hidden[r.id] || state.hidden['f-hook'] || !hk.show[r.kind]) continue;
+    const on = state.sel?.kind === 'hookup' && state.sel.id === r.id, mat = hookMat(r.kind, on), rad = HK[r.kind].r * (on ? 1.35 : 1) * K, g = new THREE.Group(); g.name = r.id; g.renderOrder = 3;
+    r.pts.forEach((p, i) => { const w = toW(p.x, p.y, p.z), b = new THREE.Mesh(HK_BALL, mat); b.position.copy(w); b.scale.setScalar(rad * 1.12); b.raycast = () => {}; g.add(b);
+      if (!i) return; const a = toW(r.pts[i - 1].x, r.pts[i - 1].y, r.pts[i - 1].z), dir = w.clone().sub(a), L = dir.length(); if (L < 1e-5) return;
+      const c = new THREE.Mesh(HK_CYL, mat); c.position.copy(a).add(w).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); c.scale.set(rad, L, rad); c.raycast = () => {}; g.add(c); });
+    hookRoot.add(g);
+  }
+  const sig = hk.wall + JSON.stringify(hk.show) + hk.notes.length + hk.runs.map(r => r.id + Math.round(r.len) + r.bends + r.size + r.flags.length + (state.hidden[r.id] ? 'h' : '')).join('|');
+  if (sig !== hk.sig) { hk.sig = sig; renderTree(); if (!state.sel || state.sel.kind === 'hookup') renderInspector(); }
+}
+let hkSelWas = null;
+function hookFrame() {
+  const selId = state.sel?.kind === 'hookup' ? state.sel.id : null;
+  if (hk.rev !== sceneRev || selId !== hkSelWas) { hkSelWas = selId; if (hk.on || hookRoot.children.length) hookBuild(); else hk.rev = sceneRev; }
+  if (!hk.on || !selId) return; const r = hk.runs.find(q => q.id === selId); if (!r) return;
+  let best = 0, at = null; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); if (L > best) { best = L; at = toW((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); } }
+  if (at) lbl('hook', at, `${HK[r.kind].name} · ${r.size} · ${fmt(r.len)}`, 'acc');
+}
+function hookSeed(force) { // a starter set of service points, so there is something to connect to; they are ordinary objects to drag to where the real ones are
+  if (!force && state.objects.some(o => o.type === 'service')) return false;
+  const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (!state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
+  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 });
+  syncAllObjects(); applyVisibility(); commit(); return true;
+}
+function hookToggle(on) {
+  hk.on = on; const b = $('#bHook'); if (b) b.classList.toggle('on', on); try { localStorage.setItem('reno-layout-editor:hookups', JSON.stringify({ on, wall: hk.wall, show: hk.show })); } catch (e) {}
+  if (on && hookSeed(false)) toast('Hookups on. I put starter service points on the walls (water, stack, gas, panel, vent). Drag them to where yours really are.');
+  hk.rev = -1; renderAll();
+}
+function hookPanel() { // extra inspector sections: a summary when nothing is selected, a run's details, an object's connections
+  const S = state.sel;
+  if (S?.kind === 'hookup') { const r = hk.runs.find(q => q.id === S.id); if (!r) return '';
+    return `<div class="sec"><div class="sec-h"><i class="ph ${HK_ICON[r.kind]}"></i>${HK[r.kind].name} run</div>
+      <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>
+      ${r.flags.map(f => `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
+      <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">The route follows the walls and redraws when anything moves. Sizes are rule-of-thumb figures for planning.</p></div>`; }
+  if (S?.kind === 'object') { const o = sel(), ps = o && (PORTS[o.type] || []).filter(p => !p.src); if (!ps || !ps.length) return '';
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
+  if (S || !hk.on) return '';
+  const tot = {}; for (const r of hk.runs) { const t = tot[r.kind] || (tot[r.kind] = { n: 0, len: 0, bends: 0 }); t.n++; t.len += r.len; t.bends += r.bends; }
+  const warn = hk.runs.filter(r => r.flags.length).length;
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>
+    <dl class="readout">${Object.keys(HK).map(k => `<dt><label class="chk" style="margin:0"><input type="checkbox" data-k="hk_show_${k}"${hk.show[k] ? ' checked' : ''}><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${HK[k].color};margin-right:6px"></span>${HK[k].name}</label></dt><dd>${tot[k] ? tot[k].n + ' · ' + fmt(tot[k].len) : 'none'}</dd>`).join('')}</dl>
+    <div class="field"><label for="i_hkwall">Runs go</label><select class="input" id="i_hkwall" data-k="hk_wall"><option value="surface"${hk.wall === 'surface' ? ' selected' : ''}>On the wall surface (exposed)</option><option value="inwall"${hk.wall === 'inwall' ? ' selected' : ''}>Inside the walls</option></select></div>
+    ${warn ? `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${warn} run${warn === 1 ? ' has' : 's have'} a problem. They are dimmed in the list.</p>` : ''}
+    ${hk.notes.map(n => `<p class="hint" style="font-size:12px;margin:6px 0 0;opacity:.8">${esc(n)}</p>`).join('')}
+    <div class="btnrow"><button class="btn btn-secondary" data-a="hkCsv"><i class="ph ph-table"></i>Schedule (CSV)</button><button class="btn btn-secondary" data-a="hkSeed"><i class="ph ph-plus"></i>Starter points</button></div></div>`;
+}
+function hookField(k, el) {
+  if (k === 'hk_wall') hk.wall = el.value; else if (k.startsWith('hk_show_')) hk.show[k.slice(8)] = el.checked;
+  else if (k.startsWith('hk_port_')) { const o = sel(), kind = k.slice(8); if (!o) return; const ps = (PORTS[o.type] || []).filter(p => !p.src);
+    const offNow = new Set(o.noHook || ps.filter(p => p.opt && !(o.hook || []).includes(p.k)).map(p => p.k)); if (el.checked) offNow.delete(kind); else offNow.add(kind); o.noHook = [...offNow]; delete o.hook; commit(); return; }
+  try { localStorage.setItem('reno-layout-editor:hookups', JSON.stringify({ on: hk.on, wall: hk.wall, show: hk.show })); } catch (e) {}
+  hk.rev = -1;
+}
+function hookCsv() {
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"', rows = [['Trade', 'From', 'To', 'Length (in)', 'Length (ft)', 'Bends', 'Size', 'Basis', 'Notes']];
+  for (const r of hk.runs) rows.push([HK[r.kind].name, r.from, r.to, r.len.toFixed(1), (r.len / 12).toFixed(1), r.bends, r.size, r.detail || '', r.flags.join('; ')]);
+  dl(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' }), 'm00v-hookup-schedule.csv'); toast('Saved the hookup schedule: ' + hk.runs.length + ' runs');
+}
+function initHooks() {
+  $('#tSnap').insertAdjacentHTML('beforebegin', '<button class="tb" id="bHook" title="Hookups: connect every appliance to water, drain, gas, power and flue, routed round the walls"><i class="ph ph-plugs-connected"></i><span class="tl">Hookups</span></button>');
+  $('#bHook').addEventListener('click', e => { e.stopPropagation(); hookToggle(!hk.on); });
+  try { const d = JSON.parse(localStorage.getItem('reno-layout-editor:hookups') || 'null'); if (d) { hk.wall = d.wall === 'inwall' ? 'inwall' : 'surface'; Object.assign(hk.show, d.show || {}); if (d.on) { hk.on = true; $('#bHook').classList.add('on'); } } } catch (e) {}
+}
+initHooks();
 
 // ---------- boot ----------
 state.objects.forEach(syncObj);
