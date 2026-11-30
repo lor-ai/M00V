@@ -2978,7 +2978,7 @@ const PORTS = {
   // a portable dishwasher lives on hoses: supply and drain both go to the sink tap, and it plugs in. Tick 'built in' on the object for fixed pipework instead.
   dishwasher: [{ k: 'hot', u: -0.3, b: 0.45, z: 3, size: '3/8', hose: 'hoseLen' }, { k: 'drain', u: 0.3, b: 0.45, z: 3, size: '1-1/2', note: '5/8 in hose to the sink tailpiece or a standpipe', hose: 'hoseLen' }, { k: 'power', u: 0, b: 0.45, z: 3, amps: 10, hose: 'cordLen' }],
   fridge: [{ k: 'power', u: 0, b: 0.5, z: 6, amps: 6 }, { k: 'cold', u: 0.3, b: 0.5, z: 6, size: '1/4', opt: true, note: 'ice maker line' }],
-  water_heater: [{ k: 'cold', u: -0.25, b: 0, t: 1, size: '3/4' }, { k: 'hot', u: 0.25, b: 0, t: 1, size: '3/4', src: true }, { k: 'gas', u: 0, b: -0.5, z: 10, btu: 40000 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 3 }],
+  water_heater: [{ k: 'cold', u: -0.25, b: 0, t: 1, size: '3/4' }, { k: 'hot', u: 0.25, b: 0, t: 1, size: '3/4', src: true }, { k: 'gas', u: 0, b: -0.5, z: 10, btu: 40000 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 3, draft: 'natural' }],
   tankless: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 4, note: 'Category III stainless vent' }],
   tankless_c: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 2, note: 'PVC vent, condensing' }, { k: 'drain', u: -0.4, b: 0.2, z: 0, size: '1/2', note: 'condensate, needs a neutraliser' }],
   range_hood: [{ k: 'power', u: 0.3, b: 0.3, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
@@ -3008,9 +3008,10 @@ function portPos(o, pt) { // a port's place in the room
 function hookRoute(P, Q, kind, opens) {
   const off = hk.wall === 'inwall' ? -2.25 : HK[kind].r + 0.6, na = perimNear(P), nb = perimNear(Q), overhead = kind === 'power' || kind === 'vent';
   let best = null;
-  for (const dir of [1, -1]) {
+  // each way round the room, and for pressure lines either low along the wall (hopping each doorway) or high above the door heads all the way
+  for (const dir of [1, -1]) for (const high of (kind === 'cold' || kind === 'hot' || kind === 'gas' ? [0, 1] : [0])) {
     const D = dir > 0 ? pmod(nb.s - na.s) : pmod(na.s - nb.s), dOf = s => dir > 0 ? pmod(s - na.s) : pmod(na.s - s), flags = [];
-    const z0 = kind === 'drain' ? Math.max(2, P.z - 2) : Math.max(HK[kind].h, kind === 'vent' ? P.z + 6 : 0);
+    const z0 = kind === 'drain' ? Math.max(2, P.z - 2) : high ? 86 + HK[kind].h / 4 : Math.max(HK[kind].h, kind === 'vent' ? P.z + 6 : 0);
     let fall = kind === 'drain' ? 0.25 / 12 : 0;
     if (kind === 'drain') { const need = z0 - D * fall; if (need < Math.max(1, Q.z)) { const lim = Math.max(1, Q.z); if (z0 <= lim) { flags.push('no fall at all: the outlet is at or below the stack inlet'); fall = 0; } else { fall = (z0 - lim) / Math.max(D, 1); flags.push('not enough fall: ' + (fall * 12).toFixed(2) + ' in per ft where 1/4 is wanted'); } } }
     const zb = d => z0 - d * fall;
@@ -3048,7 +3049,10 @@ function hookSize(r, pt) { // what to buy, by rule of thumb
   const ft = r.len / 12;
   if (r.kind === 'gas') { const col = Math.min(9, Math.max(0, Math.ceil(ft / 10) - 1)), need = pt.btu / 1000, size = ['1/2', '3/4', '1', '1-1/4'].find(k => GAS_CFH[k][col] >= need) || 'over 1-1/4'; return { size: size + ' in', detail: `${(pt.btu / 1000).toFixed(0)}k BTU/h over ${Math.ceil(ft)} ft` }; }
   if (r.kind === 'power') { const br = pt.amps <= 12 ? 15 : pt.amps <= 16 ? 20 : 30, [awg, ohm] = WIRE[br], drop = 2 * ft * pt.amps * ohm / 1000 / 120 * 100; if (drop > 3) r.flags.push('voltage drop ' + drop.toFixed(1) + '%: go up a wire size'); return { size: `${awg} AWG`, detail: `${pt.amps} A load on a ${br} A circuit, ${drop.toFixed(1)}% drop` }; }
-  if (r.kind === 'vent') return { size: pt.dia + ' in', detail: `${r.bends} bends` + (pt.note ? ', ' + pt.note : '') };
+  if (r.kind === 'vent') { let rise = 0, run = 0; for (let i = 1; i < r.pts.length; i++) { rise += Math.max(0, r.pts[i].z - r.pts[i - 1].z); run += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].y - r.pts[i - 1].y); }
+    if (pt.draft === 'natural') { if (run > rise * 0.75) r.flags.push(`natural-draft flue: ${fmt(run)} sideways on ${fmt(rise)} of rise. Past three quarters of the rise it may not draw, so move it nearer the flue or fit a power vent`); }
+    else if (ft + r.bends * 5 > 40) r.flags.push(`long vent: ${Math.round(ft + r.bends * 5)} ft counting 5 ft a bend. Check the maker's longest allowed vent`);
+    return { size: pt.dia + ' in', detail: `${fmt(rise)} rise, ${fmt(run)} sideways, ${r.bends} bends` + (pt.note ? ', ' + pt.note : '') }; }
   if (r.kind === 'drain') return { size: pt.size + ' in', detail: `falls ${(r.fall * 12).toFixed(2)} in per ft` + (pt.note ? ', ' + pt.note : '') };
   return { size: pt.size + ' in', detail: pt.note || '' };
 }

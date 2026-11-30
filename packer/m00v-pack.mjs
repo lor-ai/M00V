@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // M00V Packer: bags a movement for analysis.
-// A .move file is an ordinary zip with one extra file, MOVEMENT.json, that says what is in the bag. No dependencies: Node 18 or later.
+// A .m00v file is an ordinary zip with one extra file, MOVEMENT.json, that says what is in the bag. No dependencies: Node 18 or later.
 //
-//   node packer/m00v-pack.mjs pack [folder] [-o out.move]   bag a folder (default: this repository)
-//   node packer/m00v-pack.mjs analyze <file.move>           read the label and report the protein content
-//   node packer/m00v-pack.mjs unpack <file.move> [folder]   empty the bag into a folder
+//   node packer/m00v-pack.mjs pack [folder] [-o out.m00v]   bag a folder (default: this repository)
+//   node packer/m00v-pack.mjs analyze <file.m00v>           read the label and report the protein content
+//   node packer/m00v-pack.mjs unpack <file.m00v> [folder]   empty the bag into a folder
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -30,7 +30,7 @@ function walk(dir, base = dir, out = []) {
     if (ent.isSymbolicLink()) continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) { if (!SKIP_DIRS.has(ent.name)) walk(full, base, out); }
-    else if (ent.isFile() && !ent.name.endsWith('.move')) out.push(path.relative(base, full).split(path.sep).join('/'));
+    else if (ent.isFile() && !ent.name.endsWith('.m00v')) out.push(path.relative(base, full).split(path.sep).join('/'));
   }
   return out;
 }
@@ -53,10 +53,10 @@ function zip(entries) { // entries: [{ name, data }]
 
 function unzip(buf) { // -> [{ name, data }]
   let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('not a .move file (no zip directory found)');
+  if (e < 0) throw new Error('not a .m00v file (no zip directory found)');
   const n = buf.readUInt16LE(e + 10); let p = buf.readUInt32LE(e + 16); const out = [];
   for (let i = 0; i < n; i++) {
-    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('damaged .move file');
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('damaged .m00v file');
     const method = buf.readUInt16LE(p + 10), crc = buf.readUInt32LE(p + 16), csize = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
     const name = buf.toString('utf8', p + 46, p + 46 + nl), ds = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28), raw = buf.subarray(ds, ds + csize);
     const data = method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw);
@@ -88,9 +88,9 @@ function pack(folder, outArg) {
   let pkg = {}; try { pkg = JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8')); } catch (e) {}
   const names = walk(src).filter(n => n !== LABEL), entries = [], files = [];
   for (const name of names) { const data = fs.readFileSync(path.join(src, name)); entries.push({ name, data }); files.push({ name, bytes: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') }); }
-  const label = { format: 'm00v-move', formatVersion: 1, name: pkg.productName || path.basename(src), appVersion: pkg.version || null, packedAt: new Date().toISOString(), files };
+  const label = { format: 'm00v', formatVersion: 1, name: pkg.productName || path.basename(src), appVersion: pkg.version || null, packedAt: new Date().toISOString(), files };
   entries.unshift({ name: LABEL, data: Buffer.from(JSON.stringify(label, null, 1)) });
-  const out = path.resolve(outArg || `${label.name}_${label.appVersion || 'movement'}_${stamp()}.move`), buf = zip(entries);
+  const out = path.resolve(outArg || `${label.name}_${label.appVersion || 'movement'}_${stamp()}.m00v`), buf = zip(entries);
   fs.writeFileSync(out, buf);
   console.log(`Bagged and sealed: ${path.basename(out)} (${mb(buf.length)})`); report(label);
 }
@@ -99,10 +99,10 @@ function readLabel(file) {
   if (!l) throw new Error('no label in the bag (MOVEMENT.json is missing)');
   return { entries, label: JSON.parse(l.data.toString('utf8')) };
 }
-function analyze(file) { if (!file) throw new Error('which .move file?'); console.log(`Analysis of ${path.basename(file)}`); report(readLabel(file).label); }
+function analyze(file) { if (!file) throw new Error('which .m00v file?'); console.log(`Analysis of ${path.basename(file)}`); report(readLabel(file).label); }
 function unpack(file, folder) {
-  if (!file) throw new Error('which .move file?');
-  const { entries, label } = readLabel(file), dest = path.resolve(folder || path.basename(file, '.move'));
+  if (!file) throw new Error('which .m00v file?');
+  const { entries, label } = readLabel(file), dest = path.resolve(folder || path.basename(file, '.m00v'));
   const sums = new Map(label.files.map(f => [f.name, f.sha256])); let n = 0;
   for (const { name, data } of entries) {
     if (name === LABEL) continue;
@@ -119,5 +119,5 @@ try {
   if (cmd === 'pack') pack(rest[0], outArg);
   else if (cmd === 'analyze') analyze(rest[0]);
   else if (cmd === 'unpack') unpack(rest[0], rest[1]);
-  else console.log('M00V Packer\n  pack [folder] [-o out.move]   bag a folder (default: this repository)\n  analyze <file.move>           read the label and report the protein content\n  unpack <file.move> [folder]   empty the bag into a folder');
+  else console.log('M00V Packer\n  pack [folder] [-o out.m00v]   bag a folder (default: this repository)\n  analyze <file.m00v>           read the label and report the protein content\n  unpack <file.m00v> [folder]   empty the bag into a folder');
 } catch (e) { console.error('m00v-pack: ' + e.message); process.exit(1); }

@@ -55,10 +55,10 @@ That is why M00V generates plumbing **procedurally**: every time something moves
 npm run pack
 ```
 
-Every movement goes in a `.move`. Sealed. Labelled. Yours.
+Every movement goes in a `.m00v`. Sealed. Labelled. Yours.
 
 ```
-Bagged and sealed: M00V_0.1.0-preview.1.move
+Bagged and sealed: M00V_0.1.0-preview.1.m00v
   protein       78%
   fat           20%
   fibre         2%
