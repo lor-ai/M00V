@@ -4,8 +4,6 @@
 
 **Matter Øut Øf View** · organize the space around you.
 
-Those are zeros, not the letter O: M-zero-zero-V. In plain text the name is written `M00V`.
-
 M00V is a room blocking tool that runs in the browser. You lay out a room from measurements, drop in furniture and appliances as simple blocks, and move things around to see what fits, what gets in the way, and what happens to the light.
 
 ## What it does
