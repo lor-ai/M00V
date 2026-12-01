@@ -122,6 +122,7 @@ const LIB = [
   { type: 'service', svc: 'power', name: 'Electrical panel', icon: 'ph-lightning', w: 14, d: 4, h: 20, z0: 54 },
   { type: 'service', svc: 'power', outlet: true, name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
   { type: 'service', svc: 'vent', name: 'Vent exit', icon: 'ph-fan', w: 7, d: 3, h: 7, z0: 84 },
+  { type: 'powerstrip', name: 'Power strip', icon: 'ph-plugs', w: 12, d: 2.2, h: 1.6 },
   { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
   { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
   { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
@@ -175,7 +176,7 @@ const overlay = new THREE.Group(); scene.add(overlay); // never exported
 const hookRoot = new THREE.Group(); hookRoot.name = 'hookups'; scene.add(hookRoot); // pipe, cable and flue runs worked out from where things stand; never exported
 const HK = { cold: { name: 'Cold water', color: '#3a9dff', h: 10, r: 0.45 }, hot: { name: 'Hot water', color: '#ff5a4a', h: 14, r: 0.45 }, drain: { name: 'Drain', color: '#4a4f5a', h: 0, r: 0.95 },
   gas: { name: 'Gas', color: '#f0c22e', h: 20, r: 0.5 }, power: { name: 'Electrical', color: '#ff9838', h: 92, r: 0.32 }, vent: { name: 'Flue / vent', color: '#b9bec9', h: 100, r: 1.6 } };
-const hk = { on: false, wall: 'surface', rev: -1, runs: [], notes: [], show: { cold: true, hot: true, drain: true, gas: true, power: true, vent: true } };
+const hk = { flex: 'hug', spare: 'coilA', ties: true, on: false, wall: 'surface', rev: -1, runs: [], notes: [], show: { cold: true, hot: true, drain: true, gas: true, power: true, vent: true } };
 const sketchRoot = new THREE.Group(); sketchRoot.name = 'sketch'; scene.add(sketchRoot); // a drawing laid on the floor to trace over; never exported
 const sk = { img: null, xf: null, mesh: null, px: [1, 1], pts: [], hover: null, drag: null, made: [] };
 
@@ -317,6 +318,7 @@ const BUILD = {
   },
   box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
   wall(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_wall', o.color || '#e9e6dd', 0.9), s + '_wall'); },
+  powerstrip(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_body', o.color || '#e8e8e4', 0.5), s + '_body'); for (let i = 0; i < 5; i++) B(g, 1.1, 0.12, 1.1, -o.w / 2 + 2 + i * 2, o.h + 0.05, 0, M(s + '_socket', '#2a2c33', 0.6), s + '_socket' + i); },
   service(o, g, s) { // a point the building offers: a supply stub, the stack, the panel, a way out for a flue. Hookups run to the nearest one of the right kind.
     const c = (HK[o.svc] || HK.cold).color, body = M(s + '_svc', c, 0.5, 0.2);
     if (o.svc === 'power') { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_box', '#8d929c', 0.6, 0.4), s + '_box'); B(g, o.w * 0.5, o.h * 0.12, o.d * 0.2, 0, o.h * 0.8, o.d / 2, body, s + '_mark'); }
@@ -1299,7 +1301,7 @@ function restZ(o) {
 }
 function obstacles(exceptId) {
   const me = state.objects.find(o => o.id === exceptId), mine = me ? members(me) : [], list = fixedObst(moldInset(mine)), skip = new Set(me ? mine.map(m => m.id) : [exceptId]);
-  for (const o of state.objects) if (!skip.has(o.id) && o.type !== 'clearance' && o.type !== 'service' && o.type !== 'person' && o.type !== 'curtain' && o.type !== 'pendant' && !doorWall(o) && objVisible(o)) list.push(footprint(o));
+  for (const o of state.objects) if (!skip.has(o.id) && o.type !== 'clearance' && o.type !== 'service' && o.type !== 'powerstrip' && o.type !== 'person' && o.type !== 'curtain' && o.type !== 'pendant' && !doorWall(o) && objVisible(o)) list.push(footprint(o));
   return list;
 }
 function fmt(inch) {
@@ -1389,13 +1391,20 @@ function setView(v, instant) {
 function frameSelection() {
   let box;
   const o = sel();
-  if (o) box = new THREE.Box3().setFromObject(objGroups.get(o.id));
+  if (o) { box = new THREE.Box3(); for (const m of members(o)) { const g = objGroups.get(m.id); if (g) box.expandByObject(g); } }
+  else if (state.sel?.kind === 'hookup') { const r = hk.runs.find(q => q.id === state.sel.id); box = new THREE.Box3(); if (r) for (const p of r.pts) box.expandByPoint(toW(p.x, p.y, p.z)); if (box.isEmpty()) box.setFromObject(shellRoot); }
   else if (state.sel?.kind === 'shell' || state.sel?.kind === 'fixture') box = new THREE.Box3().setFromObject(nodes.get(state.sel.id).obj);
   else box = new THREE.Box3().setFromObject(shellRoot);
   const c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
   if (state.view === 'persp') {
-    const dir = persp.position.clone().sub(controls.target).normalize();
-    tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * 1.25 + 0.3)), q0: controls.target.clone(), q1: c };
+    const dist = r / Math.tan(persp.fov * D2R / 2) * 1.25 + 0.3, now = persp.position.clone().sub(controls.target).normalize();
+    // look from the current side if nothing stands in the way; otherwise from the nearest side that is clear (furniture only: walls fold away)
+    const own = new Set(); if (o) for (const m of members(o)) objGroups.get(m.id)?.traverse(q => own.add(q));
+    const blockers = []; objRoot.traverse(q => { if (q.isMesh && !own.has(q) && shown(q)) blockers.push(q); });
+    const rc = new THREE.Raycaster(), clear = d => { rc.set(c, d); rc.far = dist; return !rc.intersectObjects(blockers, false).length; };
+    let dir = now; if (!clear(now)) { const cands = []; for (const el of [0.6, 0.95, 1.3]) for (let k = 0; k < 12; k++) { const az = k * Math.PI / 6; cands.push(new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el))); }
+      cands.sort((p, q) => q.dot(now) - p.dot(now)); dir = cands.find(clear) || new THREE.Vector3(0, 1, 0); }
+    tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.clone().multiplyScalar(dist)), q0: controls.target.clone(), q1: c };
   } else { ortho.zoom = Math.max(0.3, orthoHalf / (r * 1.3)); ortho.updateProjectionMatrix(); const d = ortho.position.clone().sub(controls.target); controls.target.copy(c); ortho.position.copy(c).add(d); }
 }
 
@@ -1830,6 +1839,7 @@ function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kin
   return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
     <button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>
     <i class="ph ${icon}"></i><span class="nm">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}
+    ${['object', 'shell', 'fixture', 'group', 'hookup'].includes(kind) ? `<button class="x foc" data-act="focus" title="Focus: move the camera to frame this" aria-label="Focus on this"><i class="ph ph-crosshair-simple"></i></button>` : ''}
     ${lock === undefined ? '<span class="x ghost"></span>' : `<button class="x${lock ? '' : ' off'}" data-act="lock" title="${lock ? 'Unlock' : 'Lock'}" aria-label="${lock ? 'Unlock' : 'Lock'}">${lock ? ICO.lock : ICO.lockOpen}</button>`}
     ${eye === undefined ? '<span class="x ghost"></span>' : `<button class="x${eye ? '' : ' off'}" data-act="eye" title="${eye ? 'Hide' : 'Show'}" aria-label="${eye ? 'Hide' : 'Show'}">${eye ? ICO.eye : ICO.eyeOff}</button>`}
   </div>`;
@@ -1872,6 +1882,12 @@ function renderTree() {
 TREE.addEventListener('click', e => {
   const r = e.target.closest('.tr'); if (!r) return;
   const id = r.dataset.id, kind = r.dataset.kind, act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'focus') { // select it, then frame it
+    if (kind === 'group') { const path = id.slice(4), first = state.objects.find(o => o.group === path) || state.objects.find(o => inGroup(o, path)); if (!first) return; state.groupMove = path.includes(SEP) ? 'inner' : true; state.sel = { kind: 'object', id: first.id }; }
+    else { state.sel = { kind, id }; if (kind === 'object') state.partSel = null; }
+    if (state.hidden[id]) { state.hidden[id] = false; applyVisibility(); commit(); }
+    rebuildMeasures(); applyVisibility(); renderAll(); frameSelection(); return;
+  }
   if (act === 'car' && kind === 'folder') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
   if (kind === 'group' && act === 'car') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
   if (kind === 'group' && !act) { // a group row selects the group through its first piece
@@ -2146,6 +2162,7 @@ INS.addEventListener('click', e => {
   else if (a === 'sIn') { scan.xf.s = +(scan.xf.s / 39.3701).toFixed(5); applyScanXf(); centerScan(); renderInspector(); }
   else if (a[0] === 'k' && sketchAct(a)) {}
   else if (a === 'hkCsv') hookCsv();
+  else if (a === 'hkSuggest' && o) hookSuggest(o);
   else if (a === 'hkSeed') hookSeed(true);
   else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
 });
@@ -2977,13 +2994,14 @@ const PORTS = {
   sink_cabinet: [{ k: 'cold', u: 0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'hot', u: -0.06, b: 0.45, z: 18, size: '1/2' }, { k: 'drain', u: 0, b: 0.45, z: 16, size: '1-1/2' }],
   // a portable dishwasher lives on hoses: supply and drain both go to the sink tap, and it plugs in. Tick 'built in' on the object for fixed pipework instead.
   dishwasher: [{ k: 'hot', u: -0.3, b: 0.45, z: 3, size: '3/8', hose: 'hoseLen' }, { k: 'drain', u: 0.3, b: 0.45, z: 3, size: '1-1/2', note: '5/8 in hose to the sink tailpiece or a standpipe', hose: 'hoseLen' }, { k: 'power', u: 0, b: 0.45, z: 3, amps: 10, hose: 'cordLen' }],
-  fridge: [{ k: 'power', u: 0, b: 0.5, z: 6, amps: 6 }, { k: 'cold', u: 0.3, b: 0.5, z: 6, size: '1/4', opt: true, note: 'ice maker line' }],
+  fridge: [{ k: 'power', u: 0, b: 0.5, z: 6, amps: 6, hose: 'cordLen' }, { k: 'cold', u: 0.3, b: 0.5, z: 6, size: '1/4', opt: true, note: 'ice maker line' }],
   water_heater: [{ k: 'cold', u: -0.25, b: 0, t: 1, size: '3/4' }, { k: 'hot', u: 0.25, b: 0, t: 1, size: '3/4', src: true }, { k: 'gas', u: 0, b: -0.5, z: 10, btu: 40000 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 3, draft: 'natural' }],
   tankless: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 4, note: 'Category III stainless vent' }],
   tankless_c: [{ k: 'cold', u: 0.25, b: 0.2, z: 0, size: '3/4' }, { k: 'hot', u: -0.25, b: 0.2, z: 0, size: '3/4', src: true }, { k: 'gas', u: 0, b: 0.2, z: 0, btu: 160000 }, { k: 'power', u: 0.4, b: 0.3, z: 2, amps: 1 }, { k: 'vent', u: 0, b: 0.15, t: 1, dia: 2, note: 'PVC vent, condensing' }, { k: 'drain', u: -0.4, b: 0.2, z: 0, size: '1/2', note: 'condensate, needs a neutraliser' }],
   range_hood: [{ k: 'power', u: 0.3, b: 0.3, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
   hood_island: [{ k: 'power', u: 0.3, b: 0.2, t: 1, amps: 3 }, { k: 'vent', u: 0, b: 0, t: 1, dia: 6 }],
   pendant: [{ k: 'power', u: 0, b: 0, t: 1, amps: 1 }],
+  powerstrip: [{ k: 'power', u: -0.5, b: 0, t: 0.5, amps: 0, hose: 'cordLen', strip: true }], // its own cord goes to a wall outlet; things with cords plug into it
 };
 const HOSE_DEF = { hoseLen: 60, cordLen: 72 }; // inches, until the real ones are measured
 const GAS_CFH = { '1/2': [172, 118, 95, 81, 72, 65, 60, 56, 52, 50], '3/4': [360, 247, 199, 170, 151, 137, 126, 117, 110, 104], '1': [678, 466, 374, 320, 284, 257, 237, 220, 207, 195], '1-1/4': [1390, 957, 768, 657, 583, 528, 486, 452, 424, 400] }; // thousand BTU/h by 10 ft steps of run, low-pressure natural gas, steel pipe
@@ -3056,25 +3074,34 @@ function hookSize(r, pt) { // what to buy, by rule of thumb
   if (r.kind === 'drain') return { size: pt.size + ' in', detail: `falls ${(r.fall * 12).toFixed(2)} in per ft` + (pt.note ? ', ' + pt.note : '') };
   return { size: pt.size + ' in', detail: pt.note || '' };
 }
-const hookMats = {}, HK_CYL = new THREE.CylinderGeometry(1, 1, 1, 10), HK_BALL = new THREE.SphereGeometry(1, 10, 8);
-function hookMat(kind, on) { const key = kind + (on ? '+' : '') + hk.wall; if (!hookMats[key]) { const c = srgb(kind === 'short' ? '#ff2d55' : HK[kind].color); hookMats[key] = new THREE.MeshStandardMaterial({ name: 'hookup_' + kind, color: c, roughness: 0.45, metalness: kind === 'vent' || kind === 'gas' ? 0.6 : 0.15, emissive: c, emissiveIntensity: kind === 'short' ? 1 : on ? 0.9 : 0.18, transparent: hk.wall === 'inwall', opacity: hk.wall === 'inwall' ? 0.85 : 1, depthTest: hk.wall !== 'inwall' }); } return hookMats[key]; }
+const HK_TIE = new THREE.BoxGeometry(1.4, 1.4, 1.4), hookMats = {}, HK_CYL = new THREE.CylinderGeometry(1, 1, 1, 10), HK_BALL = new THREE.SphereGeometry(1, 10, 8);
+function hookMat(kind, on) { const key = kind + (on ? '+' : '') + hk.wall; if (!hookMats[key]) { const c = srgb(kind === 'short' ? '#ff2d55' : kind === 'tie' ? '#f4f4f0' : HK[kind].color); hookMats[key] = new THREE.MeshStandardMaterial({ name: 'hookup_' + kind, color: c, roughness: 0.45, metalness: kind === 'vent' || kind === 'gas' ? 0.6 : 0.15, ...(kind === 'tie' ? { emissiveIntensity: 0.5 } : {}), emissive: c, emissiveIntensity: kind === 'short' ? 1 : on ? 0.9 : 0.18, transparent: hk.wall === 'inwall', opacity: hk.wall === 'inwall' ? 0.85 : 1, depthTest: hk.wall !== 'inwall' }); } return hookMats[key]; }
 function hookBuild() {
   hk.rev = sceneRev; hk.runs = []; hk.notes = []; while (hookRoot.children.length) hookRoot.remove(hookRoot.children[0]);
   if (!hk.on) { hookRoot.visible = false; hk.sig = ''; renderTree(); return; } hookRoot.visible = true;
-  const live = state.objects.filter(o => objVisible(o)), opens = hookOpenings(), src = { cold: [], hot: [], drain: [], gas: [], power: [], vent: [] };
+  let flexG = null; const live = state.objects.filter(o => objVisible(o)), opens = hookOpenings(), src = { cold: [], hot: [], drain: [], gas: [], power: [], vent: [] };
   for (const o of live) { if (o.type === 'service' && src[o.svc]) src[o.svc].push({ o, p: { x: o.x, y: o.y, z: (o.z || 0) + o.h / 2 }, name: o.name }); for (const pt of PORTS[o.type] || []) if (pt.src) src[pt.k].push({ o, p: portPos(o, pt), name: o.name }); }
   const missing = new Set();
   for (const o of live) (PORTS[o.type] || []).forEach((pt, i) => {
     if (pt.src) return; if (o.noHook ? o.noHook.includes(pt.k) : pt.opt && !(o.hook || []).includes(pt.k)) return;
     const P = portPos(o, pt);
-    if (pt.hose && !o.builtIn) { // a hose or cord: straight to the tap or the socket, as long as it reaches
-      const cord = pt.hose === 'cordLen', max = o[pt.hose] > 0 ? o[pt.hose] : HOSE_DEF[pt.hose];
-      const ends = cord ? live.filter(q => q.type === 'service' && q.outlet).map(q => ({ name: q.name, p: { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 } })) : live.filter(q => q.type === 'sink_cabinet').map(q => ({ name: q.name + ' tap', p: (() => { const t = portPos(q, { u: 0, b: 0.3, t: 1 }); t.z += 6; return t; })() }));
-      if (!ends.length) { hk.notes.push(cord ? `${o.name} plugs in, and there is no Outlet in the room. Add one from the library.` : `${o.name} runs on hoses to a sink tap, and there is no sink.`); return; }
-      const d3 = q => Math.hypot(q.p.x - P.x, q.p.y - P.y, q.p.z - P.z), to = ends.reduce((a, b) => d3(a) <= d3(b) ? a : b), dist = d3(to), spare = max - dist;
-      const mid = { x: (P.x + to.p.x) / 2, y: (P.y + to.p.y) / 2, z: Math.max(1, Math.min(P.z, to.p.z) - Math.max(0, Math.min(10, spare / 2))) };
-      const r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: [P, mid, to.p], len: dist, bends: 0, fall: 0, hose: true, size: cord ? 'cord' : 'hose',
-        flags: spare < 0 ? [`${cord ? 'The cord' : 'The hose'} is ${fmt(max)} and this is ${fmt(dist)} away: ${fmt(-spare)} short`] : [], detail: `${cord ? 'cord' : 'hose'} ${fmt(max)}, ${spare >= 0 ? fmt(spare) + ' to spare' : 'does not reach'}` };
+    if (pt.hose && !o.builtIn) { // a hose or cord: a set length, run the way a person would run it
+      const cord = pt.hose === 'cordLen', max = o[pt.hose] > 0 ? o[pt.hose] : HOSE_DEF[pt.hose], F = FLEX[cord ? 'cord' : 'hose'];
+      const ends = cord ? live.filter(q => q !== o && ((q.type === 'service' && q.outlet) || (q.type === 'powerstrip' && !pt.strip))).map(q => ({ id: q.id, name: q.name, p: { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 } }))
+        : live.filter(q => q.type === 'sink_cabinet').map(q => ({ id: q.id, name: q.name + ' tap', p: (() => { const t = portPos(q, { u: 0, b: 0.3, t: 1 }); t.z += 6; return t; })() }));
+      if (!ends.length) { hk.notes.push(cord ? `${o.name} plugs in, and there is no outlet${pt.strip ? '' : ' or power strip'} in the room. Add one from the library.` : `${o.name} runs on hoses to a sink tap, and there is no sink.`); return; }
+      const d3 = q => Math.hypot(q.p.x - P.x, q.p.y - P.y, q.p.z - P.z), to = ends.reduce((a, b) => d3(a) <= d3(b) ? a : b);
+      let rt;
+      if (hk.flex === 'straight') { const dist = d3(to), sp = max - dist; rt = { pts: [P, { x: (P.x + to.p.x) / 2, y: (P.y + to.p.y) / 2, z: Math.max(1, Math.min(P.z, to.p.z) - Math.max(0, Math.min(10, sp / 2))) }, to.p], len: dist, steps: [{ kind: 'straight across', len: dist }], bends: 0, ties: [] }; }
+      else { flexG = flexG || flexGraph(live, opens, hk.flex === 'hug'); rt = flexRoute(flexG, P, to.p, F); }
+      const spare = max - rt.len, what = cord ? 'cord' : 'hose', turns = spare / (Math.PI * F.coil);
+      const r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, toId: to.id, amps: pt.amps || 0, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, fall: 0, hose: true, size: what, lenKey: pt.hose, max, spare, ties: rt.ties, flex: F,
+        flags: spare < 0 ? [`The ${what} is ${fmt(max)} and this route needs ${fmt(rt.len)}: ${fmt(-spare)} short`] : [],
+        path: rt.steps.map(q => `${q.kind}${q.name ? ' of ' + q.name : ''} ${fmt(q.len)}`).join(' → ') };
+      r.coil = spare > 2 && hk.spare !== 'none' ? { at: hk.spare === 'coilS' ? 'S' : 'A', dia: F.coil, turns } : null;
+      const wallT = rt.ties.filter(t => t.wall).length;
+      r.detail = `${what} ${fmt(max)}, ${spare >= 0 ? fmt(spare) + ' spare' : 'does not reach'}` + (rt.ties.length ? ` · ${rt.ties.length} fixings (${wallT} wall clips, ${rt.ties.length - wallT} ties or stick-on clips)` : '')
+        + (spare > 2 ? hk.spare === 'none' ? ' · spare left loose' : turns >= 1 ? ` · spare coiled in ${turns.toFixed(1)} turns of ${fmt(F.coil)}, strapped at the ${r.coil.at === 'A' ? o.name : to.name} end` : ` · spare taken up as one slack loop at the ${r.coil.at === 'A' ? o.name : to.name} end` : '');
       hk.runs.push(r); return;
     }
     const cands = src[pt.k].filter(q => q.o !== o && !(pt.k === 'power' && q.o.outlet && pt.amps > 12)); if (!cands.length) { missing.add(pt.k); return; }
@@ -3082,16 +3109,21 @@ function hookBuild() {
     const rt = hookRoute(P, to.p, pt.k, opens), r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, flags: rt.flags, fall: rt.fall };
     Object.assign(r, hookSize(r, pt)); hk.runs.push(r);
   });
+  for (const st of live.filter(q => q.type === 'powerstrip')) { const load = hk.runs.filter(r => r.toId === st.id && r.spare >= 0).reduce((a, r) => a + r.amps, 0), own = hk.runs.find(r => r.objId === st.id); if (own) { own.detail += ` · carries ${load} A`; if (load > 12) own.flags.push(`${load} A on one strip: over the 12 A a 15 A strip should carry all day`); } }
   for (const k of missing) hk.notes.push(`No ${HK[k].name.toLowerCase()} point in the room, so nothing that needs it is connected. Add one from the library.`);
   for (const r of hk.runs) {
     if (state.hidden[r.id] || state.hidden['f-hook'] || !hk.show[r.kind]) continue;
-    const on = state.sel?.kind === 'hookup' && state.sel.id === r.id, mat = r.hose && r.flags.length ? hookMat('short', on) : hookMat(r.kind, on), rad = HK[r.kind].r * (on ? 1.35 : 1) * K, g = new THREE.Group(); g.name = r.id; g.renderOrder = 3;
+    const on = state.sel?.kind === 'hookup' && state.sel.id === r.id, mat = r.hose && r.flags.length ? hookMat('short', on) : hookMat(r.kind, on), rad = (r.hose ? r.flex.dia / 2 + 0.08 : HK[r.kind].r) * (on ? 1.35 : 1) * K, g = new THREE.Group(); g.name = r.id; g.renderOrder = 3;
     r.pts.forEach((p, i) => { const w = toW(p.x, p.y, p.z), b = new THREE.Mesh(HK_BALL, mat); b.position.copy(w); b.scale.setScalar(rad * 1.12); b.raycast = () => {}; g.add(b);
       if (!i) return; const a = toW(r.pts[i - 1].x, r.pts[i - 1].y, r.pts[i - 1].z), dir = w.clone().sub(a), L = dir.length(); if (L < 1e-5) return;
       const c = new THREE.Mesh(HK_CYL, mat); c.position.copy(a).add(w).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); c.scale.set(rad, L, rad); c.raycast = () => {}; g.add(c); });
+    if (r.hose) { // the spare coiled at one end, and the points where the run is fixed
+      if (r.coil) { const E = r.coil.at === 'A' ? r.pts[0] : r.pts[r.pts.length - 1], t = new THREE.Mesh(new THREE.TorusGeometry(r.coil.dia / 2 * K, r.flex.dia / 2 * K * Math.min(3, Math.max(1, r.coil.turns)), 8, 28), mat); t.position.copy(toW(E.x, E.y, Math.max(r.coil.dia / 2 + 1, E.z - r.coil.dia / 2 - 1))); t.raycast = () => {}; g.add(t); }
+      if (hk.ties) for (const t of r.ties) { const m = new THREE.Mesh(HK_TIE, hookMat('tie', false)); m.position.copy(toW(t.x, t.y, t.z)); m.scale.setScalar((t.wall ? 0.9 : 0.7) * K); m.raycast = () => {}; g.add(m); }
+    }
     hookRoot.add(g);
   }
-  const sig = hk.wall + JSON.stringify(hk.show) + hk.notes.length + hk.runs.map(r => r.id + Math.round(r.len) + r.bends + r.size + r.flags.length + (state.hidden[r.id] ? 'h' : '')).join('|');
+  const sig = hk.wall + hk.flex + hk.spare + hk.ties + JSON.stringify(hk.show) + hk.notes.length + hk.runs.map(r => r.id + Math.round(r.len) + r.bends + r.size + r.flags.length + (state.hidden[r.id] ? 'h' : '')).join('|');
   if (sig !== hk.sig) { hk.sig = sig; renderTree(); if (!state.sel || state.sel.kind === 'hookup') renderInspector(); }
 }
 let hkSelWas = null;
@@ -3104,12 +3136,12 @@ function hookFrame() {
 }
 function hookReach() { // while a thing on hoses is selected or being moved, say whether each hose still reaches
   if (!hk.on) return; const o = sel(); if (!o) return;
-  hk.runs.forEach((r, i) => { if (r.hose && r.objId === o.id && !state.hidden[r.id]) { const m = r.pts[1]; lbl('reach' + i, toW(m.x, m.y, m.z), r.flags.length ? (r.size === 'cord' ? 'Cord ' : 'Hose ') + fmt(r.len - (o[r.size === 'cord' ? 'cordLen' : 'hoseLen'] || HOSE_DEF[r.size === 'cord' ? 'cordLen' : 'hoseLen'])) + ' short' : fmt((o[r.size === 'cord' ? 'cordLen' : 'hoseLen'] || HOSE_DEF[r.size === 'cord' ? 'cordLen' : 'hoseLen']) - r.len) + ' spare', r.flags.length ? '' : 'acc'); } });
+  hk.runs.forEach((r, i) => { if (r.hose && r.objId === o.id && !state.hidden[r.id]) { const m = r.pts[Math.floor(r.pts.length / 2)]; lbl('reach' + i, toW(m.x, m.y, m.z), r.spare < 0 ? (r.size === 'cord' ? 'Cord ' : 'Hose ') + fmt(-r.spare) + ' short' : fmt(r.spare) + ' spare', r.spare < 0 ? '' : 'acc'); } });
 }
 function hookSeed(force) { // a starter set of service points, so there is something to connect to; they are ordinary objects to drag to where the real ones are
   if (!force && state.objects.some(o => o.type === 'service')) return false;
   const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (!state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
-  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 }); mk('Outlet', { x: 62, y: ROOM.d - 1, z: 44 });
+  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 }); mk('Outlet', { x: 36, y: ROOM.d - 1, z: 44 });
   syncAllObjects(); applyVisibility(); commit(); return true;
 }
 function hookToggle(on) {
@@ -3121,17 +3153,20 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
   const S = state.sel;
   if (S?.kind === 'hookup') { const r = hk.runs.find(q => q.id === S.id); if (!r) return '';
     return `<div class="sec"><div class="sec-h"><i class="ph ${HK_ICON[r.kind]}"></i>${HK[r.kind].name} run</div>
-      <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>
+      <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>${r.path ? `<p class="hint" style="font-size:12px;margin:6px 0 0"><b>How to run it:</b> ${esc(r.path)}</p>` : ''}
       ${r.flags.map(f => `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
       <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">The route follows the walls and redraws when anything moves. Sizes are rule-of-thumb figures for planning.</p></div>`; }
   if (S?.kind === 'object') { const o = sel(), ps = o && (PORTS[o.type] || []).filter(p => !p.src); if (!ps || !ps.length) return '';
-    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1)}${num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1)}</div><p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${ps.some(p => p.hose === 'hoseLen') ? num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1) : ''}${ps.some(p => p.hose === 'cordLen') ? num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1) : ''}</div>${o.type === 'powerstrip' ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkSuggest"><i class="ph ph-magic-wand"></i>Find the best spot for it</button></div>' : ''}<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
   if (S || !hk.on) return '';
   const tot = {}; for (const r of hk.runs) { const t = tot[r.kind] || (tot[r.kind] = { n: 0, len: 0, bends: 0 }); t.n++; t.len += r.len; t.bends += r.bends; }
   const warn = hk.runs.filter(r => r.flags.length).length;
   return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>
     <dl class="readout">${Object.keys(HK).map(k => `<dt><label class="chk" style="margin:0"><input type="checkbox" data-k="hk_show_${k}"${hk.show[k] ? ' checked' : ''}><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${HK[k].color};margin-right:6px"></span>${HK[k].name}</label></dt><dd>${tot[k] ? tot[k].n + ' · ' + fmt(tot[k].len) : 'none'}</dd>`).join('')}</dl>
     <div class="field"><label for="i_hkwall">Runs go</label><select class="input" id="i_hkwall" data-k="hk_wall"><option value="surface"${hk.wall === 'surface' ? ' selected' : ''}>On the wall surface (exposed)</option><option value="inwall"${hk.wall === 'inwall' ? ' selected' : ''}>Inside the walls</option></select></div>
+    <div class="field"><label for="i_hkflex">Cords and hoses run</label><select class="input" id="i_hkflex" data-k="hk_flex">${[['hug', 'Hugging edges, least in view'], ['walls', 'Along the walls and trim'], ['straight', 'Straight across (shortest)']].map(([v, t]) => `<option value="${v}"${hk.flex === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="field"><label for="i_hkspare">Spare length</label><select class="input" id="i_hkspare" data-k="hk_spare">${[['coilA', 'Coiled and strapped at the appliance'], ['coilS', 'Coiled and strapped at the outlet or tap'], ['none', 'Left loose']].map(([v, t]) => `<option value="${v}"${hk.spare === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+    <label class="chk"><input type="checkbox" data-k="hk_ties"${hk.ties ? ' checked' : ''}>Show where to fix them</label>
     ${warn ? `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${warn} run${warn === 1 ? ' has' : 's have'} a problem. They are dimmed in the list.</p>` : ''}
     ${hk.notes.map(n => `<p class="hint" style="font-size:12px;margin:6px 0 0;opacity:.8">${esc(n)}</p>`).join('')}
     <div class="btnrow"><button class="btn btn-secondary" data-a="hkCsv"><i class="ph ph-table"></i>Schedule (CSV)</button><button class="btn btn-secondary" data-a="hkSeed"><i class="ph ph-plus"></i>Starter points</button></div></div>`;
@@ -3139,23 +3174,80 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
 function hookField(k, el) {
   if (k === 'hk_built') { const o = sel(); if (o) { o.builtIn = el.checked; commit(); renderInspector(); } return; }
   if (k.startsWith('hk_len_')) { const o = sel(), v = parseFloat(el.value); if (o && v > 0) { o[k.slice(7)] = v; sceneRev++; el.addEventListener('change', () => commit(), { once: true }); } return; }
-  if (k === 'hk_wall') hk.wall = el.value; else if (k.startsWith('hk_show_')) hk.show[k.slice(8)] = el.checked;
+  if (k === 'hk_wall') hk.wall = el.value; else if (k === 'hk_flex') hk.flex = el.value; else if (k === 'hk_spare') hk.spare = el.value; else if (k === 'hk_ties') hk.ties = el.checked; else if (k.startsWith('hk_show_')) hk.show[k.slice(8)] = el.checked;
   else if (k.startsWith('hk_port_')) { const o = sel(), kind = k.slice(8); if (!o) return; const ps = (PORTS[o.type] || []).filter(p => !p.src);
     const offNow = new Set(o.noHook || ps.filter(p => p.opt && !(o.hook || []).includes(p.k)).map(p => p.k)); if (el.checked) offNow.delete(kind); else offNow.add(kind); o.noHook = [...offNow]; delete o.hook; commit(); return; }
-  try { localStorage.setItem('reno-layout-editor:hookups', JSON.stringify({ on: hk.on, wall: hk.wall, show: hk.show })); } catch (e) {}
-  hk.rev = -1;
+  try { localStorage.setItem('reno-layout-editor:hookups', JSON.stringify({ on: hk.on, wall: hk.wall, show: hk.show, flex: hk.flex, spare: hk.spare, ties: hk.ties })); } catch (e) {}
+  hk.rev = -1; hk.sig = '';
 }
 function hookCsv() {
   const q = v => '"' + String(v).replace(/"/g, '""') + '"', rows = [['Trade', 'From', 'To', 'Length (in)', 'Length (ft)', 'Bends', 'Size', 'Basis', 'Notes']];
-  for (const r of hk.runs) rows.push([HK[r.kind].name, r.from, r.to, r.len.toFixed(1), (r.len / 12).toFixed(1), r.bends, r.size, r.detail || '', r.flags.join('; ')]);
+  for (const r of hk.runs) rows.push([HK[r.kind].name, r.from, r.to, r.len.toFixed(1), (r.len / 12).toFixed(1), r.bends, r.size, (r.detail || '') + (r.path ? ' | ' + r.path : ''), r.flags.join('; ')]);
   dl(new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' }), 'm00v-hookup-schedule.csv'); toast('Saved the hookup schedule: ' + hk.runs.length + ' runs');
 }
 function initHooks() {
   $('#tSnap').insertAdjacentHTML('beforebegin', '<button class="tb" id="bHook" title="Hookups: connect every appliance to water, drain, gas, power and flue, routed round the walls"><i class="ph ph-plugs-connected"></i><span class="tl">Hookups</span></button>');
   $('#bHook').addEventListener('click', e => { e.stopPropagation(); hookToggle(!hk.on); });
-  try { const d = JSON.parse(localStorage.getItem('reno-layout-editor:hookups') || 'null'); if (d) { hk.wall = d.wall === 'inwall' ? 'inwall' : 'surface'; Object.assign(hk.show, d.show || {}); if (d.on) { hk.on = true; $('#bHook').classList.add('on'); } } } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem('reno-layout-editor:hookups') || 'null'); if (d) { if (d.flex) hk.flex = d.flex; if (d.spare) hk.spare = d.spare; if (d.ties === false) hk.ties = false; hk.wall = d.wall === 'inwall' ? 'inwall' : 'surface'; Object.assign(hk.show, d.show || {}); if (d.on) { hk.on = true; $('#bHook').classList.add('on'); } } } catch (e) {}
 }
 initHooks();
+
+
+// ---------- flexible runs: cords and hoses, run the way a person would run them ----------
+// A cord or hose has a set length. It follows edges that are already there: the foot of the wall, the trim, the ceiling line, room
+// corners, and the legs and rims of furniture. Each kind of edge has a price for how much it shows; the run takes the cheapest way,
+// then says where to fix it, and what to do with the length left over. Doorways are crossed overhead, never along the floor.
+const FLEX = { cord: { dia: 0.35, bend: 1.4, clip: 16, coil: 5 }, hose: { dia: 0.8, bend: 4.5, clip: 26, coil: 10 } }; // inches: thickness, tightest bend, spacing of fixings, coil across
+const FLEX_SKIP = new Set(['service', 'door', 'window', 'curtain', 'clearance', 'person', 'pendant', 'powerstrip']);
+function flexGraph(live, opens, withObjects) {
+  const N = [], A = [], d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const add = (x, y, z, wall) => { N.push({ x, y, z, wall: !!wall }); A.push([]); return N.length - 1; };
+  const link = (a, b, f, kind, name) => { const d = d3(N[a], N[b]); if (d < 1e-4) return; A[a].push([b, d * f, d, kind, name]); A[b].push([a, d * f, d, kind, name]); };
+  const solid = live.filter(o => !FLEX_SKIP.has(o.type)), feet = solid.map(o => ({ o, f: footprint(o) }));
+  const st = new Set(); PE.forEach(e => st.add(+e.s0.toFixed(2))); for (let q = 0; q < PL; q += 12) st.add(q); for (const op of opens) if (op.door) { st.add(+pmod(op.s0 - 2).toFixed(2)); st.add(+pmod(op.s1 + 2).toFixed(2)); }
+  const ss = [...st].sort((a, b) => a - b), corner = q => PE.some(e => Math.abs(e.s0 - q) < 0.02), inDoor = q => opens.some(op => op.door && pmod(q - op.s0 + 1) <= op.s1 - op.s0 + 2);
+  const LV = [[0.6, 1, 'along the foot of the wall'], [49.6, 1.6, 'along the top of the trim'], [119, 1.9, 'along the ceiling line']], idx = [];
+  ss.forEach((q, i) => { const p = perimAt(q), x = p.x + p.nx * 0.6, y = p.y + p.ny * 0.6, hid = feet.some(({ f }) => x > f.minX - 4 && x < f.maxX + 4 && y > f.minY - 4 && y < f.maxY + 4);
+    idx[i] = LV.map(l => add(x, y, l[0], true)); N[idx[i][0]].hid = hid; N[idx[i][0]].floor = true;
+    for (let l = 0; l < 2; l++) link(idx[i][l], idx[i][l + 1], corner(q) ? 1.15 : inDoor(q) ? 9 : hid && l === 0 ? 1 : 2.3, corner(q) ? 'up the corner' : hid ? 'up the wall behind the furniture' : 'up the open wall'); });
+  ss.forEach((q, i) => { const j = (i + 1) % ss.length, mid = pmod(q + pmod(ss[j] - q) / 2), door = inDoor(mid);
+    LV.forEach((l, k) => { if (door && k < 2) return; link(idx[i][k], idx[j][k], l[1] * (k === 0 && N[idx[i][0]].hid && N[idx[j][0]].hid ? 0.6 : 1), door ? 'over the doorway at the ceiling line' : l[2]); }); });
+  const floorIdx = idx.map(r => r[0]), tops = [];
+  if (withObjects) for (const o of solid) { const z0 = (o.z || 0) + 0.4, z1 = (o.z || 0) + o.h, c = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([u, b]) => portPos(o, { u, b, z: 0 }));
+    const bot = c.map(p => add(p.x, p.y, z0)), top = c.map(p => add(p.x, p.y, z1));
+    for (let i = 0; i < 4; i++) { link(bot[i], bot[(i + 1) % 4], 1.1, 'round the foot', o.name); link(top[i], top[(i + 1) % 4], 2, 'along the top edge', o.name); link(bot[i], top[i], 1.15, 'down the leg', o.name); tops.push({ i: top[i], o }); }
+    if ((o.z || 0) < 2) for (const b of bot) { let best = -1, bd = 1e9; for (const f of floorIdx) { const d = d3(N[b], N[f]); if (d < bd) { bd = d; best = f; } } if (bd <= 60) link(b, best, bd <= 6 ? 1 : 3, bd <= 6 ? 'to the wall' : 'across the floor (tape it down or cover it)'); }
+    o._bot = bot; }
+  if (withObjects) for (const o of solid) if ((o.z || 0) >= 2) for (const b of o._bot) { let best = null, bd = 30; for (const t of tops) if (t.o !== o && Math.abs(N[t.i].z - (o.z || 0)) < 2.5) { const d = d3(N[b], N[t.i]); if (d < bd) { bd = d; best = t; } } if (best) link(b, best.i, 1.3, 'across the top', best.o.name); }
+  for (const o of solid) delete o._bot;
+  return { N, A, add, link, d3, floorIdx };
+}
+function flexAttach(g, P) { const i = g.add(P.x, P.y, P.z), near = g.N.map((n, j) => [g.d3(n, P), j]).filter(q => q[1] !== i).sort((a, b) => a[0] - b[0]).slice(0, 6); for (const [, j] of near) g.link(i, j, 2.4, 'free through the air'); return i; }
+function flexDijkstra(g, src) { const n = g.N.length, cost = new Float64Array(n).fill(Infinity), len = new Float64Array(n), prev = new Int32Array(n).fill(-1), pe = new Array(n), done = new Uint8Array(n); cost[src] = 0;
+  for (;;) { let u = -1, b = Infinity; for (let i = 0; i < n; i++) if (!done[i] && cost[i] < b) { b = cost[i]; u = i; } if (u < 0) break; done[u] = 1;
+    for (const e of g.A[u]) if (cost[u] + e[1] < cost[e[0]]) { cost[e[0]] = cost[u] + e[1]; len[e[0]] = len[u] + e[2]; prev[e[0]] = u; pe[e[0]] = e; } }
+  return { cost, len, prev, pe }; }
+function flexRoute(g, P, Q, F) {
+  const a = flexAttach(g, P), b = flexAttach(g, Q); g.link(a, b, 9, 'straight through the air');
+  const r = flexDijkstra(g, a), ids = [], steps = [], ties = []; for (let u = b; u >= 0; u = r.prev[u]) ids.unshift(u);
+  for (let i = 1; i < ids.length; i++) { const e = r.pe[ids[i]], last = steps[steps.length - 1]; if (last && last.kind === e[3] && last.name === e[4]) last.len += e[2]; else steps.push({ kind: e[3], name: e[4], len: e[2] });
+    const p0 = g.N[ids[i - 1]], p1 = g.N[ids[i]], free = e[3].includes('air'), wall = p0.wall && p1.wall;
+    if (!free) { const n = Math.max(1, Math.round(e[2] / F.clip)); for (let k = (i === 1 ? 1 : 0); k < n; k++) { const t = k / n; ties.push({ x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t, z: p0.z + (p1.z - p0.z) * t, wall }); } } }
+  const pts = ids.map(i => ({ x: g.N[i].x, y: g.N[i].y, z: g.N[i].z })); let bends = 0;
+  for (let i = 2; i < pts.length; i++) { const u = [pts[i - 1].x - pts[i - 2].x, pts[i - 1].y - pts[i - 2].y, pts[i - 1].z - pts[i - 2].z], w = [pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z], lu = Math.hypot(...u), lw = Math.hypot(...w); if (lu && lw && (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (lu * lw) < 0.985) bends++; }
+  return { pts, len: r.len[b] + bends * F.bend * 0.43, steps, bends, ties }; // a bend of radius r uses a little more than the square corner drawn
+}
+function hookSuggest(o) { // try the strip at every wall foot and every furniture corner; keep the spot where the most cords reach and the least shows
+  const live = state.objects.filter(q => objVisible(q)), opens = hookOpenings(), g = flexGraph(live.filter(q => q !== o), opens, true), cands = g.N.map((n, i) => i);
+  const users = []; for (const q of live) if (q !== o && !q.builtIn) for (const pt of PORTS[q.type] || []) if (pt.hose === 'cordLen' && !pt.strip) users.push({ q, p: portPos(q, pt), max: q.cordLen > 0 ? q.cordLen : HOSE_DEF.cordLen });
+  const outs = live.filter(q => q.type === 'service' && q.outlet); if (!outs.length) { toast('There is no wall outlet to plug the strip into. Add an Outlet first.'); return; } if (!users.length) { toast('Nothing in the room has a cord to plug in.'); return; }
+  const own = o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, dU = users.map(u => flexDijkstra(g, flexAttach(g, u.p))), dO = outs.map(q => flexDijkstra(g, flexAttach(g, { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 })));
+  let best = null; for (const i of cands) { let oc = Infinity, ol = Infinity; for (const d of dO) if (d.cost[i] < oc) { oc = d.cost[i]; ol = d.len[i]; } if (ol > own) continue;
+    let reach = 0, cost = oc; dU.forEach((d, k) => { if (d.len[i] <= users[k].max) { reach++; cost += d.cost[i]; } }); if (!best || reach > best.reach || (reach === best.reach && cost < best.cost)) best = { i, reach, cost }; }
+  if (!best || !best.reach) { toast('No spot lets the strip reach an outlet and anything with a cord. A longer cord or another outlet is needed.'); return; }
+  const n = g.N[best.i]; o.x = +n.x.toFixed(1); o.y = +n.y.toFixed(1); o.z = n.z < 2 ? 0 : +n.z.toFixed(1); syncObj(o); commit(); renderAll();
+  toast(`Strip placed: ${best.reach} of ${users.length} cord${users.length === 1 ? '' : 's'} reach it from here${best.reach < users.length ? '. The rest need a longer cord or a second strip' : ''}.`);
+}
 
 // ---------- boot ----------
 state.objects.forEach(syncObj);
