@@ -15,25 +15,29 @@ Every movement you make is a little piece of you lost.
 Meat is protein, protein is muscle, muscle is strength, and strength what it takes: to hold or push.
 But either way, the only there's only one direction: on.
 
-How much you push is how much you M00V. 
-And M00V lets you hold onto your movements:
-M00V changes muscle strain to muscle gain.  
-You can't push what won't fit, that's just basic science.
+M00V lets you hold onto your movements — M00V changes muscle strain to muscle gain.  
+You can't push what won't fit — that's just basic science...
 
-And basic plumbing.
+...and basic plumbing.
 
-M00V doesn't force you to adjust to inadequate plumbing. 
-We let you know the exact size of your pipes, and take back control of your life.
-So that you can eat more meat.  
+It's simple — never waste a push again.
+Turn your push into a M00V and take back control.
+We let you know the exact size of your pipes. 
+We let you make those pipes bigger.
 
-And push even harder.
+So that you can eat more meat.
+So that you can push.
 
-Because m00v isn't just another BM tracking app:
+Harder. 
+Faster. 
+Bigger.
+
+Because m00v isn't just another BM tracking app —
 it's a GLOBAL MOVEMENT!
 
 And you can be part of it.
 
-Don't just think,  
+Don't just think fast,  
 M00V!
 
 ---
