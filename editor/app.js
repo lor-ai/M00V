@@ -1720,6 +1720,7 @@ stage.addEventListener('dragleave', () => $('#drophint').classList.remove('on'))
 stage.addEventListener('drop', e => {
   e.preventDefault(); $('#drophint').classList.remove('on');
   const tk = e.dataTransfer.getData('text/x-reno-trunk'); if (tk !== '') { trunkUnpack(+tk, planeHit(e, 0)); return; }
+  const mid = e.dataTransfer.getData('text/x-reno-model'); if (mid) { addModel(mid, planeHit(e, 0)); return; }
   const t = e.dataTransfer.getData('text/x-reno-lib');
   if (t) { const p = planeHit(e, 0); addFromLib(/^\d+$/.test(t) ? LIB[+t] : LIB.find(l => l.type === t), p); return; } // by card index: two cards can share a type (power strip, extension cord)
   const f0 = e.dataTransfer.files[0];
@@ -1993,9 +1994,9 @@ function renderInspector(live) {
       ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
       ${o.type === 'hood_island' || (o.type === 'shelf' && !o.half) ? `<div class="btnrow">${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>'}</div>` : ''}
       ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}`;
-    const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}</select></div>
+    const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
-      <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size.</p>`;
+      <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size. A 3D model card keeps the height and takes the model's proportions.</p>`;
     h = `<div class="sec"><div class="sec-h"><i class="ph ph-cards"></i>Card<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
       <input class="input cardname" id="i_name" data-k="name" aria-label="Name" value="${esc(o.name)}">
       <div class="btnrow"><button class="btn btn-secondary" data-a="dup" title="Ctrl D"><i class="ph ph-copy"></i>Duplicate</button>
@@ -2204,7 +2205,7 @@ INS.addEventListener('input', e => {
 INS.addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return;
   if (k === 'm_file') { const f = e.target.files && e.target.files[0]; if (f) setTexFromFile(f); return; }
-  if (k === 'swapDeck') { if (e.target.value !== '') swapFromDeck(+e.target.value); return; }
+  if (k === 'swapDeck') { const v = e.target.value, o = sel(); if (v.startsWith('m:')) { if (o) assignRep(o, v.slice(2)); } else if (v !== '') swapFromDeck(+v); return; }
   const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit();
     // redraw once the focus has moved on, then give it back to the field it moved to, so tabbing from one field to the next keeps what you type
     setTimeout(() => { const ae = document.activeElement, k2 = ae && INS.contains(ae) ? ae.dataset.k : null; renderAll(); if (k2) { const el = INS.querySelector(`[data-k="${k2}"]`); if (el) { el.focus(); if (el.select) el.select(); } } }, 0); }
@@ -2700,7 +2701,10 @@ function trunkUI() {
   trunkDlg.querySelector('#trView').value = trPref.view; trunkDlg.querySelector('#trSize').value = trPref.size; trunkDlg.querySelector('#trSizeL').style.display = trPref.view === 'list' ? 'none' : '';
   trunkDlg.querySelectorAll('[data-ti]').forEach(c => { c.checked = !!trPref.show[c.dataset.ti]; });
   const deck = cardTab === 'deck'; trunkDlg.querySelectorAll('[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === cardTab)); trunkDlg.querySelector('#trFoot').style.display = deck ? 'none' : 'flex'; trunkDlg.querySelector('#trDeckBar').style.display = deck ? 'flex' : 'none';
-  if (deck) { L.innerHTML = LIB.map(deckCard).join(''); return; }
+  if (deck) { const term = (trunkDlg.querySelector('#trFind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
+    L.innerHTML = LIB.map((c, i) => hit(c.name) ? deckCard(c, i) : '').join('') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('');
+    if (!deckIO && 'IntersectionObserver' in window) deckIO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { deckIO.unobserve(e.target); deckQ.push(e.target); deckPump(); } }, { root: L, rootMargin: '80px' });
+    L.querySelectorAll('[data-mi]').forEach(t => { if (!deckPics.has('m:' + t.dataset.mi)) { if (deckIO) deckIO.observe(t); else { deckQ.push(t); deckPump(); } } }); return; }
   L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); }
     return trTile(t, i, pic) + (i === state.trunk.length - 1 ? '' : '');}).join('') : '<p class="note" style="grid-column:1/-1">Empty. Drag something onto the chest or onto this button, or select something and use Store below.</p>';
   trunkDlg.querySelector('#trAll').disabled = !state.trunk.length; const st = trunkDlg.querySelector('#trStash'); st.disabled = !o || o.locked; st.textContent = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) : 'Store the selection';
@@ -2709,20 +2713,34 @@ function trunkOpen(mark) {
   trunkMark = Number.isInteger(mark) ? mark : -1; cardTab = 'trunk';
   if (!trunkDlg) { trunkDlg = document.createElement('div'); trunkDlg.id = 'trPanel'; trunkDlg.className = 'elev-sm';
     trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><div class="seg" style="flex:1"><button class="btn btn-secondary" data-tab="deck"><i class="ph ph-cards"></i>Deck</button><button class="btn btn-secondary" data-tab="trunk"><i class="ph ph-package"></i>Trunk</button></div><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div>
-      <div id="trDeckBar" style="display:none;gap:6px;margin:0 0 8px"></div>
+      <div id="trDeckBar" style="display:none;gap:6px;margin:0 0 8px"><input class="input" id="trFind" placeholder="Find a card" style="flex:1;min-width:0"></div>
       <div class="trv"><label>View <select id="trView"><option value="grid">Grid</option><option value="list">List</option></select></label><label id="trSizeL">Size <input type="range" id="trSize" min="48" max="150" step="2"></label>
         <span style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px">Show ${TR_INFO.map(([k, t]) => `<label><input type="checkbox" data-ti="${k}">${t}</label>`).join('')}</span></div><div id="trList"></div>
       <div id="trFoot" style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-secondary" id="trStash" style="flex:1">Store the selection</button><button class="btn btn-secondary" id="trAll">Unpack all</button></div>`;
     document.body.appendChild(trunkDlg);
     { const bm = $('#bModels'); if (bm) trunkDlg.querySelector('#trDeckBar').appendChild(bm); }
-    trunkDlg.addEventListener('click', e => { const tb = e.target.closest('[data-tab]'), li = e.target.closest('[data-li]'); if (tb) { cardTab = tb.dataset.tab; trunkUI(); return; } if (li) { addFromLib(LIB[+li.dataset.li], null); return; } const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
-    trunkDlg.addEventListener('input', e => { if (e.target.id === 'trView') trPref.view = e.target.value; else if (e.target.id === 'trSize') trPref.size = +e.target.value; else if (e.target.dataset.ti) trPref.show[e.target.dataset.ti] = e.target.checked; else return; trPrefSave(); trunkUI(); });
-    trunkDlg.addEventListener('dragstart', e => { const li = e.target.closest('[data-li]'); if (li) { e.dataTransfer.setData('text/x-reno-lib', li.dataset.li); e.dataTransfer.effectAllowed = 'copy'; return; } const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
+    trunkDlg.addEventListener('click', e => { const tb = e.target.closest('[data-tab]'), li = e.target.closest('[data-li]'); if (tb) { cardTab = tb.dataset.tab; trunkUI(); return; } if (li) { addFromLib(LIB[+li.dataset.li], null); return; } const mi = e.target.closest('[data-mi]'); if (mi) { addModel(mi.dataset.mi); return; } const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
+    trunkDlg.addEventListener('input', e => { if (e.target.id === 'trFind') { trunkUI(); return; } if (e.target.id === 'trView') trPref.view = e.target.value; else if (e.target.id === 'trSize') trPref.size = +e.target.value; else if (e.target.dataset.ti) trPref.show[e.target.dataset.ti] = e.target.checked; else return; trPrefSave(); trunkUI(); });
+    trunkDlg.addEventListener('dragstart', e => { const li = e.target.closest('[data-li]'); if (li) { e.dataTransfer.setData('text/x-reno-lib', li.dataset.li); e.dataTransfer.effectAllowed = 'copy'; return; } const mi = e.target.closest('[data-mi]'); if (mi) { e.dataTransfer.setData('text/x-reno-model', mi.dataset.mi); e.dataTransfer.effectAllowed = 'copy'; return; } const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
   const r = $('#bTrunk').getBoundingClientRect(); trunkDlg.style.display = ''; trunkDlg.style.top = (r.bottom + 8) + 'px'; trunkDlg.style.right = Math.max(8, window.innerWidth - r.right - 120) + 'px'; trunkUI();
 }
 const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
-const deckPics = new Map(); let cardTab = 'trunk'; // the deck and the trunk are one panel of the same cards
-function deckOpen() { trunkOpen(); cardTab = 'deck'; trunkUI(); }
+const deckPics = new Map(), deckDims = new Map(); let deckModels = [], deckIO = null, deckBusy = false; const deckQ = [];
+async function deckRefresh() { try { deckModels = await modelIndex(); } catch (e) { deckModels = []; } if (trunkIsOpen() && cardTab === 'deck') trunkUI(); if (state.sel?.kind === 'object' && !INS.contains(document.activeElement)) renderInspector(); }
+async function deckPump() { // blueprint pictures for model cards, a few at a time, only for cards that are on screen
+  if (deckBusy) return; deckBusy = true;
+  while (deckQ.length) { const t = deckQ.shift(), id = t.dataset.mi; if (!t.isConnected || deckPics.has('m:' + id)) continue;
+    try { const tpl = await ensureModel(id), dm = modelInches(tpl, id); deckDims.set(id, dm); const pic = bpThumb([{ type: 'model', id: 'deckm', name: baseOf(id), src: id, x: 0, y: 0, z: 0, rot: 0, ...dm }]); deckPics.set('m:' + id, pic);
+      if (t.isConnected) { const pc = t.querySelector('.pic'); pc.style.backgroundImage = `url(${pic})`; pc.textContent = ''; const inf = t.querySelector('.inf.sz'); if (inf) inf.textContent = `${fmt(dm.w)} × ${fmt(dm.d)} × ${fmt(dm.h)}`; } }
+    catch (e) { deckPics.set('m:' + id, ''); if (t.isConnected) { t.querySelector('.pic').textContent = '?'; t.title = String(e && e.message || e); } }
+    await new Promise(r => setTimeout(r, 0)); }
+  deckBusy = false;
+}
+function deckModelCard(m) { const sh = trPref.show, pic = deckPics.get('m:' + m.id) || m.thumb || '', dm = deckDims.get(m.id), lines = [];
+  if (sh.size) lines.push(`<span class="inf sz">${dm ? esc(`${fmt(dm.w)} × ${fmt(dm.d)} × ${fmt(dm.h)}`) : ''}</span>`); if (sh.type) lines.push('<span class="inf">3D model</span>'); if (sh.source) lines.push(`<span class="inf">${esc(m.folder)}</span>`);
+  return `<button class="mtile" draggable="true" data-mi="${esc(m.id)}" title="${esc(m.name)} · click to add it at the centre of the view, or drag it into the room"><div class="pic"${pic ? ` style="background-image:url(${pic})"` : ''}>${pic ? '' : '…'}</div><div class="tx">${sh.name ? `<span>${esc(baseOf(m.name))}</span>` : ''}${lines.join('')}</div></button>`; }
+let cardTab = 'trunk'; // the deck and the trunk are one panel of the same cards
+function deckOpen() { trunkOpen(); cardTab = 'deck'; trunkUI(); deckRefresh(); }
 const deckCard = (L, i) => { let pic = deckPics.get(i); if (pic === undefined) { try { const o = { ...L, id: 'deck' + i, x: 0, y: 0, z: 0, rot: 0 }; delete o.icon; pic = bpThumb([o]); } catch (e) { pic = ''; } deckPics.set(i, pic); } return trTile({ name: L.name, items: [L] }, i, pic, true); };
 let trunkMark = -1;
 const TR_INFO = [['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['count', 'Pieces'], ['price', 'Price'], ['source', 'Source']];
@@ -2782,7 +2800,7 @@ function initTrunk() {
     #trPanel #trList { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 76px), 1fr)); gap: 6px; max-height: 52vh; overflow: auto; }
     #trPanel #trList.list { grid-template-columns: 1fr; gap: 2px; } #trPanel .mtile.hl { border-color: var(--color-accent, #8f7cf6); box-shadow: 0 0 0 2px var(--color-accent, #8f7cf6); }
     #trPanel #trList.list .mtile { flex-direction: row; align-items: center; text-align: left; padding: 3px 6px; gap: 8px; } #trPanel #trList.list .pic { width: 34px; flex: none; }
-    #trPanel .mtile .pic { background-color: #0f3466; } #trPanel [data-tab] { flex: 1; justify-content: center; } #trPanel [data-tab].on { border-color: var(--color-accent); color: var(--color-accent-300); } #trPanel .mtile .inf { opacity: .62; font-size: 10px; } #trPanel .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } #trPanel .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #trPanel .mtile .pic { background-color: #0f3466; } #trPanel [data-tab] { flex: 1; justify-content: center; } #trPanel .dhead { grid-column: 1 / -1; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; margin: 8px 0 0; } #trPanel #trList.list .dhead { margin: 6px 0 2px; } #trPanel [data-tab].on { border-color: var(--color-accent); color: var(--color-accent-300); } #trPanel .mtile .inf { opacity: .62; font-size: 10px; } #trPanel .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } #trPanel .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #trPanel .trv { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 8px; font-size: 11px; } #trPanel .trv label { display: inline-flex; gap: 4px; align-items: center; }
     #trPanel .trv select, #trPanel .trv input[type=range] { font: inherit; } #trPanel .trv input[type=range] { width: 84px; }
     #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
@@ -3907,6 +3925,7 @@ try { initTrunk(); } catch (e) { console.warn('Trunk unavailable:', e && e.messa
 try { initStudy(); } catch (e) { console.warn('Light study unavailable:', e && e.message); }
 try { initStyles(); } catch (e) { console.warn('Render styles unavailable:', e && e.message); }
 try { modelBrowser = initModelBrowser(); } catch (e) { console.warn('Model browser unavailable:', e && e.message); }
+try { deckRefresh(); const md = document.getElementById('mdlg'); if (md) new MutationObserver(() => { if (!md.classList.contains('open')) deckRefresh(); }).observe(md, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
 { // safety net after the one-time upgrades above: never keep two objects with the same id
   const seen = new Set(), n = state.objects.length;
   state.objects = state.objects.filter(o => !seen.has(o.id) && seen.add(o.id));
