@@ -123,6 +123,7 @@ const LIB = [
   { type: 'service', svc: 'power', outlet: true, name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
   { type: 'service', svc: 'vent', name: 'Vent exit', icon: 'ph-fan', w: 7, d: 3, h: 7, z0: 84 },
   { type: 'powerstrip', name: 'Power strip', icon: 'ph-plugs', w: 12, d: 2.2, h: 1.6 },
+  { type: 'powerstrip', name: 'Extension cord', icon: 'ph-plug', w: 3.2, d: 2.4, h: 1.6, sockets: 1, cordLen: 144 },
   { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
   { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
   { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
@@ -318,7 +319,7 @@ const BUILD = {
   },
   box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
   wall(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_wall', o.color || '#e9e6dd', 0.9), s + '_wall'); },
-  powerstrip(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_body', o.color || '#e8e8e4', 0.5), s + '_body'); for (let i = 0; i < 5; i++) B(g, 1.1, 0.12, 1.1, -o.w / 2 + 2 + i * 2, o.h + 0.05, 0, M(s + '_socket', '#2a2c33', 0.6), s + '_socket' + i); },
+  powerstrip(o, g, s) { const n = o.sockets || 5, step = Math.min(2, (o.w - 1) / n); B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_body', o.color || '#e8e8e4', 0.5), s + '_body'); for (let i = 0; i < n; i++) B(g, 1.1, 0.12, 1.1, (i - (n - 1) / 2) * step, o.h + 0.05, 0, M(s + '_socket', '#2a2c33', 0.6), s + '_socket' + i); },
   service(o, g, s) { // a point the building offers: a supply stub, the stack, the panel, a way out for a flue. Hookups run to the nearest one of the right kind.
     const c = (HK[o.svc] || HK.cold).color, body = M(s + '_svc', c, 0.5, 0.2);
     if (o.svc === 'power') { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_box', '#8d929c', 0.6, 0.4), s + '_box'); B(g, o.w * 0.5, o.h * 0.12, o.d * 0.2, 0, o.h * 0.8, o.d / 2, body, s + '_mark'); }
@@ -1131,7 +1132,7 @@ function setTexFromFile(file) { // shrink the picture, keep it with the layout, 
   rd.readAsDataURL(file);
 }
 const objGroups = new Map();
-const buildKey = o => [o.type, o.svc, o.w, o.d, o.h, o.tiers, o.color, o.name, o.frameH, o.frameD, o.cols, o.rows, o.inS, o.inB, o.inT, o.gap, o.frosted, o.panel, (o.decks || []).join(','), o.plumbed, o.wheels, o.noDoors, o.left, o.right, o.tension, o.glassColor, o.glassDirt, o.open, o.type === 'pendant' ? o.z : '', o.mat || o.parts ? JSON.stringify([o.mat, o.parts]) : '', state.texOn, realGen, o.paintedGlass, o.worn, o.src ? o.src + (modelTpl.has(o.src) ? ':ready' : ':wait') + (o.up || 0) : '', o.rep ? o.rep + (modelTpl.has(o.rep) ? ':ready' : ':wait') + (o.repUp || 0) + '/' + (o.repRot || 0) : ''].join('|');
+const buildKey = o => [o.type, o.svc, o.sockets, o.w, o.d, o.h, o.tiers, o.color, o.name, o.frameH, o.frameD, o.cols, o.rows, o.inS, o.inB, o.inT, o.gap, o.frosted, o.panel, (o.decks || []).join(','), o.plumbed, o.wheels, o.noDoors, o.left, o.right, o.tension, o.glassColor, o.glassDirt, o.open, o.type === 'pendant' ? o.z : '', o.mat || o.parts ? JSON.stringify([o.mat, o.parts]) : '', state.texOn, realGen, o.paintedGlass, o.worn, o.src ? o.src + (modelTpl.has(o.src) ? ':ready' : ':wait') + (o.up || 0) : '', o.rep ? o.rep + (modelTpl.has(o.rep) ? ':ready' : ':wait') + (o.repUp || 0) + '/' + (o.repRot || 0) : ''].join('|');
 function disposeTree(g) { g.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) [].concat(m.material).forEach(x => { if (x.map && !x.map.userData.shared) x.map.dispose(); x.dispose(); }); }); }
 function syncObj(o) {
   sceneRev++;
@@ -1370,23 +1371,31 @@ function orthoFrame(half) {
 let orthoHalf = 2.3;
 stage.onResize = () => orthoFrame(orthoHalf);
 const ROOM_C = new THREE.Vector3(0, 1.1, 0);
+const FLAT_V = ['plan', 'under', 'front', 'back', 'side', 'left']; let lastFlat = 'plan';
+function flatName(v) { // where the camera stands: above, underneath, or the compass side it looks in from
+  if (v === 'plan') return 'Above'; if (v === 'under') return 'Under';
+  const c = { front: [0, -1], back: [0, 1], side: [1, 0], left: [-1, 0] }[v]; if (!c) return v; let n = null; try { n = NORTH[study.north]; } catch (e) {}
+  if (!n) return { front: 'Front', back: 'Back', side: 'Side', left: 'Other side' }[v];
+  const e = [-n[1], n[0]], d = { North: c[0] * n[0] + c[1] * n[1], East: c[0] * e[0] + c[1] * e[1] }; d.South = -d.North; d.West = -d.East;
+  return Object.keys(d).reduce((a, b) => d[a] >= d[b] ? a : b);
+}
 function setView(v, instant) {
-  state.view = v;
-  document.querySelectorAll('#views .tb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  const t = new THREE.Vector3(0, v === 'plan' ? 0 : ROOM.h / 2 * K, 0);
+  state.view = v; if (FLAT_V.includes(v)) lastFlat = v;
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v)); { const bf = $('#bFlat'); if (bf) bf.classList.toggle('on', FLAT_V.includes(v)); }
+  const t = new THREE.Vector3(0, v === 'plan' || v === 'under' ? 0 : ROOM.h / 2 * K, 0);
   if (v === 'persp') {
     stage._camera = persp; controls.object = persp; controls.enableRotate = true;
     const to = ROOM_C.clone().add(new THREE.Vector3(0.82, 0.78, 1).normalize().multiplyScalar(7.4));
     if (instant) { persp.position.copy(to); controls.target.copy(ROOM_C); }
     else tween = { t0: performance.now(), p0: persp.position.clone(), p1: to, q0: controls.target.clone(), q1: ROOM_C.clone() };
   } else {
-    stage._camera = ortho; controls.object = ortho; controls.enableRotate = false; ortho.zoom = 1;
-    orthoHalf = v === 'plan' ? 2.35 : 1.95; orthoFrame(orthoHalf);
-    const off = v === 'plan' ? new THREE.Vector3(0, 30, 0.0001) : v === 'front' ? new THREE.Vector3(0, 0, 30) : new THREE.Vector3(30, 0, 0);
+    stage._camera = ortho; controls.object = ortho; controls.enableRotate = v === 'iso'; ortho.zoom = 1; // Fixed is the one flat-lens view you can roll
+    orthoHalf = v === 'plan' || v === 'under' ? 2.35 : v === 'iso' ? 2.9 : 1.95; orthoFrame(orthoHalf);
+    const off = new THREE.Vector3(...({ plan: [0, 30, 0.0001], under: [0, -30, 0.0001], front: [0, 0, 30], back: [0, 0, -30], side: [30, 0, 0], left: [-30, 0, 0], iso: [20, 17, 24] }[v] || [0, 30, 0.0001]));
     ortho.position.copy(t).add(off); controls.target.copy(t); ortho.lookAt(t);
   }
   controls.update();
-  $('#viewtag').innerHTML = `<span class="tag tag-neutral">${{ persp: '3D perspective', plan: 'Plan', front: 'Front elevation · from wall 3', side: 'Side elevation · from wall 2' }[v]}</span>`;
+  $('#viewtag').innerHTML = `<span class="tag tag-neutral">${v === 'persp' ? 'Free' : v === 'iso' ? 'Fixed · three-quarter, drag to roll' : 'Flat · from ' + flatName(v).toLowerCase()}</span>`;
 }
 function frameSelection() {
   let box;
@@ -1700,6 +1709,7 @@ window.addEventListener('pointerup', e => {
   if (state.tool === 'measure') measureClick(e);
   else if (SK_TOOLS.includes(state.tool)) skClick(e);
   else if (state.tool === 'curtain') curtainClick(e);
+  else if (state.tool === 'hookup') hookClick(e);
   else { setRay(e); if (trunkG.visible && ray.intersectObject(trunkG, true).length) { trunkOpen(); return; } if (!pickObject()) { const on = skOver(e); if (on && state.sel?.kind !== 'sketch') { state.sel = { kind: 'sketch', id: 'sketch' }; rebuildMeasures(); renderAll(); } else if (!on && state.sel) { state.sel = null; rebuildMeasures(); renderAll(); } } }
 });
 stage.addEventListener('dblclick', () => { if (state.tool === 'wall') skFinish(); else if (state.tool === 'select' && sel()) frameSelection(); });
@@ -1711,7 +1721,7 @@ stage.addEventListener('drop', e => {
   e.preventDefault(); $('#drophint').classList.remove('on');
   const tk = e.dataTransfer.getData('text/x-reno-trunk'); if (tk !== '') { trunkUnpack(+tk, planeHit(e, 0)); return; }
   const t = e.dataTransfer.getData('text/x-reno-lib');
-  if (t) { const p = planeHit(e, 0); addFromLib(LIB.find(l => l.type === t), p); return; }
+  if (t) { const p = planeHit(e, 0); addFromLib(/^\d+$/.test(t) ? LIB[+t] : LIB.find(l => l.type === t), p); return; } // by card index: two cards can share a type (power strip, extension cord)
   const f0 = e.dataTransfer.files[0];
   if (f0 && /^image\//.test(f0.type || '')) { setRay(e); const hit = pickObject(); if (!hit && !['shell', 'fixture'].includes(state.sel?.kind)) { loadSketchFile(f0, planeHit(e, 0)); return; } if (hit) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; } else if (state.sel?.kind === 'object') state.sel = null; setTexFromFile(f0); return; }
   if (f0 && modelBrowser && ['stl', 'glb', 'gltf', 'fbx', '3mf', 'zip'].includes(extOf(f0.name))) { const p = planeHit(e, 0); modelBrowser.take([...e.dataTransfer.files].map(f => ({ path: f.name, file: f })), 'Dropped').then(list => { if (list[0]) addModel(list[0].id, p); }); return; }
@@ -1720,7 +1730,7 @@ stage.addEventListener('drop', e => {
 function addFromLib(L, p) {
   if (!L) return;
   const base = { ...L }; delete base.icon;
-  const n = state.objects.filter(o => o.type === L.type).length;
+  const n = state.objects.filter(o => o.type === L.type && (o.name || '').startsWith(L.name)).length;
   const at = p || toP(controls.target);
   const o = { ...base, id: uid('o'), name: L.name + (n ? ' ' + (n + 1) : ''), x: snapStep(at.x), y: snapStep(at.y), z: base.z0 || 0, rot: 0 }; delete o.z0;
   if (state.magnet) { const m = magnet(o, o.x, o.y); o.x = m.x; o.y = m.y; }
@@ -1794,7 +1804,7 @@ stage.onAfterRender = () => {
     const s = state.sel?.kind === 'measure' && state.sel.id === m.id;
     lbl(m.id, toW((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2, (m.a.z + m.b.z) / 2), fmt(mLen(m)), s ? 'acc' : '');
   });
-  skFrame(); hookFrame(); hookReach();
+  skFrame(); hookFrame(); hookReach(); pinFrame();
   // pending measure
   if (state.tool === 'measure' && mHover) {
     cursorPt.visible = true; cursorPt.position.copy(mHover.p); cursorPt.material.color.copy(mHover.snapped ? ACC_L : ACC);
@@ -1927,10 +1937,10 @@ TREE.addEventListener('dblclick', e => {
 });
 
 // ---------- UI: library ----------
-$('#lib').innerHTML = LIB.map(L => `<div class="card lib elev-sm" draggable="true" data-type="${L.type}" title="Drag into the room, or click to add at the view centre">
+$('#lib').innerHTML = LIB.map((L, i) => `<div class="card lib elev-sm" draggable="true" data-type="${L.type}" data-li="${i}" title="Drag into the room, or click to add at the view centre">
   <i class="ph ${L.icon}"></i><div class="t">${L.name}</div><div class="card-meta mono">${L.type === 'clearance' ? fmt(L.w) + ' × ' + fmt(L.d) : `${L.w}×${L.d}×${L.h}″`}</div></div>`).join('');
-$('#lib').addEventListener('dragstart', e => { const c = e.target.closest('.lib'); e.dataTransfer.setData('text/x-reno-lib', c.dataset.type); e.dataTransfer.effectAllowed = 'copy'; });
-$('#lib').addEventListener('click', e => { const c = e.target.closest('.lib'); if (c) addFromLib(LIB.find(l => l.type === c.dataset.type), null); });
+$('#lib').addEventListener('dragstart', e => { const c = e.target.closest('.lib'); e.dataTransfer.setData('text/x-reno-lib', c.dataset.li); e.dataTransfer.effectAllowed = 'copy'; });
+$('#lib').addEventListener('click', e => { const c = e.target.closest('.lib'); if (c) addFromLib(LIB[+c.dataset.li], null); });
 
 // ---------- UI: inspector ----------
 const INS = $('#inspector');
@@ -1943,23 +1953,21 @@ function renderInspector(live) {
     return;
   }
   let h = '';
-  if (!S) {
+  if (!S && toolPanel()) h = toolPanel();
+  else if (!S) {
     h = `<div class="sec"><div class="sec-h">Room</div>
       <label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>
-      <dl class="readout"><dt>Floor</dt><dd>${fmt(ROOM.w)} × ${fmt(ROOM.d)}</dd><dt>Ceiling</dt><dd>${fmt(126)} · ${fmt(121)} at walls</dd><dt>Area</dt><dd>${(ROOM.w * ROOM.d / 144).toFixed(1)} sq ft</dd><dt>Objects</dt><dd>${state.objects.length}</dd></dl></div>
-      <div class="sec"><div class="sec-h">Keys</div><div class="keys">
-      <kbd>V</kbd><span>Select, drag to move</span><kbd>M</kbd><span>Measure · Shift locks an axis</span><kbd>R</kbd><span>Rotate 90° · Shift R back</span>
-      <kbd>[ ]</kbd><span>Rotate by step</span><kbd>Arrows</kbd><span>Nudge · Shift ×12</span><kbd>Alt</kbd><span>Drag without snapping</span><kbd>Shift</kbd><span>Drag up or down to raise or lower</span><kbd>Tab</kbd><span>Hold and click to pick one piece</span><kbd>C</kbd><span>Hang a curtain from a point</span>
-      <kbd>Ctrl D</kbd><span>Duplicate</span><kbd>Del</kbd><span>Delete</span><kbd>H</kbd><span>Hide selected</span><kbd>F</kbd><span>Frame selection</span><kbd>1–4</kbd><span>3D, plan, front, side</span></div></div>`;
+      <dl class="readout"><dt>Floor</dt><dd>${fmt(ROOM.w)} × ${fmt(ROOM.d)}</dd><dt>Ceiling</dt><dd>${fmt(126)} · ${fmt(121)} at walls</dd><dt>Area</dt><dd>${(ROOM.w * ROOM.d / 144).toFixed(1)} sq ft</dd><dt>Objects</dt><dd>${state.objects.length}</dd></dl></div>`;
   } else if (S.kind === 'object') {
     const o = sel(); if (!o) { state.sel = null; return renderInspector(); }
     const f = footprint(o);
-    h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${esc(o.type.replace('_', ' '))}<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
-      <div class="field"><label for="i_name">Name</label><input class="input" id="i_name" data-k="name" value="${esc(o.name)}"></div>
-      <div class="kv c3">${num('x', 'X', o.x)}${num('y', 'Y', o.y)}${num('z', o.type === 'curtain' ? 'Hem height' : 'Elevation', o.z)}</div>
+    const typeName = esc(o.type.replace(/_/g, ' ')), sub = (t, body) => body.trim() ? `<div class="sec sub"><div class="sec-h">${t}</div>${body}</div>` : '';
+    const tiersF = o.type === 'shelf' ? num('tiers', 'Shelves', deckList(o).length, 1, 'min="1" max="12"') : o.type === 'island' || o.type === 'hood_island' ? num('tiers', 'Shelves', o.tiers ?? (o.type === 'island' ? 2 : 1), 1, 'min="1" max="3"') : '';
+    const dims = `<div class="kv c3">${num('x', 'X', o.x)}${num('y', 'Y', o.y)}${num('z', o.type === 'curtain' ? 'Hem height' : 'Elevation', o.z)}</div>
       <div class="kv c3">${num('w', o.type === 'water_heater' ? 'Diameter' : 'Width', o.w)}${o.type === 'water_heater' ? '<div></div>' : num('d', 'Depth', o.d)}${num('h', 'Height', o.h)}</div>
-      <div class="kv c3">${num('rot', 'Rotation °', o.rot, 1)}${o.type === 'shelf' ? num('tiers', 'Shelves', deckList(o).length, 1, 'min="1" max="12"') : o.type === 'island' || o.type === 'hood_island' ? num('tiers', 'Shelves', o.tiers ?? (o.type === 'island' ? 2 : 1), 1, 'min="1" max="3"') : '<div></div>'}
-        <div class="field"><label for="i_color">Color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div></div>
+      <div class="kv c3">${num('rot', 'Rotation °', o.rot, 1)}<div class="field"><label>Turn</label><div class="btnrow" style="margin:0;flex-wrap:nowrap"><button class="btn btn-secondary" data-a="rotL" title="Shift R"><i class="ph ph-arrow-counter-clockwise"></i>90°</button><button class="btn btn-secondary" data-a="rotR" title="R"><i class="ph ph-arrow-clockwise"></i>90°</button></div></div><div></div></div>
+      <dl class="readout"><dt>Footprint</dt><dd>${fmt(f.maxX - f.minX)} × ${fmt(f.maxY - f.minY)}</dd></dl>`;
+    const ctl = `${tiersF ? `<div class="kv c3">${tiersF}<div></div><div></div></div>` : ''}
       ${o.type === 'hood_island' ? `<div class="kv c3">${num('frameH', 'Hood frame H', o.frameH ?? 30)}${num('frameD', 'Hood frame D', o.frameD ?? 17.5)}<div class="field"><label>Counter H</label><div class="input" style="opacity:.7">${fmt(o.h - Math.min(o.frameH ?? 30, o.h - 6))}</div></div></div>` : ''}
       ${o.type === 'door' ? `<div class="kv c3">${num('cols', 'Lites across', o.cols ?? 3, 1, 'min="1" max="8"')}${num('rows', 'Lites high', o.rows ?? 5, 1, 'min="1" max="12"')}${num('gap', 'Between', o.gap ?? 1)}</div>
       <div class="kv c3">${num('inS', 'Side inset', o.inS ?? 5)}${num('inB', 'From bottom', o.inB ?? 11)}${num('inT', 'From top', o.inT ?? 4)}</div>
@@ -1972,8 +1980,7 @@ function renderInspector(live) {
       <p class="note">Each number is the height of that shelf's top above the bottom of this piece. Change "Shelves" to add or remove one.</p>
       <div class="btnrow"><button class="btn btn-secondary" data-a="deckeven"><i class="ph ph-rows"></i>Space evenly</button>
         <button class="btn btn-secondary" data-a="decktop" title="Put the highest shelf level with the top of the posts"><i class="ph ph-arrow-line-up"></i>Top shelf to post tops</button></div>` : ''}
-      ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="field"><label>Shown as</label><div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note">${esc(o.rep)}</p>` : ''}</div>` : ''}
-      ${o.type === 'model' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="modelup" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip upright</button></div><p class="note">${esc(o.src)} · width, depth and height change together.</p>` : ''}
+      ${o.type === 'model' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="modelup" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip upright</button></div><p class="note keep">${esc(o.src)} · width, depth and height change together.</p>` : ''}
       ${o.type === 'sink_cabinet' ? `<label class="chk"><input type="checkbox" data-k="noDoors"${o.noDoors ? ' checked' : ''}>Hide the cabinet doors</label>` : ''}
       ${o.type === 'curtain' ? `<div class="kv c3">${[['left', 'Left panel'], ['right', 'Right panel'], ['both', 'Both']].map(([k, lab]) => `<div class="field"><label for="i_${k}">${lab}</label><select class="input" id="i_${k}" data-k="${k}">
         ${k === 'both' ? '<option value="">Set both…</option>' : ''}${[['closed', 'Closed'], ['tied', 'Pulled back'], ['open', 'Fully open'], ['none', 'No panel']].map(([v, t]) => `<option value="${v}"${k !== 'both' && (o[k] ?? 'tied') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')}</div>
@@ -1984,7 +1991,17 @@ function renderInspector(live) {
       <p class="note">The lower sash is the inner one and slides up; the upper sash sits 1.5 in behind it.</p>` : ''}
       ${o.type === 'pendant' ? '<p class="note">Elevation is the bottom of the diffuser. Shift-drag it up or down, or type a number; the pipe always reaches the ceiling and the lamp light moves with it.</p>' : ''}
       ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
-      <dl class="readout"><dt>Footprint</dt><dd>${fmt(f.maxX - f.minX)} × ${fmt(f.maxY - f.minY)}</dd></dl>
+      ${o.type === 'hood_island' || (o.type === 'shelf' && !o.half) ? `<div class="btnrow">${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>'}</div>` : ''}
+      ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}`;
+    const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}</select></div>
+      ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
+      <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size.</p>`;
+    h = `<div class="sec"><div class="sec-h"><i class="ph ph-cards"></i>Card<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
+      <input class="input cardname" id="i_name" data-k="name" aria-label="Name" value="${esc(o.name)}">
+      <div class="btnrow"><button class="btn btn-secondary" data-a="dup" title="Ctrl D"><i class="ph ph-copy"></i>Duplicate</button>
+        <button class="btn btn-secondary" data-a="lock"><i class="ph ${o.locked ? 'ph-lock-simple-open' : 'ph-lock-simple'}"></i>${o.locked ? 'Unlock' : 'Lock'}</button>
+        <button class="btn btn-secondary" data-a="del" title="Delete"><i class="ph ph-trash"></i>Delete</button></div></div>
+      <div class="sec"><div class="sec-h"><i class="ph ph-stack"></i>Group</div>
       <div class="kv c2"><div class="field"><label for="i_group">Group</label><select class="input" id="i_group" data-k="group">
         <option value="">None</option>${groupNames().map(n => `<option value="${esc(n)}"${n === o.group ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">New group…</option></select></div>
         ${o.group ? `<div class="field"><label for="i_gname">Group name (" / " nests)</label><input class="input" id="i_gname" data-k="gname" value="${esc(o.group)}"></div>` : '<div></div>'}</div>
@@ -1992,20 +2009,12 @@ function renderInspector(live) {
         <option value="off"${!state.groupMove ? ' selected' : ''}>This piece only</option>
         ${o.group.includes(SEP) ? `<option value="inner"${state.groupMove === 'inner' ? ' selected' : ''}>${esc(gLast(o.group))} (${state.objects.filter(m => inGroup(m, o.group)).length} pieces)</option>` : ''}
         <option value="top"${state.groupMove === true || (state.groupMove === 'inner' && !o.group.includes(SEP)) ? ' selected' : ''}>All of ${esc(gTop(o.group))} (${state.objects.filter(m => inGroup(m, gTop(o.group))).length} pieces)</option></select></div>` : ''}
-      <div class="btnrow">
-        ${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : ''}
-        ${o.type === 'shelf' && !o.half ? '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>' : ''}
-        <button class="btn btn-secondary" data-a="ontop" title="Lift it onto the tallest object its footprint overlaps"><i class="ph ph-stack"></i>Set on top</button>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="ontop" title="Lift it onto the tallest object its footprint overlaps"><i class="ph ph-stack"></i>Set on top</button>
         ${o.z > 0 ? '<button class="btn btn-secondary" data-a="floor"><i class="ph ph-arrow-line-down"></i>Drop to floor</button>' : ''}
-        ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}
-        <button class="btn btn-secondary" data-a="rotL" title="Shift R"><i class="ph ph-arrow-counter-clockwise"></i>90°</button>
-        <button class="btn btn-secondary" data-a="rotR" title="R"><i class="ph ph-arrow-clockwise"></i>90°</button>
         <button class="btn btn-secondary" data-a="wall" title="Slide backwards until it meets a wall or object"><i class="ph ph-arrow-line-up"></i>Back to wall</button>
-        <button class="btn btn-secondary" data-a="dup" title="Ctrl D"><i class="ph ph-copy"></i>Duplicate</button>
-        <button class="btn btn-secondary" data-a="lock"><i class="ph ${o.locked ? 'ph-lock-simple-open' : 'ph-lock-simple'}"></i>${o.locked ? 'Unlock' : 'Lock'}</button>
-        <button class="btn btn-secondary" data-a="del" title="Delete"><i class="ph ph-trash"></i>Delete</button>
-      </div>
-      ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}</div>` + matPanel(o);
+        ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}</div></div>
+      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>Type · ${typeName}</div>${sub('Dimensions', dims)}${sub('Controls', ctl)}${sub('Swap', swap)}</div>`
+      + hookPanel() + matPanel(o).replace('</div>', `</div><div class="field"><label for="i_color">Base color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div>`) + detailPanel();
   } else if (S.kind === 'shell' || S.kind === 'fixture') {
     const n = nodes.get(S.id), b = new THREE.Box3().setFromObject(n.obj), sz = b.getSize(new THREE.Vector3());
     h = `<div class="sec"><div class="sec-h"><i class="ph ph-cube-transparent"></i>${S.kind === 'shell' ? 'Room shell' : 'Fixture'} · measured</div>
@@ -2040,15 +2049,76 @@ function renderInspector(live) {
       </div>
       <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>`;
   }
-  INS.innerHTML = h + detailPanel() + hookPanel();
+  INS.innerHTML = S?.kind === 'object' ? h : h + detailPanel() + hookPanel();
 }
 // Material controls for the selected object, or for one Tab-picked piece of it
+function swapFromDeck(i) { // the same thing, as another card: it keeps who and where it is and takes the new card's shape
+  const o = sel(), C = LIB[i]; if (!o || !C) return; const base = { ...C }; delete base.icon; delete base.name; delete base.z0;
+  const n = { ...base, id: o.id, name: o.name, x: o.x, y: o.y, z: o.z || 0, rot: o.rot || 0 }; for (const k of ['group', 'locked', 'price', 'source', 'materials', 'notes']) if (o[k] != null) n[k] = o[k];
+  state.objects.splice(state.objects.indexOf(o), 1, n); syncAllObjects(); applyVisibility(); commit(); renderAll(); toast(`${n.name} is now a ${C.name.toLowerCase()}`);
+}
+// ---------- the Hookup tool: pick a thing, pick what it connects to, with points between if you want them, then Generate ----------
+const hp = { a: null, pts: [], b: null, kinds: {} }; let hpLine = null;
+function hpReset(quiet) { hp.a = null; hp.pts = []; hp.b = null; hp.kinds = {}; if (hpLine) hpLine.visible = false; if (!quiet && !state.sel) renderInspector(); }
+function hookKinds(A, B) { // which of A's connections B can feed
+  const out = []; if (!A || !B || A === B) return out;
+  (PORTS[A.type] || []).forEach((pt, i) => { if (pt.src) return; let ok;
+    if (pt.hose && !A.builtIn) ok = pt.hose === 'cordLen' ? ((B.type === 'service' && B.outlet) || (B.type === 'powerstrip' && !stripLoops(A.id, B.id))) : B.type === 'sink_cabinet';
+    else ok = (B.type === 'service' && B.svc === pt.k) || (PORTS[B.type] || []).some(q => q.src && q.k === pt.k);
+    if (ok) out.push({ k: pt.k, key: pt.k + i, cord: !!pt.hose && !A.builtIn && pt.hose === 'cordLen', opt: !!pt.opt }); });
+  return out;
+}
+function hookClick(e) {
+  setRay(e); const o = pickObject(), A = hp.a && state.objects.find(q => q.id === hp.a);
+  if (!A) { if (!o) { toast('Click the thing you want to connect'); return; } if (!(PORTS[o.type] || []).some(p => !p.src)) { toast(`${o.name} has nothing to connect`); return; } hp.a = o.id; hp.pts = []; hp.b = null; hp.kinds = {}; }
+  else if (o && o.id !== A.id && hookKinds(A, o).length) { hp.b = o.id; hp.kinds = Object.fromEntries(hookKinds(A, o).map(q => [q.key, true])); }
+  else if (o && o.id !== A.id && (o.type === 'service' || o.type === 'powerstrip' || o.type === 'sink_cabinet')) { toast(`${o.name} gives nothing ${A.name} needs`); return; }
+  else { const s = pickSurface(e); if (!s) return; const q = toP(s.p); hp.pts.push({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +Math.max(0.5, q.z).toFixed(2) }); }
+  hpDraw(); if (!state.sel) renderInspector(); else { state.sel = null; renderAll(); }
+}
+function hpDraw() {
+  const A = hp.a && state.objects.find(q => q.id === hp.a), B = hp.b && state.objects.find(q => q.id === hp.b); if (!A) { if (hpLine) hpLine.visible = false; return; }
+  const mid = o => toW(o.x, o.y, (o.z || 0) + o.h / 2), pts = [mid(A), ...hp.pts.map(q => toW(q.x, q.y, q.z))]; if (B) pts.push(mid(B));
+  if (!hpLine) { hpLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xb9aeff, dashSize: 0.06, gapSize: 0.04, depthTest: false, transparent: true })); hpLine.renderOrder = 20; hpLine.raycast = () => {}; scene.add(hpLine); }
+  hpLine.geometry.dispose(); hpLine.geometry = new THREE.BufferGeometry().setFromPoints(pts.length > 1 ? pts : [pts[0], pts[0]]); hpLine.computeLineDistances(); hpLine.visible = true;
+}
+function hookGenerate() {
+  const A = state.objects.find(q => q.id === hp.a), B = state.objects.find(q => q.id === hp.b); if (!A || !B) return; const ks = hookKinds(A, B).filter(q => hp.kinds[q.key]); if (!ks.length) { toast('Tick at least one connection'); return; }
+  for (const q of ks) { if (q.cord) A.plugTo = B.id; else (A.hookTo = A.hookTo || {})[q.key] = B.id;
+    if (hp.pts.length) (A.pins = A.pins || {})[q.key] = hp.pts.map(v => ({ ...v })); else if (A.pins) { delete A.pins[q.key]; if (!Object.keys(A.pins).length) delete A.pins; }
+    if (A.noHook) { A.noHook = A.noHook.filter(k => k !== q.k); if (!A.noHook.length) delete A.noHook; } else if (q.opt && !(A.hook || []).includes(q.k)) A.hook = [...(A.hook || []), q.k]; }
+  const id = 'hk:' + A.id + ':' + ks[0].key; hpReset(true); hk.rev = -1; commit(); toast(`${A.name} → ${B.name}: ${ks.map(q => HK[q.k].name.toLowerCase()).join(', ')}`);
+  setTimeout(() => { if (hk.runs.some(r => r.id === id)) state.sel = { kind: 'hookup', id }; renderAll(); }, 160);
+}
+function toolPanel() { // what the details pane shows for the tool in hand, when nothing is selected
+  const t = state.tool;
+  if (t === 'hookup') { const A = hp.a && state.objects.find(q => q.id === hp.a), B = hp.b && state.objects.find(q => q.id === hp.b), ks = A && B ? hookKinds(A, B) : [];
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookup</div>
+      <dl class="readout"><dt>From</dt><dd>${A ? esc(A.name) : '<span style="opacity:.6">click a thing</span>'}</dd><dt>Points between</dt><dd>${hp.pts.length || 'none'}</dd><dt>To</dt><dd>${B ? esc(B.name) : '<span style="opacity:.6">' + (A ? 'click what it connects to' : '') + '</span>'}</dd></dl>
+      ${ks.map(q => `<label class="chk"><input type="checkbox" data-k="hp_kind_${q.key}"${hp.kinds[q.key] ? ' checked' : ''}>${HK[q.k].name}</label>`).join('')}
+      <div class="btnrow"><button class="btn btn-primary" data-a="hpGo"${B ? '' : ' disabled'}><i class="ph ph-magic-wand"></i>Generate</button>${hp.pts.length ? '<button class="btn btn-secondary" data-a="hpBack"><i class="ph ph-arrow-u-up-left"></i>Remove last point</button>' : ''}<button class="btn btn-secondary" data-a="hpClear"${A ? '' : ' disabled'}>Start over</button></div>
+      <p class="note">Click the thing to connect. Click anywhere on the way to drop points the run must pass through. Click what it connects to: a supply point, an outlet, a strip, a sink. Then Generate, or press Enter. Anything you do not connect by hand still finds its nearest point.</p></div>` + hookOptsHTML(); }
+  if (t === 'wall') return `<div class="sec"><div class="sec-h"><i class="ph ph-highlighter"></i>Draw · walls</div><dl class="readout"><dt>Corners placed</dt><dd>${sk.pts.length}</dd></dl>
+      <div class="btnrow"><button class="btn btn-primary" data-a="twFinish"><i class="ph ph-check"></i>Finish the run</button><button class="btn btn-secondary" data-a="twStop">Put the pen down</button></div>
+      <p class="note">Click each corner in turn. Shift keeps it square. Double-click, Enter or Esc ends the run; clicking the first corner closes it.</p></div>`;
+  if (t === 'measure') return `<div class="sec"><div class="sec-h"><i class="ph ph-ruler"></i>Measure</div><dl class="readout"><dt>Measurements</dt><dd>${state.measures.length}</dd><dt>Units</dt><dd>${{ ftin: 'feet and inches', in: 'inches', cm: 'centimetres' }[state.units] || ''}</dd></dl>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="tmClear"${state.measures.length ? '' : ' disabled'}><i class="ph ph-trash"></i>Remove all measurements</button></div>
+      <p class="note">Click two points; corners snap. Shift locks an axis. Esc cancels. The grid and the units are behind the arrow beside Measure.</p></div>`;
+  if (t === 'curtain') return `<div class="sec"><div class="sec-h"><i class="ph ph-coat-hanger"></i>Hang</div><p class="note keep">Click the point the top of the curtain hangs from.</p></div>`;
+  return '';
+}
+function toolAct(a) {
+  if (a === 'hpGo') hookGenerate(); else if (a === 'hpClear') hpReset(); else if (a === 'hpBack') { hp.pts.pop(); hpDraw(); renderInspector(); }
+  else if (a === 'twFinish') { skFinish(); } else if (a === 'twStop') setTool('select');
+  else if (a === 'tmClear') { state.measures = []; rebuildMeasures(); commit(); renderAll(); }
+  else return false; return true;
+}
 function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the spec of a shell / fixture row
   const pn = o ? curPart() : null, sp = (o ? (pn ? o.parts && o.parts[pn] : o.mat) : nodeSpec) || {}, tx = sp.tex ?? '', label = pn ? pn.replace(/_/g, ' ') : '';
   const opt = (v, t, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`;
   const rng = (k, lab, v, title) => `<div class="field"><label for="i_${k}">${lab}</label><input type="range" id="i_${k}" data-k="${k}" min="0" max="1" step="0.05" value="${v}" title="${title}"></div>`;
   return `<div class="sec"><div class="sec-h"><i class="ph ph-paint-bucket"></i>Material · ${!o ? 'this surface' : pn ? 'one piece' : 'whole object'}</div>
-    ${!o ? '' : pn ? `<p class="note">Piece: <b>${esc(label)}</b> (every piece with that name on this object).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece.</p>'}
+    ${!o ? '' : pn ? `<p class="note keep">Piece: <b>${esc(label)}</b> (every piece with that name on this object).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece.</p>'}
     <div class="kv c2"><div class="field"><label for="i_m_preset">Preset</label><select class="input" id="i_m_preset" data-k="m_preset">${opt('', 'As built', sp.preset || '')}${Object.entries(MAT_PRESETS).map(([k, P]) => opt(k, P.label, sp.preset || '')).join('')}</select></div>
       <div class="field"><label for="i_m_color">${!o ? 'Colour' : pn ? 'Piece colour' : 'Tint all pieces'}</label><input class="input" type="color" id="i_m_color" data-k="m_color" value="${sp.color || '#cccccc'}"></div></div>
     <div class="kv c2">${rng('m_gloss', 'Gloss', sp.gloss ?? 0.4, 'Matte to glossy')}${rng('m_dirt', 'Dirt', sp.dirt ?? 0, 'Clean to grimy')}</div>
@@ -2071,6 +2141,8 @@ INS.addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
   const S = state.sel, v = e.target.type === 'number' ? parseFloat(e.target.value) : e.target.value;
   if (k === 'hideKnobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); return; }
+  if (k === 'swapDeck') return;
+  if (k.startsWith('hp_kind_')) { hp.kinds[k.slice(8)] = e.target.checked; return; }
   if (k.startsWith('hk_')) { hookField(k, e.target); return; }
   if (e.target.type === 'number' && !isFinite(v)) return;
   if (!S) return;
@@ -2132,6 +2204,7 @@ INS.addEventListener('input', e => {
 INS.addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return;
   if (k === 'm_file') { const f = e.target.files && e.target.files[0]; if (f) setTexFromFile(f); return; }
+  if (k === 'swapDeck') { if (e.target.value !== '') swapFromDeck(+e.target.value); return; }
   const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit();
     // redraw once the focus has moved on, then give it back to the field it moved to, so tabbing from one field to the next keeps what you type
     setTimeout(() => { const ae = document.activeElement, k2 = ae && INS.contains(ae) ? ae.dataset.k : null; renderAll(); if (k2) { const el = INS.querySelector(`[data-k="${k2}"]`); if (el) { el.focus(); if (el.select) el.select(); } } }, 0); }
@@ -2141,6 +2214,7 @@ INS.addEventListener('change', e => {
 });
 INS.addEventListener('click', e => {
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  if (toolAct(a)) return;
   const o = sel();
   if (a === 'rotL' || a === 'rotR') rotateSel(a === 'rotR' ? 90 : -90);
   else if (a === 'dup') duplicate();
@@ -2176,7 +2250,9 @@ INS.addEventListener('click', e => {
   else if (a[0] === 'k' && sketchAct(a)) {}
   else if (a === 'hkCsv') hookCsv();
   else if (a === 'hkSuggest' && o) hookSuggest(o);
+  else if (a === 'hkUnpin') { const r = hk.runs.find(q => q.id === state.sel?.id), ob = r && state.objects.find(q => q.id === r.objId); if (ob && ob.pins) { delete ob.pins[r.key]; if (!Object.keys(ob.pins).length) delete ob.pins; commit(); hk.rev = -1; } }
   else if (a === 'hkSeed') hookSeed(true);
+  else if (a === 'hkNearest') { const r = hk.runs.find(q => q.id === state.sel?.id), ob = r && state.objects.find(q => q.id === r.objId); if (ob) { if (ob.hookTo) { delete ob.hookTo[r.key]; if (!Object.keys(ob.hookTo).length) delete ob.hookTo; } if (r.kind === 'power') delete ob.plugTo; hk.rev = -1; commit(); setTimeout(renderAll, 120); } }
   else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
 });
 
@@ -2218,10 +2294,12 @@ function nudge(dx, dy) {
 }
 function setTool(t) {
   state.tool = t; mA = null; mHover = null; sk.pts = []; sk.hover = null; skLine.visible = false; skAsk(false);
-  document.querySelectorAll('#tools .tb').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  stage.style.cursor = t === 'measure' || t === 'curtain' ? 'crosshair' : '';
+  document.querySelectorAll('#tools .tb[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t)); { const hb = $('#bHook'); if (hb) hb.classList.toggle('tooling', t === 'hookup'); }
+  if (t !== 'hookup') hpReset(true);
+  stage.style.cursor = t === 'measure' || t === 'curtain' || t === 'hookup' ? 'crosshair' : '';
   $('#sTool').textContent = t === 'measure' ? 'Measure · click two points; corners snap. Shift locks an axis. Esc cancels' : t === 'curtain' ? 'Curtain · click the point the top of the curtain hangs from. Esc cancels' : 'Select · drag objects to move, Shift-drag to raise or lower, drag the ring to rotate';
-  skToolText(t);
+  if (t === 'hookup') $('#sTool').textContent = 'Hookup · click the thing to connect, click points on the way if you want them, click what it connects to, then Generate. Esc starts over';
+  skToolText(t); if (!state.sel) renderInspector();
 }
 function setViewMode(v) { state.viewMode = v; document.querySelectorAll('#viewMode input').forEach(i => i.checked = i.value === v); applyVisibility(); renderTree(); }
 function renderAll() { renderTree(); renderInspector(); }
@@ -2600,6 +2678,7 @@ function looseThumb(items) {
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
 function trunkStash(list, home) { // list: the objects going in; home: where each was before it was picked up
+  { const fixed = list.filter(o => ['wall', 'door', 'window', 'service'].includes(o.type)); if (fixed.length) { toast('Walls, doors, windows and hookup points are part of the room, so they stay out of the trunk'); list = list.filter(o => !fixed.includes(o)); } }
   if (!list.length) return; const ids = new Set(list.map(o => o.id)), first = list[0];
   const items = list.map(o => { const c = clone(o), h = home && home.get(o.id); if (h) { c.x = h.x; c.y = h.y; c.rot = h.rot; if (h.z !== undefined) c.z = h.z; } return c; });
   state.trunk.push({ name: list.length > 1 && first.group ? first.group.split(SEP)[0] : first.name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
@@ -2849,12 +2928,12 @@ window.addEventListener('keydown', e => {
     case 'r': rotateSel(90); break; case 'R': rotateSel(-90); break;
     case '[': rotateSel(-(state.ang || 15)); break; case ']': rotateSel(state.ang || 15); break;
     case 'Delete': case 'Backspace': del(); break;
-    case 'Enter': if (state.tool === 'wall') skFinish(); break;
-    case 'Escape': if (SK_TOOLS.includes(state.tool)) { if (state.tool === 'wall' && sk.pts.length > 1) skFinish(); else setTool('select'); } else if (state.tool === 'curtain') setTool('select'); else if (mA) { mA = null; } else if (dlg.classList.contains('open')) dlg.classList.remove('open'); else { state.sel = null; rebuildMeasures(); renderAll(); } break;
+    case 'Enter': if (state.tool === 'wall') skFinish(); else if (state.tool === 'hookup' && hp.b) hookGenerate(); break;
+    case 'Escape': if (SK_TOOLS.includes(state.tool)) { if (state.tool === 'wall' && sk.pts.length > 1) skFinish(); else setTool('select'); } else if (state.tool === 'curtain') setTool('select'); else if (state.tool === 'hookup') { if (hp.a) hpReset(); else setTool('select'); } else if (mA) { mA = null; } else if (dlg.classList.contains('open')) dlg.classList.remove('open'); else { state.sel = null; rebuildMeasures(); renderAll(); } break;
     case 'f': case 'F': frameSelection(); break;
     case 'g': case 'G': $('#tGrid').click(); break;
     case 'h': case 'H': if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } break;
-    case '1': setView('persp'); break; case '2': setView('plan'); break; case '3': setView('front'); break; case '4': setView('side'); break;
+    case '1': setView('persp'); break; case '5': setView('iso'); break; case '2': setView('plan'); break; case '3': setView('front'); break; case '4': setView('side'); break;
     case 'ArrowLeft': e.preventDefault(); nudge(-step, 0); break; case 'ArrowRight': e.preventDefault(); nudge(step, 0); break;
     case 'ArrowUp': e.preventDefault(); nudge(0, step); break; case 'ArrowDown': e.preventDefault(); nudge(0, -step); break;
   }
@@ -2914,13 +2993,14 @@ function parseExif(buf) { // where and when a JPEG was taken, if it says: { lat,
     const of = str(ex.get(0x9011)).match(/^([+-])(\d\d):(\d\d)/); if (of) out.off = (of[1] === '-' ? -1 : 1) * (+of[2] + +of[3] / 60);
   } catch (e) {} return out;
 }
+let skNextMode = 'pad';
 function loadSketchFile(file, at) {
   file.arrayBuffer().then(b => { const x = parseExif(b); sk.exif = x.date || isFinite(x.lat) ? x : null; if (sk.xf && sk.exif) { sk.xf.exif = sk.exif; skSave(); renderInspector(); } }).catch(() => {});
   const rd = new FileReader();
   rd.onload = () => { const im = new Image(); im.onload = () => {
     const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    setSketch(c.toDataURL('image/jpeg', 0.8), null, at); if (sk.xf) { sk.xf.name = file.name.replace(/\.[^.]+$/, ''); if (sk.exif) sk.xf.exif = sk.exif; }
+    setSketch(c.toDataURL('image/jpeg', 0.8), null, at); if (sk.xf) { sk.xf.mode = skNextMode; sk.xf.name = file.name.replace(/\.[^.]+$/, ''); if (sk.exif) sk.xf.exif = sk.exif; }
   }; im.onerror = () => toast('That picture could not be read'); im.src = rd.result; };
   rd.readAsDataURL(file);
 }
@@ -3012,7 +3092,7 @@ function skToolText(t) {
 }
 function sketchPanel() {
   const x = sk.xf, W = sk.px[0] * x.s, H = sk.px[1] * x.s;
-  return `<div class="sec"><div class="sec-h"><i class="ph ph-pencil-simple"></i>Sketch to trace</div>
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-camera"></i>${x.mode === 'photo' ? 'Photo' : 'Pad'} to trace</div>${x.mode === 'photo' ? '<p class="note">A photo traces true only where it was shot square-on to the floor or a wall. Set the scale from one line you measured in the picture.</p>' : ''}
     <div class="card-title" style="font-size:14px;overflow-wrap:anywhere">${esc(x.name || 'Sketch')}</div>
     <dl class="readout"><dt>Scale</dt><dd${x.scaled ? '' : ' style="color:var(--color-accent-300)"'}>${x.scaled ? 'set' : 'not set yet'}</dd><dt>Page size</dt><dd>${x.scaled ? fmt(W) + ' × ' + fmt(H) : 'unknown'}</dd></dl>
     <div class="btnrow"><button class="btn btn-primary" data-a="kScale"><i class="ph ph-ruler"></i>Set scale</button></div>
@@ -3153,15 +3233,20 @@ function hookBuild() {
     const P = portPos(o, pt);
     if (pt.hose && !o.builtIn) { // a hose or cord: a set length, run the way a person would run it
       const cord = pt.hose === 'cordLen', max = o[pt.hose] > 0 ? o[pt.hose] : HOSE_DEF[pt.hose], F = FLEX[cord ? 'cord' : 'hose'];
-      const ends = cord ? live.filter(q => q !== o && ((q.type === 'service' && q.outlet) || (q.type === 'powerstrip' && !pt.strip))).map(q => ({ id: q.id, name: q.name, p: { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 } }))
+      let ends = cord ? live.filter(q => q !== o && ((q.type === 'service' && q.outlet) || q.type === 'powerstrip')).map(q => ({ id: q.id, name: q.name, wall: q.type === 'service', p: { x: q.x, y: q.y, z: (q.z || 0) + q.h / 2 } }))
         : live.filter(q => q.type === 'sink_cabinet').map(q => ({ id: q.id, name: q.name + ' tap', p: (() => { const t = portPos(q, { u: 0, b: 0.3, t: 1 }); t.z += 6; return t; })() }));
+      if (cord && pt.strip) ends = ends.filter(e => e.wall || (e.id === o.plugTo && !stripLoops(o.id, e.id))); // a strip goes to the wall unless it is told to plug into another strip or cord
+      if (cord && o.plugTo) { const f = ends.find(e => e.id === o.plugTo); if (f) ends = [f]; }
+      if (!cord && o.hookTo && o.hookTo[pt.k + i]) { const f = ends.find(e => e.id === o.hookTo[pt.k + i]); if (f) ends = [f]; }
       if (!ends.length) { hk.notes.push(cord ? `${o.name} plugs in, and there is no outlet${pt.strip ? '' : ' or power strip'} in the room. Add one from the library.` : `${o.name} runs on hoses to a sink tap, and there is no sink.`); return; }
       const d3 = q => Math.hypot(q.p.x - P.x, q.p.y - P.y, q.p.z - P.z), to = ends.reduce((a, b) => d3(a) <= d3(b) ? a : b);
       let rt;
-      if (hk.flex === 'straight') { const dist = d3(to), sp = max - dist; rt = { pts: [P, { x: (P.x + to.p.x) / 2, y: (P.y + to.p.y) / 2, z: Math.max(1, Math.min(P.z, to.p.z) - Math.max(0, Math.min(10, sp / 2))) }, to.p], len: dist, steps: [{ kind: 'straight across', len: dist }], bends: 0, ties: [] }; }
+      const pins = o.pins && o.pins[pt.k + i];
+      if (pins && pins.length) rt = pinRoute(P, pins, to.p, F);
+      else if (hk.flex === 'straight') { const dist = d3(to), sp = max - dist; rt = { pts: [P, { x: (P.x + to.p.x) / 2, y: (P.y + to.p.y) / 2, z: Math.max(1, Math.min(P.z, to.p.z) - Math.max(0, Math.min(10, sp / 2))) }, to.p], len: dist, steps: [{ kind: 'straight across', len: dist }], bends: 0, ties: [] }; }
       else { flexG = flexG || flexGraph(live, opens, hk.flex === 'hug'); rt = flexRoute(flexG, P, to.p, F); }
       const spare = max - rt.len, what = cord ? 'cord' : 'hose', turns = spare / (Math.PI * F.coil);
-      const r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, toId: to.id, amps: pt.amps || 0, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, fall: 0, hose: true, size: what, lenKey: pt.hose, max, spare, ties: rt.ties, flex: F,
+      const r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, toId: to.id, amps: pt.amps || 0, objId: o.id, key: pt.k + i, pinned: !!(pins && pins.length), pts: rt.pts, len: rt.len, bends: rt.bends, fall: 0, hose: true, size: what, lenKey: pt.hose, max, spare, ties: rt.ties, flex: F,
         flags: spare < 0 ? [`The ${what} is ${fmt(max)} and this route needs ${fmt(rt.len)}: ${fmt(-spare)} short`] : [],
         path: rt.steps.map(q => `${q.kind}${q.name ? ' of ' + q.name : ''} ${fmt(q.len)}`).join(' → ') };
       r.coil = spare > 2 && hk.spare !== 'none' ? { at: hk.spare === 'coilS' ? 'S' : 'A', dia: F.coil, turns } : null;
@@ -3171,11 +3256,14 @@ function hookBuild() {
       hk.runs.push(r); return;
     }
     const cands = src[pt.k].filter(q => q.o !== o && !(pt.k === 'power' && q.o.outlet && pt.amps > 12)); if (!cands.length) { missing.add(pt.k); return; }
-    const to = cands.reduce((a, b) => Math.hypot(a.p.x - P.x, a.p.y - P.y) <= Math.hypot(b.p.x - P.x, b.p.y - P.y) ? a : b);
-    const rt = hookRoute(P, to.p, pt.k, opens), r = { id: 'hk:' + o.id + ':' + pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, flags: rt.flags, fall: rt.fall };
+    const want = o.hookTo && o.hookTo[pt.k + i], to = (want && cands.find(q => q.o.id === want)) || cands.reduce((a, b) => Math.hypot(a.p.x - P.x, a.p.y - P.y) <= Math.hypot(b.p.x - P.x, b.p.y - P.y) ? a : b);
+    const rt = hookRoute(P, to.p, pt.k, opens), r = { id: 'hk:' + o.id + ':' + pt.k + i, key: pt.k + i, kind: pt.k, from: o.name, to: to.name, objId: o.id, pts: rt.pts, len: rt.len, bends: rt.bends, flags: rt.flags, fall: rt.fall };
+    const pins = o.pins && o.pins[pt.k + i]; if (pins && pins.length) { const pr = pinRoute(P, pins, to.p, null); r.pts = pr.pts; r.len = pr.len; r.bends = pr.bends; r.flags = r.flags.filter(f => !/floor|doorway|fall/.test(f)); r.pinned = true; }
     Object.assign(r, hookSize(r, pt)); hk.runs.push(r);
   });
-  for (const st of live.filter(q => q.type === 'powerstrip')) { const load = hk.runs.filter(r => r.toId === st.id && r.spare >= 0).reduce((a, r) => a + r.amps, 0), own = hk.runs.find(r => r.objId === st.id); if (own) { own.detail += ` · carries ${load} A`; if (load > 12) own.flags.push(`${load} A on one strip: over the 12 A a 15 A strip should carry all day`); } }
+  const isStrip = id => { const q = state.objects.find(x => x.id === id); return !!q && q.type === 'powerstrip'; };
+  const loadOf = (id, d = 0) => d > 8 ? 0 : hk.runs.filter(r => r.toId === id && r.kind === 'power').reduce((a, r) => a + (isStrip(r.objId) ? loadOf(r.objId, d + 1) : r.amps), 0);
+  for (const st of live.filter(q => q.type === 'powerstrip')) { const load = loadOf(st.id), own = hk.runs.find(r => r.objId === st.id); if (own) { own.detail += ` · carries ${load} A`; if (load > 12) own.flags.push(`${load} A through ${st.name}: over the 12 A a 15 A strip or cord carries all day`); if (isStrip(own.toId)) own.flags.push(`plugged into ${own.to}: that one carries everything on both. Fire codes and strip makers ask for each strip to go straight to the wall`); } }
   for (const k of missing) hk.notes.push(`No ${HK[k].name.toLowerCase()} point in the room, so nothing that needs it is connected. Add one from the library.`);
   for (const r of hk.runs) {
     if (state.hidden[r.id] || state.hidden['f-hook'] || !hk.show[r.kind]) continue;
@@ -3190,7 +3278,7 @@ function hookBuild() {
     hookRoot.add(g);
   }
   const sig = hk.wall + hk.flex + hk.spare + hk.ties + JSON.stringify(hk.show) + hk.notes.length + hk.runs.map(r => r.id + Math.round(r.len) + r.bends + r.size + r.flags.length + (state.hidden[r.id] ? 'h' : '')).join('|');
-  if (sig !== hk.sig) { hk.sig = sig; renderTree(); if (!state.sel || state.sel.kind === 'hookup') renderInspector(); }
+  if (sig !== hk.sig) { hk.sig = sig; renderTree(); if (!state.sel || state.sel.kind === 'hookup') renderInspector(); hookPopRender(); }
 }
 let hkSelWas = null;
 function hookFrame() {
@@ -3206,13 +3294,14 @@ function hookReach() { // while a thing on hoses is selected or being moved, say
 }
 function hookSeed(force) { // a starter set of service points, so there is something to connect to; they are ordinary objects to drag to where the real ones are
   if (!force && state.objects.some(o => o.type === 'service')) return false;
-  const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (!state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
-  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Electrical panel', { x: ROOM.w - 2, y: 100, rot: 90 }); mk('Vent exit', { x: 21, y: 58, rot: 90 }); mk('Outlet', { x: 36, y: ROOM.d - 1, z: 44 });
+  const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (force || !state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
+  mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Outlet', { x: 36, y: ROOM.d - 1, z: 44 });
   syncAllObjects(); applyVisibility(); commit(); return true;
 }
 function hookToggle(on) {
+  if (!on && state.tool === 'hookup') setTool('select');
   hk.on = on; const b = $('#bHook'); if (b) b.classList.toggle('on', on); try { localStorage.setItem('reno-layout-editor:hookups', JSON.stringify({ on, wall: hk.wall, show: hk.show })); } catch (e) {}
-  if (on && hookSeed(false)) toast('Hookups on. I put starter service points on the walls (water, stack, gas, panel, vent). Drag them to where yours really are.');
+  if (on && hookSeed(false)) toast('Hookups on. Starter points are on the walls: cold water, the drain, gas and an outlet. Drag them to where yours are; add more outlets, a panel or a vent exit from the library.');
   hk.rev = -1; renderAll();
 }
 function hookPanel() { // extra inspector sections: a summary when nothing is selected, a run's details, an object's connections
@@ -3221,10 +3310,14 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
     return `<div class="sec"><div class="sec-h"><i class="ph ${HK_ICON[r.kind]}"></i>${HK[r.kind].name} run</div>
       <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>${r.path ? `<p class="hint" style="font-size:12px;margin:6px 0 0"><b>How to run it:</b> ${esc(r.path)}</p>` : ''}
       ${r.flags.map(f => `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
-      <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">The route follows the walls and redraws when anything moves. Sizes are rule-of-thumb figures for planning.</p></div>`; }
+      <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">${r.pinned ? 'The route runs through your points.' : 'The route is worked out and redraws when anything moves.'} Drag a point to move it, Shift-drag to move it up or down, drag a + to add one, double-click a point to remove it. Sizes are rule-of-thumb figures for planning.</p>
+      ${(() => { const ob = state.objects.find(q => q.id === r.objId); return ob && ((ob.hookTo && ob.hookTo[r.key]) || (r.kind === 'power' && ob.plugTo)) ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkNearest"><i class="ph ph-map-pin"></i>Back to the nearest point</button></div>' : ''; })()}
+      ${r.pinned ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkUnpin"><i class="ph ph-arrow-counter-clockwise"></i>Back to the worked-out route</button></div>' : ''}</div>`; }
   if (S?.kind === 'object') { const o = sel(), ps = o && (PORTS[o.type] || []).filter(p => !p.src); if (!ps || !ps.length) return '';
-    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${ps.some(p => p.hose === 'hoseLen') ? num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1) : ''}${ps.some(p => p.hose === 'cordLen') ? num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1) : ''}</div>${o.type === 'powerstrip' ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkSuggest"><i class="ph ph-magic-wand"></i>Find the best spot for it</button></div>' : ''}<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
-  if (S || !hk.on) return '';
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${ps.some(p => p.hose === 'hoseLen') ? num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1) : ''}${ps.some(p => p.hose === 'cordLen') ? num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1) : ''}</div>${ps.some(p => p.hose === 'cordLen') ? plugField(o, ps.some(p => p.strip)) : ''}${o.type === 'powerstrip' ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkSuggest"><i class="ph ph-magic-wand"></i>Find the best spot for it</button></div>' : ''}<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
+  return '';
+}
+function hookOptsHTML() {
   const tot = {}; for (const r of hk.runs) { const t = tot[r.kind] || (tot[r.kind] = { n: 0, len: 0, bends: 0 }); t.n++; t.len += r.len; t.bends += r.bends; }
   const warn = hk.runs.filter(r => r.flags.length).length;
   return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>
@@ -3238,6 +3331,7 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
     <div class="btnrow"><button class="btn btn-secondary" data-a="hkCsv"><i class="ph ph-table"></i>Schedule (CSV)</button><button class="btn btn-secondary" data-a="hkSeed"><i class="ph ph-plus"></i>Starter points</button></div></div>`;
 }
 function hookField(k, el) {
+  if (k === 'hk_plug') { const o = sel(); if (o) { if (el.value) o.plugTo = el.value; else delete o.plugTo; commit(); hk.rev = -1; } return; }
   if (k === 'hk_built') { const o = sel(); if (o) { o.builtIn = el.checked; commit(); renderInspector(); } return; }
   if (k.startsWith('hk_len_')) { const o = sel(), v = parseFloat(el.value); if (o && v > 0) { o[k.slice(7)] = v; sceneRev++; el.addEventListener('change', () => commit(), { once: true }); } return; }
   if (k === 'hk_wall') hk.wall = el.value; else if (k === 'hk_flex') hk.flex = el.value; else if (k === 'hk_spare') hk.spare = el.value; else if (k === 'hk_ties') hk.ties = el.checked; else if (k.startsWith('hk_show_')) hk.show[k.slice(8)] = el.checked;
@@ -3253,7 +3347,9 @@ function hookCsv() {
 }
 function initHooks() {
   $('#tSnap').insertAdjacentHTML('beforebegin', '<button class="tb" id="bHook" title="Hookups: connect every appliance to water, drain, gas, power and flue, routed round the walls"><i class="ph ph-plugs-connected"></i><span class="tl">Hookups</span></button>');
-  $('#bHook').addEventListener('click', e => { e.stopPropagation(); hookToggle(!hk.on); });
+  $('#bHook').addEventListener('click', e => { e.stopPropagation(); if (!hk.on) { hookToggle(true); state.sel = null; setTool('hookup'); renderAll(); } else if (state.tool === 'hookup') setTool('select'); else { state.sel = null; setTool('hookup'); renderAll(); } hookPopRender(); });
+  $('#bHook').insertAdjacentHTML('afterend', '<button class="tb icon" id="bHookOpt" title="Hookup options: what to show, how runs go, the schedule" style="width:18px;margin-left:-2px"><i class="ph ph-caret-down" style="font-size:12px"></i></button>');
+  $('#bHookOpt').addEventListener('click', e => { e.stopPropagation(); hookPopOpen(); });
   try { const d = JSON.parse(localStorage.getItem('reno-layout-editor:hookups') || 'null'); if (d) { if (d.flex) hk.flex = d.flex; if (d.spare) hk.spare = d.spare; if (d.ties === false) hk.ties = false; hk.wall = d.wall === 'inwall' ? 'inwall' : 'surface'; Object.assign(hk.show, d.show || {}); if (d.on) { hk.on = true; $('#bHook').classList.add('on'); } } } catch (e) {}
 }
 initHooks();
@@ -3321,7 +3417,8 @@ const HUD_F = [['name', 'Name'], ['type', 'Type'], ['size', 'Size'], ['pos', 'Po
 const HL_MODES = [['none', 'Nothing'], ['outline', 'Outline'], ['glow', 'Glow'], ['spot', 'Spotlight']];
 const hl = { on: true, f: { name: true, type: true, size: true, price: true, source: true }, hoverStyle: 'outline', selStyle: 'outline', box: true, hoverColor: '#ffd166', selColor: '#b9aeff', dim: 0.55, hover: null, hx: 0, hy: 0, row: null };
 try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:hud') || 'null'); if (v) for (const k of ['on', 'f', 'hoverStyle', 'selStyle', 'box', 'hoverColor', 'selColor', 'dim']) if (v[k] !== undefined) hl[k] = v[k]; } catch (e) {}
-const hlSave = () => { try { localStorage.setItem('reno-layout-editor:hud', JSON.stringify({ on: hl.on, f: hl.f, hoverStyle: hl.hoverStyle, selStyle: hl.selStyle, box: hl.box, hoverColor: hl.hoverColor, selColor: hl.selColor, dim: hl.dim })); } catch (e) {} };
+const peekSync = () => document.body.classList.toggle('peek', !!hl.on);
+const hlSave = () => { peekSync(); try { localStorage.setItem('reno-layout-editor:hud', JSON.stringify({ on: hl.on, f: hl.f, hoverStyle: hl.hoverStyle, selStyle: hl.selStyle, box: hl.box, hoverColor: hl.hoverColor, selColor: hl.selColor, dim: hl.dim })); } catch (e) {} };
 function hudLines(o) {
   const F = hl.f, out = [], L = (k, v) => { if (F[k] && v !== '' && v != null) out.push([HUD_F.find(q => q[0] === k)[1], v]); };
   L('type', (LIB.find(l => l.type === o.type) || {}).name || o.type); L('size', `${fmt(o.w)} × ${fmt(o.d)} × ${fmt(o.h)}`); L('pos', `${fmt(o.x)}, ${fmt(o.y)}`); L('elev', o.z ? fmt(o.z) : 'on the floor'); L('rot', o.rot ? o.rot + '°' : '');
@@ -3343,7 +3440,7 @@ function hudShow() {
 function detailPanel() { // what the HUD reads besides the size: price, where it came from, what it is made of, notes
   const o = state.sel?.kind === 'object' && sel(); if (!o) return '';
   const f = (k, label, ph) => `<div class="field"><label for="i_info_${k}">${label}</label><input class="input" id="i_info_${k}" data-k="info_${k}" value="${esc(o[k] || '')}" placeholder="${ph}" autocomplete="off"></div>`;
-  return `<div class="sec"><div class="sec-h"><i class="ph ph-tag"></i>Details</div><div class="kv c2">${f('price', 'Price', '$')}${f('source', 'Source', 'shop, link, maker')}</div>${f('materials', 'Made of', 'steel, oak, …')}${f('notes', 'Notes', '')}</div>`;
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-note-pencil"></i>Notes</div><div class="kv c2">${f('price', 'Price', '$')}${f('source', 'Source', 'shop, link, maker')}</div>${f('materials', 'Made of', 'steel, oak, …')}${f('notes', 'Notes', '')}</div>`;
 }
 // the highlight itself: the pointed-at and selected things are drawn into a mask, then outlined, haloed or spotlit on top of the picture
 const hlK = { rt: null, w: 0, h: 0 }, HL_MODE = { none: 0, outline: 1, glow: 2, spot: 3 };
@@ -3399,7 +3496,7 @@ function hudPanelUI() {
 function hudOpen() {
   if (!hudPanel) { hudPanel = document.createElement('div'); hudPanel.id = 'hudPanel'; hudPanel.className = 'elev-sm';
     const sel = (id, v) => `<select id="${id}">${HL_MODES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`;
-    hudPanel.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">HUD</b><button class="btn btn-secondary" id="hdClose" style="padding:2px 8px">Close</button></div>
+    hudPanel.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">Peek</b><button class="btn btn-secondary" id="hdClose" style="padding:2px 8px">Close</button></div>
       <label class="hrow"><input type="checkbox" id="hdOn"> Show what a thing is when you point at it</label>
       <div class="hgrid">${HUD_F.map(([k, t]) => `<label><input type="checkbox" data-hf="${k}">${t}</label>`).join('')}</div>
       <div class="hsub">Highlight</div>
@@ -3407,7 +3504,7 @@ function hudOpen() {
       <div class="hpair"><span>When selected</span>${sel('hdSel')}<input type="color" id="hdSelC" title="Colour"></div>
       <label class="hrow"><input type="checkbox" id="hdBox"> Measured box round the selection</label>
       <label class="hrow" id="hdDimL">Spotlight darkness <input type="range" id="hdDim" min="0.2" max="0.85" step="0.05"></label>
-      <p class="note" style="margin:8px 0 0;opacity:.65">Price, source, what it is made of and notes are typed in on a thing's Details. Pointing at a row in the hierarchy highlights it too.</p>`;
+      <p class="note" style="margin:8px 0 0;opacity:.65">Price, source, what it is made of and notes are typed in on a thing's Notes. Pointing at a row in the hierarchy highlights it too.</p>`;
     document.body.appendChild(hudPanel);
     hudPanel.addEventListener('input', e => { const t = e.target; if (t.id === 'hdOn') hl.on = t.checked; else if (t.dataset.hf) hl.f[t.dataset.hf] = t.checked; else if (t.id === 'hdHov') hl.hoverStyle = t.value; else if (t.id === 'hdSel') hl.selStyle = t.value;
       else if (t.id === 'hdHovC') hl.hoverColor = t.value; else if (t.id === 'hdSelC') hl.selColor = t.value; else if (t.id === 'hdBox') hl.box = t.checked; else if (t.id === 'hdDim') hl.dim = +t.value; else return; hlSave(); hudPanelUI(); });
@@ -3424,8 +3521,10 @@ function initHud() {
     #hudPanel .hpair { display: grid; grid-template-columns: 1fr 112px 34px; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel select { font: inherit; } #hudPanel input[type=color] { width: 32px; height: 22px; padding: 0; border: 0; background: none; }
     .tr.trk .nm { font-style: italic; } .tr .x.trkmark, .tr .x.boxin { color: var(--color-accent-300, #b9aeff); }`; document.head.appendChild(css);
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bHud" title="HUD: what shows when you point at something, and how things are highlighted. Right-click to turn the pointer info on or off."><i class="ph ph-info"></i></button>');
-  $('#bHud').addEventListener('click', e => { e.stopPropagation(); if (hudPanel && hudPanel.style.display !== 'none') hudPanel.style.display = 'none'; else hudOpen(); });
-  $('#bHud').addEventListener('contextmenu', e => { e.preventDefault(); hl.on = !hl.on; hlSave(); hudPanelUI(); $('#bHud').classList.toggle('on', hl.on); toast(hl.on ? 'Pointer info on' : 'Pointer info off'); });
+  const peekFlip = () => { hl.on = !hl.on; hlSave(); hudPanelUI(); $('#bHud').classList.toggle('on', hl.on); toast(hl.on ? 'Peek on: point at anything' : 'Peek off'); };
+  $('#bHud').addEventListener('click', e => { e.stopPropagation(); peekFlip(); });
+  $('#bHud').addEventListener('contextmenu', e => { e.preventDefault(); if (hudPanel && hudPanel.style.display !== 'none') hudPanel.style.display = 'none'; else hudOpen(); });
+  peekSync();
   $('#bHud').classList.toggle('on', hl.on);
   stage.addEventListener('pointerleave', () => { hl.hover = null; hudShow(); });
   TREE.addEventListener('mouseover', e => { const r = e.target.closest('.tr'); let id = null;
@@ -3450,6 +3549,59 @@ window.addEventListener('pointermove', e => { if (!carry || e.target !== stage) 
   const dx = snapStep(p.x) - carry.ax, dy = snapStep(p.y) - carry.ay; carry.home.forEach(h => { h.o.x = +(h.x + dx).toFixed(2); h.o.y = +(h.y + dy).toFixed(2); syncObj(h.o); }); }, true);
 window.addEventListener('pointerdown', e => { if (!carry || e.target !== stage) return; e.stopPropagation(); e.preventDefault(); carry = null; stage.style.cursor = ''; commit(); renderAll(); }, true);
 window.addEventListener('keydown', e => { if (!carry || e.key !== 'Escape') return; e.stopPropagation(); carry.home.forEach(h => { h.o.x = h.x; h.o.y = h.y; h.o.z = h.z; syncObj(h.o); }); carry = null; stage.style.cursor = ''; renderAll(); }, true);
+
+
+// ---------- hookups: a run through points of your own ----------
+function pinRoute(P, pins, Q, F) {
+  const pts = [P, ...pins.map(p => ({ x: p.x, y: p.y, z: p.z })), Q], ties = []; let len = 0, bends = 0;
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); len += d;
+    if (F) { const n = Math.max(1, Math.round(d / F.clip)); for (let k = 1; k < n; k++) { const t = k / n; ties.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, wall: false }); } if (i < pts.length - 1) ties.push({ ...b, wall: false }); } }
+  for (let i = 2; i < pts.length; i++) { const a = pts[i - 2], b = pts[i - 1], c = pts[i], u = [b.x - a.x, b.y - a.y, b.z - a.z], w = [c.x - b.x, c.y - b.y, c.z - b.z], lu = Math.hypot(...u), lw = Math.hypot(...w); if (lu && lw && (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (lu * lw) < 0.985) bends++; }
+  return { pts, len: len + (F ? bends * F.bend * 0.43 : 0), bends, ties, steps: [{ kind: 'through your points', len }] };
+}
+function stripLoops(self, start) { let cur = state.objects.find(q => q.id === start); for (let n = 0; cur && n < 20; n++) { if (cur.id === self) return true; if (cur.type !== 'powerstrip' || !cur.plugTo) return false; cur = state.objects.find(q => q.id === cur.plugTo); } return !!cur; }
+function plugField(o, strip) { // what this cord plugs into: the nearest, or one you choose; a strip or cord can be chained to another
+  const opts = state.objects.filter(q => q !== o && ((q.type === 'service' && q.outlet) || (q.type === 'powerstrip' && !stripLoops(o.id, q.id))));
+  return `<div class="field"><label for="i_hk_plug">Plugs into</label><select class="input" id="i_hk_plug" data-k="hk_plug"><option value="">The nearest ${strip ? 'wall outlet' : 'outlet or strip'}</option>${opts.map(q => `<option value="${q.id}"${o.plugTo === q.id ? ' selected' : ''}>${esc(q.name)}${q.type === 'powerstrip' ? ' (chained)' : ''}</option>`).join('')}</select></div>`;
+}
+// the points you drag: every corner of the selected run, and a + halfway along each stretch to make a new one
+const pinRoot = new THREE.Group(); pinRoot.renderOrder = 14; overlay.add(pinRoot);
+const pinMat = new THREE.MeshBasicMaterial({ color: srgb('#ffffff'), depthTest: false, transparent: true, opacity: 0.95 }), pinMidMat = new THREE.MeshBasicMaterial({ color: srgb('#b9aeff'), depthTest: false, transparent: true, opacity: 0.6 }), PIN_G = new THREE.SphereGeometry(1, 14, 10);
+let pinSig = '', pinDrag = null;
+const simplify = pts => pts.filter((p, i) => { if (i === 0 || i === pts.length - 1) return true; const a = pts[i - 1], c = pts[i + 1], u = [p.x - a.x, p.y - a.y, p.z - a.z], w = [c.x - p.x, c.y - p.y, c.z - p.z], lu = Math.hypot(...u), lw = Math.hypot(...w); return !(lu < 0.3 || (lu && lw && (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (lu * lw) > 0.999)); });
+function pinFrame() {
+  const r = hk.on && state.sel?.kind === 'hookup' && hk.runs.find(q => q.id === state.sel.id), o = r && state.objects.find(q => q.id === r.objId);
+  if (!r || !o) { if (pinRoot.children.length) { pinRoot.clear(); pinSig = ''; } hk.edit = null; return; }
+  const base = r.pinned ? r.pts : simplify(r.pts), sig = r.id + JSON.stringify(base.map(p => [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)]));
+  hk.edit = { r, o, base }; if (sig !== pinSig) { pinSig = sig; pinRoot.clear(); pinBuild(base); }
+  const ppi = Math.max(0.05, pxPerInchAt()); for (const m of pinRoot.children) m.scale.setScalar((m.userData.kind === 'pin' ? 7 : 5) / ppi * K); // the same size on screen however close you are
+}
+function pinBuild(base) {
+  for (let i = 1; i < base.length - 1; i++) { const m = new THREE.Mesh(PIN_G, pinMat); m.position.copy(toW(base[i].x, base[i].y, base[i].z)); m.scale.setScalar(1.5 * K); m.userData = { kind: 'pin', idx: i - 1 }; m.renderOrder = 15; pinRoot.add(m); }
+  for (let i = 1; i < base.length; i++) { const a = base[i - 1], b = base[i]; if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 6) continue; const m = new THREE.Mesh(PIN_G, pinMidMat); m.position.copy(toW((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)); m.scale.setScalar(1.05 * K); m.userData = { kind: 'mid', idx: i - 1 }; m.renderOrder = 15; pinRoot.add(m); }
+}
+const pinHit = e => { if (!hk.edit || e.target !== stage) return null; setRay(e); const h = ray.intersectObjects(pinRoot.children, false)[0]; return h ? h.object.userData : null; };
+window.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return; const u = pinHit(e); if (!u) return; e.stopPropagation(); e.preventDefault();
+  const { o, r, base } = hk.edit, pins = base.slice(1, -1).map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) })); let idx = u.idx;
+  if (u.kind === 'mid') { const a = base[u.idx], b = base[u.idx + 1]; pins.splice(u.idx, 0, { x: +((a.x + b.x) / 2).toFixed(2), y: +((a.y + b.y) / 2).toFixed(2), z: +((a.z + b.z) / 2).toFixed(2) }); idx = u.idx; }
+  o.pins = o.pins || {}; o.pins[r.key] = pins; hk.rev = -1;
+  pinDrag = { o, key: r.key, idx, z0: pins[idx].z, y0: e.clientY, ppi: Math.max(0.2, pxPerInchAt()) }; controls.enabled = false; stage.style.cursor = 'grabbing';
+}, true);
+window.addEventListener('pointermove', e => { if (!pinDrag) return; const pins = pinDrag.o.pins && pinDrag.o.pins[pinDrag.key], p = pins && pins[pinDrag.idx]; if (!p) return;
+  if (e.shiftKey) p.z = +Math.max(0, Math.min(ROOM.h, pinDrag.z0 + (pinDrag.y0 - e.clientY) / pinDrag.ppi)).toFixed(2);
+  else { const h = planeHit(e, p.z); if (h) { p.x = +snapStep(h.x).toFixed(2); p.y = +snapStep(h.y).toFixed(2); } pinDrag.z0 = p.z; pinDrag.y0 = e.clientY; }
+  hk.rev = -1; }, true);
+window.addEventListener('pointerup', () => { if (!pinDrag) return; pinDrag = null; controls.enabled = true; stage.style.cursor = ''; commit(); renderInspector(); }, true);
+window.addEventListener('dblclick', e => { const u = pinHit(e); if (!u || u.kind !== 'pin') return; e.stopPropagation(); const { o, r } = hk.edit, pins = o.pins && o.pins[r.key]; if (!pins) return; pins.splice(u.idx, 1); if (!pins.length) { delete o.pins[r.key]; if (!Object.keys(o.pins).length) delete o.pins; } hk.rev = -1; commit(); renderInspector(); }, true);
+// the hookup options, in a panel of their own beside the Hookups button
+let hookPop = null;
+function hookPopRender() { if (!hookPop || hookPop.style.display === 'none') return; hookPop.querySelector('.tpb').innerHTML = `<div class="pbody"><label class="chk"><input type="checkbox" id="hkPower"${hk.on ? ' checked' : ''}>Hookups on</label></div>` + (hk.on ? hookOptsHTML() : ''); }
+function hookPopOpen() {
+  if (!hookPop) { hookPop = uiPop('hookPop', 'Hookups'); hookPop.addEventListener('input', e => { const k = e.target.dataset.k; if (k && k.startsWith('hk_')) hookField(k, e.target); });
+    hookPop.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'hkCsv') hookCsv(); else if (a === 'hkSeed') { hookSeed(true); hk.rev = -1; renderAll(); toast('Starter points added again: cold water, the drain, gas and an outlet'); } }); }
+  uiPopToggle(hookPop, $('#bHookOpt')); hookPopRender();
+}
 
 // ---------- boot ----------
 state.objects.forEach(syncObj);
@@ -3756,3 +3908,234 @@ if (!restored) { syncAllObjects(); commit(); }
 hist = [hist[hist.length - 1]]; hi = 0; updUndo();
 applyVisibility(); rebuildMeasures(); applyVisibility(); setView('persp', true); updCut(); renderAll();
 if (restored) toast('Restored your last session');
+
+// ---------- the frame: panels off the top bar, resizable panes that scale what is in them, and folding ----------
+// The right pane is the card for what is selected. Settings that belong to the whole view (View, Snapping, Scan, Hookups) open from the top bar.
+// Dragging a pane's edge resizes the pane and scales what is in it; Shift-dragging resizes it and keeps the size of what is in it (it scrolls).
+// Each pane folds from the button on its edge, and every section folds from its heading. All of it is remembered in this browser.
+function uiPop(id, title) {
+  const d = document.createElement('div'); d.id = id; d.className = 'tpop elev-sm'; d.style.display = 'none';
+  d.innerHTML = `<div class="tph"><b>${title}</b><button class="btn btn-secondary tpx" style="padding:2px 8px">Close</button></div><div class="tpb"></div>`;
+  d.querySelector('.tpx').addEventListener('click', () => { d.style.display = 'none'; }); document.body.appendChild(d); uiObserve(d); return d;
+}
+function uiPopToggle(d, btn) {
+  if (d.style.display !== 'none') { d.style.display = 'none'; return; }
+  document.querySelectorAll('.tpop, #hudPanel').forEach(q => { if (q !== d) q.style.display = 'none'; });
+  const r = btn.getBoundingClientRect(); d.style.display = ''; d.style.top = (r.bottom + 8) + 'px'; d.style.left = Math.max(8, Math.min(window.innerWidth - d.offsetWidth - 8, r.left - 8)) + 'px';
+}
+const UI_DEF = { lw: 264, rw: 288, th: 46, lz: 1, rz: 1, tz: 1, fL: false, fR: false, fT: false, secs: {} };
+const ui = { ...UI_DEF, secs: {} }; try { Object.assign(ui, JSON.parse(localStorage.getItem('reno-layout-editor:ui') || '{}')); } catch (e) {}
+const uiSave = () => { try { localStorage.setItem('reno-layout-editor:ui', JSON.stringify(ui)); } catch (e) {} };
+function uiApply() {
+  const st = document.documentElement.style; st.setProperty('--lw', ui.lw + 'px'); st.setProperty('--rw', ui.rw + 'px'); st.setProperty('--th', ui.th + 'px');
+  st.setProperty('--lz', ui.lz); st.setProperty('--rz', ui.rz); st.setProperty('--tz', ui.tz);
+  document.body.classList.toggle('foldL', ui.fL); document.body.classList.toggle('foldR', ui.fR); document.body.classList.toggle('foldT', ui.fT);
+  document.querySelector('#hL button i').className = 'ph ' + (ui.fL ? 'ph-caret-right' : 'ph-caret-left');
+  document.querySelector('#hR button i').className = 'ph ' + (ui.fR ? 'ph-caret-left' : 'ph-caret-right');
+  document.querySelector('#hT button i').className = 'ph ' + (ui.fT ? 'ph-caret-down' : 'ph-caret-up');
+  if (barFit) barFit();
+}
+function uiSecKey(sec) { const h = sec.querySelector(':scope > .sec-h'); if (!h) return ''; if (sec.parentElement && sec.parentElement.id === 'inspector' && sec === sec.parentElement.firstElementChild) return 'card'; return h.textContent.split('·')[0].trim().toLowerCase(); }
+const NOTE_Q = 'p.note:not(.keep):not([id]), p.hint[style*="opacity:.7"]';
+function uiDecorate(root) {
+  root.querySelectorAll('.sec').forEach(sec => { const h = sec.querySelector(':scope > .sec-h'); if (!h) return; const k = uiSecKey(sec);
+    if (!h.querySelector('.sfold')) h.insertAdjacentHTML('afterbegin', '<i class="ph ph-caret-down sfold"></i>');
+    sec.classList.toggle('sfolded', !!ui.secs[k]); sec.dataset.sk = k; });
+  // written instructions are not shown in place: they become what you read when you point at the section's ? (or anywhere on it with Peek on)
+  root.querySelectorAll('.sec, .pbody').forEach(box => { const txt = [...box.querySelectorAll(NOTE_Q)].filter(p => p.closest('.sec, .pbody') === box).map(p => p.textContent.trim()).join(' ');
+    const h = box.matches('.sec') ? box.querySelector(':scope > .sec-h') : box.closest('.tpop')?.querySelector('.tph b'); let m = h && h.querySelector('.shint');
+    if (txt) { box.dataset.hint = txt; if (h && !m) h.insertAdjacentHTML('beforeend', '<i class="ph ph-question shint"></i>'); } else { delete box.dataset.hint; if (m) m.remove(); } });
+}
+function uiObserve(el) { new MutationObserver(() => uiDecorate(el)).observe(el, { childList: true, subtree: true }); uiDecorate(el); }
+function initFrame() {
+  const css = document.createElement('style'); css.textContent = `
+    :root { --lw: 264px; --rw: 288px; --th: 46px; --lz: 1; --rz: 1; --tz: 1; }
+    body { grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw) !important; grid-template-rows: var(--th) minmax(0, 1fr) 26px !important; }
+    body.foldL { --lw: 16px !important; } body.foldR { --rw: 16px !important; } body.foldT { --th: 10px !important; }
+    #top { display: block !important; padding: 0 !important; overflow: hidden; }
+    #top > .zm { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); height: calc(var(--th) / var(--tz)); zoom: var(--tz); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    #left > .zm { zoom: var(--lz); } #right > .zm { zoom: var(--rz); }
+    body.foldL #left > .zm, body.foldR #right > .zm, body.foldT #top > .zm { display: none; }
+    body.foldL #left, body.foldR #right, body.foldT #top { cursor: pointer; overflow: hidden; }
+    .uih { position: fixed; z-index: 16; } .uih:hover, .uih.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+    #hL { top: var(--th); bottom: 26px; left: calc(var(--lw) - 4px); width: 8px; cursor: col-resize; }
+    #hR { top: var(--th); bottom: 26px; right: calc(var(--rw) - 4px); width: 8px; cursor: col-resize; }
+    #hT { left: 0; right: 0; top: calc(var(--th) - 4px); height: 8px; cursor: row-resize; }
+    .uih button { position: absolute; display: grid; place-items: center; border: 1px solid var(--color-border, #3a3b46); background: var(--color-surface); color: var(--color-text); border-radius: 6px; padding: 0; cursor: pointer; opacity: .55; font-size: 11px; }
+    .uih button:hover { opacity: 1; } #hL button, #hR button { width: 14px; height: 30px; top: 50%; left: -3px; transform: translateY(-50%); } #hT button { width: 30px; height: 14px; left: 50%; top: -3px; transform: translateX(-50%); }
+    .sec-h { cursor: pointer; } .sec-h .sfold { font-size: 10px; margin-left: -2px; transition: transform .12s; } .sec.sfolded > :not(.sec-h) { display: none !important; } .sec.sfolded .sfold { transform: rotate(-90deg); }
+    .tpop { position: fixed; z-index: 30; width: 320px; max-width: 92vw; max-height: 78vh; overflow: auto; padding: 10px 2px 6px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
+    .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 12px 4px; } .tpop .tph b { flex: 1; } .tpop .sec { padding-left: 12px; padding-right: 12px; }`;
+  document.head.appendChild(css);
+  // wrap each pane's contents so it can be scaled on its own
+  for (const id of ['top', 'left', 'right']) { const el = document.getElementById(id), zm = document.createElement('div'); zm.className = 'zm'; while (el.firstChild) zm.appendChild(el.firstChild); el.appendChild(zm); }
+  // View (with snapping) and Scan open from the top bar
+  $('#views').insertAdjacentHTML('afterend', '<button class="tb" id="bView" title="View: lighting, render style, light study, exposure, section cut, units, snapping"><i class="ph ph-sliders-horizontal"></i><span class="tl">View</span></button><button class="tb icon" id="bScan" title="Scan: load a scan or import a file"><i class="ph ph-scan"></i></button>');
+  const viewPop = uiPop('viewPop', 'View'), scanPop = uiPop('scanPop', 'Scan');
+  for (const q of ['#lightSeg', '#snapStep']) { const sec = $(q) && $(q).closest('.sec'); if (sec) viewPop.querySelector('.tpb').appendChild(sec); }
+  { const sec = $('#bLoadScan') && $('#bLoadScan').closest('.sec'); if (sec) scanPop.querySelector('.tpb').appendChild(sec); }
+  $('#bView').addEventListener('click', e => { e.stopPropagation(); uiPopToggle(viewPop, $('#bView')); });
+  $('#bScan').addEventListener('click', e => { e.stopPropagation(); uiPopToggle(scanPop, $('#bScan')); });
+  // edges: drag to resize and scale, Shift-drag to resize only, the button folds, double-click goes back to the first size
+  document.body.insertAdjacentHTML('beforeend', '<div class="uih" id="hL" title="Drag: resize and scale · Shift-drag: resize only · double-click: reset"><button title="Fold or unfold the hierarchy"><i class="ph ph-caret-left"></i></button></div><div class="uih" id="hR" title="Drag: resize and scale · Shift-drag: resize only · double-click: reset"><button title="Fold or unfold the card"><i class="ph ph-caret-right"></i></button></div><div class="uih" id="hT" title="Drag: resize and scale · Shift-drag: resize only · double-click: reset"><button title="Fold or unfold the top bar"><i class="ph ph-caret-up"></i></button></div>');
+  const edges = { hL: ['lw', 'lz', 'fL', 1, 0, 160, 620], hR: ['rw', 'rz', 'fR', -1, 0, 190, 680], hT: ['th', 'tz', 'fT', 0, 1, 26, 96] };
+  for (const [id, [sz, zk, fk, sx, sy, min, max]] of Object.entries(edges)) {
+    const el = document.getElementById(id);
+    el.querySelector('button').addEventListener('click', e => { e.stopPropagation(); ui[fk] = !ui[fk]; uiApply(); uiSave(); });
+    el.addEventListener('dblclick', e => { if (e.target.closest('button')) return; ui[sz] = UI_DEF[sz]; ui[zk] = 1; ui[fk] = false; uiApply(); uiSave(); });
+    el.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.button !== 0) return; e.preventDefault(); if (ui[fk]) { ui[fk] = false; uiApply(); }
+      const d0 = { x: e.clientX, y: e.clientY, s: ui[sz], z: ui[zk], keep: e.shiftKey }; el.classList.add('drag'); el.setPointerCapture(e.pointerId);
+      const mv = ev => { const s = Math.round(Math.max(min, Math.min(max, d0.s + (ev.clientX - d0.x) * sx + (ev.clientY - d0.y) * sy))); ui[sz] = s; if (!d0.keep && !ev.shiftKey) ui[zk] = +Math.max(0.55, Math.min(1.6, d0.z * s / d0.s)).toFixed(3); uiApply(); };
+      const up = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); uiSave(); };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); });
+  }
+  for (const [id, fk] of [['left', 'fL'], ['right', 'fR'], ['top', 'fT']]) document.getElementById(id).addEventListener('click', e => { if (ui[fk]) { ui[fk] = false; uiApply(); uiSave(); } });
+  // every section folds from its heading
+  const fold = e => { const h = e.target.closest('.sec-h'); if (!h || e.target.closest('button, input, select, a, label')) return; const sec = h.closest('.sec'), k = sec && sec.dataset.sk; if (!k) return; if (sec.classList.contains('sfolded')) delete ui.secs[k]; else ui.secs[k] = 1; sec.classList.toggle('sfolded', !!ui.secs[k]); uiSave(); };
+  document.addEventListener('click', fold);
+  for (const id of ['left', 'right']) uiObserve(document.getElementById(id));
+  uiApply();
+}
+try { initFrame(); } catch (e) { console.warn('Frame controls unavailable:', e); }
+
+// ---------- the top bar: Act | Tool | Show | See ----------
+// Every button is an icon. Click does the thing; the small arrow beside it opens its options. Pointing at a button shows its name and key,
+// and with Peek on, how to use it. The buttons themselves are the ones made above, moved into place, so their wiring is untouched.
+const HINTS = [
+  ['#bLayouts', 'Save / Load', 'Ctrl S', 'Keep this layout under a name in this browser, or bring a saved one back.'],
+  ['#bExport', 'Share', '', 'Send the room out as a 3D model, a picture, a plan or a layout file.'],
+  ['#bSketch', 'Shoot', '', 'Bring in a picture to trace over: a drawing on a pad, or a photo. The arrow picks which. Set its scale from one line you measured.'],
+  ['#bScan', 'Scan', '', 'Load a point cloud or mesh of the room, or import a layout file. Files can also be dropped onto the view.'],
+  ['#bUndo', 'Undo', 'Ctrl Z', ''], ['#bRedo', 'Redo', 'Ctrl Shift Z', ''],
+  ['#bTrunk', 'Trunk', '', 'Storage for things you want out of the room for now. Click to see what is inside; drag a thing onto the chest to put it away. Walls, doors, windows and hookup points stay in the room.'],
+  ['#bDeck', 'Deck', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models.'],
+  ['#tools [data-tool="select"]', 'Select / Move', 'V', 'Click a thing to select it. Drag to move it, Shift-drag to raise or lower it, drag the ring to turn it. Alt-drag moves without snapping. Arrows nudge, Shift-arrows by a foot. R turns 90°, [ and ] turn by the step. Ctrl D duplicates, Del deletes. Hold Tab and click to pick one piece of a thing.'],
+  ['#bHud', 'Peek', '', 'Point at anything, in the room or on the screen, to see what it is and how to use it. Right-click or the arrow sets what shows and how things are highlighted.'],
+  ['#tools [data-tool="measure"]', 'Measure', 'M', 'Click two points; corners snap. Shift locks an axis. Esc cancels. The arrow has the grid and the units.'],
+  ['#tSnap', 'Snap', '', 'Things snap to walls and to each other as you drag. Hold Alt to drag freely. The arrow sets the grid step and the turning step.'],
+  ['#bDraw', 'Draw', '', 'Draw walls from above: click each corner in turn. Shift keeps it square. Double-click, Enter or Esc ends the run; clicking the first corner closes it.'],
+  ['#tools [data-tool="curtain"]', 'Hang', 'C', 'Click the point the top of a curtain hangs from. Esc cancels.'],
+  ['#bHook', 'Hookup', '', 'Turns hookups on and picks up the tool. Click a thing, click points on the way if you want them, click what it connects to, then Generate. Everything else connects to its nearest point by itself. The arrow chooses what shows and how runs go, and turns hookups off.'],
+  ['#views [data-view="persp"]', 'Free', '1', 'Look round freely: drag to turn, right-drag to slide, wheel to zoom.'],
+  ['#tFrame', 'Focus', 'F', 'Move the camera to frame what is selected, from a side where nothing stands in the way. The arrow has the lens.'],
+  ['#bFixed', 'Fixed', '5', 'A three-quarter view with no perspective. Drag to roll it.'],
+  ['#bFlat', 'Flat', '2 3 4', 'Straight-on views with no perspective. The arrow picks the face: above, front, back, either side or underneath.'],
+  ['#bHide', 'Hide', 'H', 'Hide what is selected, or show it again. The arrow chooses how much of the room shows.'],
+  ['#tCut', 'Cut', '', 'Walls between you and the room fold away. The arrow sets a section cut height.'],
+  ['#bStyle', 'Style', '', 'How the room is drawn: realistic, blueprint, architectural or technical.'],
+  ['#tTex', 'Texture', '', 'Textures on or off, everywhere.'],
+  ['#bLight', 'Light', '', 'Which lights are on, and the exposure.'],
+  ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
+  ['#bStudy', 'Study', '', 'Light study: where the sun falls for a place, a date and an hour, and what moving things does to it.'],
+];
+function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
+let barFit = null;
+function initBar() {
+  const q = x => document.querySelector(x), zm = q('#top > .zm'), brand = zm.querySelector('.brand');
+  const css = document.createElement('style'); css.textContent = `
+    #top .tb .tl { display: none; } #top .tb { width: 30px; padding: 0; justify-content: center; flex: none; }
+    #top .tb.cv { width: 13px; margin-left: -3px; opacity: .6; border-color: transparent !important; background: none !important; } #top .tb.cv i { font-size: 10px; } #top .tb.cv:hover { opacity: 1; }
+    .bg { gap: 2px; flex: none; } .bgrow { display: flex; align-items: center; gap: 2px; }
+    #top.narrow .bgrow { display: none; } #top.narrow .bgl { writing-mode: horizontal-tb; transform: none; font-size: 11px; opacity: .9; padding: 6px 10px; margin: 0; border-radius: 8px; cursor: pointer; border: 1px solid var(--color-border, #3a3b46); }
+    #top.narrow .bg.open .bgl { border-color: var(--color-accent); color: var(--color-accent-300); }
+    #top.narrow .bg.open .bgrow { display: flex; position: fixed; z-index: 45; padding: 6px; border-radius: 10px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); box-shadow: 0 8px 26px rgba(0,0,0,.4); }
+    #top .tb.tooling { box-shadow: 0 0 0 2px var(--color-accent); } .bgl { font-size: 8.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .42; writing-mode: vertical-rl; transform: rotate(180deg); margin-right: 3px; user-select: none; }
+    #top .brand > span { display: none; } #top .brand { margin-right: var(--space-2); }
+    .tpop .pbody { padding: 2px 12px 8px; display: flex; flex-direction: column; gap: var(--space-2); } .tpop .prow { display: flex; align-items: center; gap: 8px; }
+    .tpop .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tpop .btn.on { border-color: var(--color-accent); color: var(--color-accent-300); }
+    #deckPop { width: 460px; } #deckPop .sec { padding-top: 0; }
+    #right p.note:not(.keep):not([id]), .tpop p.note:not(.keep):not([id]), #right p.hint[style*="opacity:.7"], .tpop p.hint[style*="opacity:.7"] { display: none !important; }
+    .shint { margin-left: 6px; opacity: .45; font-size: 12px; cursor: help; } .shint:hover { opacity: 1; }
+    .sec.sub { padding: 0 !important; gap: var(--space-2); } .sec.sub > .sec-h { font-size: 9.5px; opacity: .8; margin-top: 4px; }
+    .cardname { font-size: 15px; font-weight: 500; }
+    .sec-h .hbtn { border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 14px; opacity: .7; } .sec-h .hbtn:hover { opacity: 1; background: color-mix(in srgb, var(--color-text) 9%, transparent); }
+    body:not(.peek) #sTool { visibility: hidden; }
+    #uiTip { position: fixed; z-index: 60; display: none; pointer-events: none; max-width: 300px; padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, var(--color-surface, #23242c) 96%, transparent); border: 1px solid var(--color-border, #3a3b46); font-size: 11.5px; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+    #uiTip b { font-size: 12px; } #uiTip kbd { margin-left: 8px; font: 10.5px ui-monospace, Menlo, monospace; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--color-border, #3a3b46); opacity: .8; } #uiTip p { margin: 4px 0 0; opacity: .82; } #uiTip b + p, #uiTip kbd + p { margin-top: 5px; } #uiTip p:first-child { margin: 0; }`;
+  document.head.appendChild(css);
+  const mk = (id, icon) => { const b = document.createElement('button'); b.className = 'tb icon'; b.id = id; b.innerHTML = `<i class="ph ${icon}"></i>`; return b; };
+  const ico = (el, icon) => { if (!el) return el; let i = el.querySelector('i'); if (!i) { el.textContent = ''; i = document.createElement('i'); el.appendChild(i); } i.className = 'ph ' + icon; el.classList.add('icon'); return el; };
+  const caret = (btn, open, nm) => { const c = document.createElement('button'); c.className = 'tb icon cv'; c.innerHTML = '<i class="ph ph-caret-down"></i>'; c.dataset.nm = nm + ' options'; c.setAttribute('aria-label', nm + ' options'); c.addEventListener('click', e => { e.stopPropagation(); open(btn); }); return c; };
+  const pop = (id, title, parts) => { const d = uiPop(id, title), body = document.createElement('div'); body.className = 'pbody'; d.querySelector('.tpb').appendChild(body); for (const x of parts) if (x) body.appendChild(x); uiDecorate(d); return d; };
+  const fieldOf = x => { const el = q(x); return el && (el.closest('.field') || el.closest('label') || el); };
+  const html = h => { const t = document.createElement('div'); t.innerHTML = h; return t.firstElementChild; };
+  const opens = d => b => uiPopToggle(d, b);
+
+  // the option panels, filled with the controls that already exist
+  const gridRow = html('<div class="prow"></div>'); gridRow.append(q('#tGrid'), html('<span>Grid on the floor <kbd style="opacity:.6">G</kbd></span>'));
+  const measPop = pop('measPop', 'Measure', [gridRow, q('#gridWalls') && q('#gridWalls').closest('label'), fieldOf('#unitSeg'), q('#clearDims') && q('#clearDims').closest('label')]);
+  const snapPop = pop('snapPop', 'Snap', [q('#snapStep') && q('#snapStep').closest('.kv')]);
+  const cutPop = pop('cutPop', 'Cut', [fieldOf('#cutH')]);
+  const lens = html('<div class="field"><label for="lens">Lens <span id="lensV" class="mono"></span></label><input type="range" id="lens" min="18" max="80" step="1"><p class="note">A low number is a long lens: flatter, closer. A high number is a wide lens: more of the room, more stretch at the edges.</p></div>');
+  const focusPop = pop('focusPop', 'Focus', [lens]);
+  const setLens = v => { persp.fov = v; persp.updateProjectionMatrix(); q('#lens').value = v; q('#lensV').textContent = '· ' + Math.round(v) + '°'; };
+  setLens(isFinite(ui.fov) ? ui.fov : persp.fov); q('#lens').addEventListener('input', e => { setLens(+e.target.value); ui.fov = +e.target.value; uiSave(); });
+  const faces = html('<div class="pgrid">' + ['plan', 'back', 'side', 'under', 'front', 'left'].map(v => `<button class="btn btn-secondary" data-view="${v}"></button>`).join('') + '</div>');
+  const faceNames = () => { faces.querySelectorAll('[data-view]').forEach(b => { b.textContent = flatName(b.dataset.view); }); if (FLAT_V.includes(state.view)) setView(state.view, true); }; faceNames();
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'stNorth') setTimeout(faceNames, 0); if (e.target && e.target.id === 'hkPower') { hookToggle(e.target.checked); hookPopRender(); renderAll(); } });
+  faces.addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+  const flatPop = pop('flatPop', 'Flat', [faces]);
+  const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
+  const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
+  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg')]);
+  const lightPop = pop('lightPop', 'Light', [fieldOf('#lightSeg'), q('#lightRows'), fieldOf('#expo')]);
+  const studyPop = pop('studyPop', 'Study', [q('#studyBox')]);
+  const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
+  const libSec = q('#lib') && q('#lib').closest('.sec'), deckPop = uiPop('deckPop', 'Deck'); if (libSec) deckPop.querySelector('.tpb').appendChild(libSec);
+  if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
+  { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
+
+  // the buttons
+  const bDeck = mk('bDeck', 'ph-cards'); bDeck.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(deckPop, bDeck); });
+  const bDraw = mk('bDraw', 'ph-highlighter'); bDraw.dataset.tool = 'wall'; bDraw.addEventListener('click', () => { if (state.view !== 'plan') setView('plan'); }, true);
+  const bFixed = mk('bFixed', 'ph-cube'); bFixed.dataset.view = 'iso';
+  const bFlat = mk('bFlat', 'ph-square'); bFlat.addEventListener('click', e => { e.stopPropagation(); setView(lastFlat); });
+  const bHide = mk('bHide', 'ph-eye-slash'); bHide.addEventListener('click', e => { e.stopPropagation(); if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } else uiPopToggle(hidePop, bHide); });
+  const bStyle = mk('bStyle', 'ph-palette'), bLight = mk('bLight', 'ph-lightbulb'), bStudy = mk('bStudy', 'ph-sun-horizon');
+  for (const [b, d] of [[bStyle, stylePop], [bLight, lightPop], [bStudy, studyPop]]) b.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(d, b); });
+  const T = x => q('#tools [data-tool="' + x + '"]'), free = q('#views [data-view="persp"]');
+  ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
+  const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
+  const sel_ = T('select'), meas = T('measure'), cur = T('curtain');
+  const G = (label, id, els) => { let g = document.getElementById(id); if (!g) { g = document.createElement('div'); g.id = id; } g.className = 'grp bg'; const lab = document.createElement('span'); lab.className = 'bgl'; lab.textContent = label; const row = document.createElement('div'); row.className = 'bgrow'; row.append(...els.filter(Boolean)); g.replaceChildren(lab, row); return g; };
+  const sep = () => html('<div class="sep"></div>');
+  const shoot = html('<div class="btnrow"><button class="btn btn-secondary" data-sh="pad"><i class="ph ph-notepad"></i>Pad: a drawing on paper</button><button class="btn btn-secondary" data-sh="photo"><i class="ph ph-image"></i>Photo: a picture of the room</button><button class="btn btn-secondary" data-sh="show"><i class="ph ph-eye"></i>Show the one in use</button></div>');
+  const shootPop = pop('shootPop', 'Shoot', [shoot, html('<p class="note">Either one lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. A pad is drawn to scale already; a photo is true only where it was shot square-on. Lining a photo up with the room from any angle is still to come.</p>')]);
+  shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
+  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo')];
+  const tool = [q('#bTrunk'), bDeck, sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
+  const show = [free, q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
+  const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray'), bStudy];
+  if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
+  zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Show', 'views', show), sep(), G('See', 'seeG', see), html('<div class="spacer"></div>'));
+  // the trunk and the deck are also one click from the hierarchy
+  { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
+  // a narrow window: each group folds to its name, and opens as a row under the bar
+  const top = q('#top'), fit = () => { top.classList.remove('narrow'); zm.querySelectorAll('.bg.open').forEach(g => g.classList.remove('open')); if (zm.scrollWidth > zm.clientWidth + 2) top.classList.add('narrow'); };
+  zm.addEventListener('click', e => { const lab = e.target.closest('.bgl'); if (!lab || !top.classList.contains('narrow')) return; e.stopPropagation(); const g = lab.parentElement, was = g.classList.contains('open'); zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open'));
+    if (!was) { g.classList.add('open'); const r = lab.getBoundingClientRect(), z = ui.tz || 1, row = g.querySelector('.bgrow'); row.style.top = ((r.bottom + 6) / z) + 'px'; row.style.left = (Math.max(6, r.left) / z) + 'px'; const rr = row.getBoundingClientRect(); if (rr.right > innerWidth - 6) row.style.left = (Math.max(6, innerWidth - 6 - rr.width) / z) + 'px'; } });
+  document.addEventListener('pointerdown', e => { if (top.classList.contains('narrow') && !e.target.closest('.bg, .tpop, #hudPanel, #trPanel')) zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open')); }, true);
+  new ResizeObserver(fit).observe(top); barFit = fit;
+  hintsApply(); setView(state.view, true); setTool(state.tool); fit();
+}
+function initTip() {
+  const tip = document.createElement('div'); tip.id = 'uiTip'; document.body.appendChild(tip); let cur = null, tm = 0;
+  const ZONE = '#top, #left, #right, .tpop, #hudPanel, .uih, #status, #exportMenu';
+  const hide = () => { tip.style.display = 'none'; };
+  const find = t => { if (!t || !t.closest || !t.closest(ZONE)) return null; return t.closest('[data-nm], [title], [data-tt], .shint') || (hl.on ? t.closest('.sec[data-hint], .pbody[data-hint]') : null); };
+  const show = el => { if (!el.isConnected) return; if (el.title) { el.dataset.tt = el.title; if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
+    const nm = el.dataset.nm || '', key = el.dataset.key || ''; let body = '', anchor = el;
+    if (el.classList.contains('shint')) { const box = el.closest('.sec') || el.closest('.tpop')?.querySelector('.pbody'); body = box ? box.dataset.hint || '' : ''; }
+    else if (el.matches('.sec, .pbody')) { body = el.dataset.hint || ''; anchor = el.querySelector(':scope > .sec-h') || el.closest('.tpop')?.querySelector('.tph') || el; }
+    else if (nm) body = hl.on ? el.dataset.hint || el.dataset.tt || '' : ''; else body = el.dataset.tt || '';
+    if (!nm && !body) return hide();
+    tip.innerHTML = (nm ? `<b>${esc(nm)}</b>${key ? `<kbd>${esc(key)}</kbd>` : ''}` : '') + (body ? `<p>${esc(body)}</p>` : ''); tip.style.display = 'block';
+    const r = anchor.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight, pane = anchor.closest('#right, #left, .tpop, #hudPanel'); let x, y;
+    if (!pane || anchor.closest('.tpop .tph')) { x = r.left; y = r.bottom + 8; if (anchor.closest('#status')) y = r.top - th - 8; }
+    else { const pr = pane.getBoundingClientRect(); y = r.top; x = pr.left + pr.width / 2 > innerWidth / 2 ? pr.left - tw - 8 : pr.right + 8; if (x < 8 || x + tw > innerWidth - 8) { x = r.left; y = r.bottom + 8; } }
+    tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, x)) + 'px'; tip.style.top = Math.max(8, Math.min(innerHeight - th - 8, y)) + 'px'; };
+  document.addEventListener('mouseover', e => { const el = find(e.target); if (el === cur) return; cur = el; clearTimeout(tm); hide(); if (el) tm = setTimeout(() => show(el), 300); });
+  document.addEventListener('pointerdown', () => { clearTimeout(tm); hide(); cur = null; }, true);
+  document.addEventListener('mouseleave', () => { clearTimeout(tm); hide(); cur = null; });
+}
+try { initBar(); initTip(); } catch (e) { console.warn('Top bar unavailable:', e); }
