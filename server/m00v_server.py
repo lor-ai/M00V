@@ -9,24 +9,39 @@ Endpoints
   GET  /health        which GPUs are here, which models are loaded or failed, versions
   POST /vggt          photos (multipart field "images", 1 to 64 files) -> cameras + point cloud
   GET  /files/{name}  a result file written by a call (point clouds as .ply)
+  GET  /comm/models   the neural blocks (language models) and whether each is loaded
+  POST /comm/load     {"model": id}   load a block onto the GPU
+  POST /comm/unload   {"model": id}   free it
+  POST /comm/chat     an OpenAI chat-completions body; streams when "stream": true
+
+Language models run in llama.cpp's llama-server in router mode (the build Unsloth Studio ships), which this server
+starts itself on first use. Blocks are the sections of blocks.ini plus every GGUF in the models folder and cache.
 
 Reuse: VGGT, facebookresearch/vggt (VGGT License; weights facebook/VGGT-1B-Commercial, gated, commercial use except military).
 """
 from __future__ import annotations
 
-import os, re, tempfile, threading, time, traceback, uuid
+import os, re, subprocess, tempfile, threading, time, traceback, uuid
 from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+import httpx
 
 VGGT_ID = os.environ.get("M00V_VGGT", "facebook/VGGT-1B-Commercial")
 OUT = Path(os.environ.get("M00V_OUT", Path(__file__).with_name("results")))
 OUT.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="M00V model server", version="0.1.0")
+LLAMA_BIN = os.environ.get("M00V_LLAMA", str(Path.home() / ".unsloth/llama.cpp/build/bin/llama-server"))
+LLAMA_PORT = int(os.environ.get("M00V_LLAMA_PORT", "8779"))
+LLAMA = f"http://127.0.0.1:{LLAMA_PORT}"
+MODELS_DIR = os.environ.get("M00V_MODELS", str(Path.home() / "models"))
+BLOCKS = Path(__file__).with_name("blocks.ini")
+MAX_LOADED = os.environ.get("M00V_MAX_LOADED", "2")
+
+app = FastAPI(title="M00V model server", version="0.2.0")
 # The editor is served from other origins (the artifact page, GitHub Pages, a local file server), so any origin may call.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -85,7 +100,7 @@ def get_vggt():
 
 @app.get("/health")
 def health():
-    info = {"server": "m00v", "version": app.version, "models": {"vggt": {"id": VGGT_ID, "loaded": "vggt" in _models, "error": _errors.get("vggt")}}}
+    info = {"server": "m00v", "version": app.version, "llama": {"running": _llama_up(), "bin": LLAMA_BIN, "error": _errors.get("llama")}, "models": {"vggt": {"id": VGGT_ID, "loaded": "vggt" in _models, "error": _errors.get("vggt")}}}
     try:
         import torch
         info["torch"] = torch.__version__
@@ -184,3 +199,96 @@ def files(name: str):
     if not p.exists():
         raise HTTPException(404, "no such result")
     return FileResponse(p, media_type="application/octet-stream", filename=name)
+
+
+# ---------- neural blocks: language models behind llama-server's router ----------
+_llama_proc = None
+
+
+def _llama_up() -> bool:
+    try:
+        return httpx.get(f"{LLAMA}/health", timeout=1.5).status_code == 200
+    except Exception:
+        return False
+
+
+def ensure_llama():
+    """Start llama-server in router mode if it is not already answering. Raises with the reason if it can't."""
+    global _llama_proc
+    if _llama_up():
+        return
+    with _lock:
+        if _llama_up():
+            return
+        if not Path(LLAMA_BIN).exists():
+            _errors["llama"] = f"llama-server not found at {LLAMA_BIN} (set M00V_LLAMA)"
+            raise RuntimeError(_errors["llama"])
+        cmd = [LLAMA_BIN, "--host", "127.0.0.1", "--port", str(LLAMA_PORT), "--models-max", MAX_LOADED, "-ngl", "99"]
+        if BLOCKS.exists():
+            cmd += ["--models-preset", str(BLOCKS)]
+        if Path(MODELS_DIR).is_dir():
+            cmd += ["--models-dir", MODELS_DIR]
+        log = open(Path(__file__).with_name("llama.log"), "ab")
+        _llama_proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        for _ in range(60):
+            if _llama_up():
+                _errors.pop("llama", None)
+                return
+            if _llama_proc.poll() is not None:
+                break
+            time.sleep(0.25)
+        _errors["llama"] = f"llama-server did not start (exit {_llama_proc.poll()}); see llama.log"
+        raise RuntimeError(_errors["llama"])
+
+
+def _need_llama():
+    try:
+        ensure_llama()
+    except Exception as e:
+        raise HTTPException(503, f"language models unavailable: {e}")
+
+
+@app.get("/comm/models")
+def comm_models():
+    _need_llama()
+    data = httpx.get(f"{LLAMA}/models", timeout=10).json().get("data", [])
+    return {"models": [{"id": m["id"], "status": (m.get("status") or {}).get("value", "unknown"),
+                        "preset": m.get("source") == "preset",
+                        "vision": "image" in ((m.get("architecture") or {}).get("input_modalities") or [])} for m in data]}
+
+
+@app.post("/comm/load")
+async def comm_load(body: dict):
+    _need_llama()
+    async with httpx.AsyncClient(timeout=600) as c:
+        r = await c.post(f"{LLAMA}/models/load", json={"model": body.get("model")})
+    return JSONResponse(r.json(), status_code=r.status_code)
+
+
+@app.post("/comm/unload")
+async def comm_unload(body: dict):
+    _need_llama()
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.post(f"{LLAMA}/models/unload", json={"model": body.get("model")})
+    return JSONResponse(r.json(), status_code=r.status_code)
+
+
+@app.post("/comm/chat")
+async def comm_chat(body: dict):
+    """OpenAI chat-completions, passed through. The model named in the body is loaded on demand."""
+    _need_llama()
+    if not body.get("stream"):
+        async with httpx.AsyncClient(timeout=900) as c:
+            r = await c.post(f"{LLAMA}/v1/chat/completions", json=body)
+        return JSONResponse(r.json(), status_code=r.status_code)
+
+    async def gen():
+        async with httpx.AsyncClient(timeout=None) as c:
+            async with c.stream("POST", f"{LLAMA}/v1/chat/completions", json=body) as r:
+                if r.status_code != 200:
+                    err = (await r.aread()).decode(errors="replace")
+                    yield f"data: {{\"error\": {__import__('json').dumps(err[:500])}}}\n\n".encode()
+                    return
+                async for chunk in r.aiter_raw():
+                    yield chunk
+    return StreamingResponse(gen(), media_type="text/event-stream")

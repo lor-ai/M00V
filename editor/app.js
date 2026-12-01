@@ -4294,8 +4294,108 @@ const HINTS = [
   ['#tTex', 'Texture', '', 'Textures on or off, everywhere.'],
   ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
+  ['#bComm', 'Comm', '', 'Chat with a local LLM. Pick a model from the router, load it, and talk. Models run on your GPU via llama-server.'],
 ];
+/* Comm chat message styles */
+const commCSS = document.createElement('style'); commCSS.textContent = `
+  .cm { padding: 4px 6px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
+  .cm-u { background: color-mix(in srgb, var(--color-accent) 18%, transparent); text-align: right; margin-left: 20%; }
+  .cm-a { background: color-mix(in srgb, var(--color-text) 8%, transparent); margin-right: 20%; }
+  #commMsgs:empty::before { content: 'Pick a model, load it, and start chatting.'; opacity: .4; font-size: 11px; display: block; text-align: center; padding: 24px 0; }
+`; document.head.appendChild(commCSS);
+
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
+// ---------- Comm: local LLM chat ----------
+const COMM_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
+const comm = { models: [], active: null, msgs: [], busy: false, el: null, abort: null };
+async function commFetchModels() {
+  try { const r = await fetch(COMM_URL + '/comm/models'); const j = await r.json(); comm.models = j.models || []; } catch { comm.models = []; }
+}
+async function commLoad(id) {
+  try { await fetch(COMM_URL + '/comm/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }); comm.active = id; } catch (e) { toast('Model load failed: ' + e.message); }
+}
+async function commUnload() {
+  if (!comm.active) return;
+  try { await fetch(COMM_URL + '/comm/unload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: comm.active }) }); } catch {}
+  comm.active = null;
+}
+function commSystemPrompt() {
+  const n = state.objects.length, names = state.objects.slice(0, 12).map(o => o.name).join(', ');
+  return `You are Comm, a compact assistant embedded in MØØV, a 3D room editor. The scene has ${n} object${n === 1 ? '' : 's'}${n ? ': ' + names + (n > 12 ? '…' : '') : ''}. Be concise.`;
+}
+async function commSend(text) {
+  if (!text.trim() || comm.busy) return;
+  if (!comm.active) { toast('Load a model first'); return; }
+  comm.msgs.push({ role: 'user', content: text });
+  commRenderMsgs();
+  comm.busy = true; commRenderInput();
+  const body = { model: comm.active, messages: [{ role: 'system', content: commSystemPrompt() }, ...comm.msgs.slice(-20)], stream: true, max_tokens: 400 };
+  let reply = '';
+  try {
+    const ctrl = new AbortController(); comm.abort = ctrl;
+    const r = await fetch(COMM_URL + '/comm/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    comm.msgs.push({ role: 'assistant', content: '' });
+    const idx = comm.msgs.length - 1;
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      const chunk = dec.decode(value, { stream: true });
+      for (const line of chunk.split('\n')) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = line.slice(6).trim(); if (payload === '[DONE]') break;
+        try { const j = JSON.parse(payload); const d = j.choices?.[0]?.delta?.content; if (d) { reply += d; comm.msgs[idx].content = reply; commRenderMsgs(); } } catch {}
+      }
+    }
+    if (!reply) { comm.msgs.pop(); comm.msgs.pop(); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Chat error: ' + e.message); if (!reply && comm.msgs.length) { comm.msgs.pop(); comm.msgs.pop(); } }
+  comm.busy = false; comm.abort = null; commRenderInput();
+}
+function commRenderMsgs() {
+  const box = comm.el?.querySelector('#commMsgs'); if (!box) return;
+  box.innerHTML = comm.msgs.map(m => `<div class="cm cm-${m.role === 'user' ? 'u' : 'a'}">${esc(m.content)}</div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function commRenderInput() {
+  const inp = comm.el?.querySelector('#commIn'), btn = comm.el?.querySelector('#commSendBtn');
+  if (inp) inp.disabled = comm.busy;
+  if (btn) btn.innerHTML = comm.busy ? '<i class="ph ph-stop-circle"></i>' : '<i class="ph ph-paper-plane-tilt"></i>';
+}
+function commRenderSelect() {
+  const sel = comm.el?.querySelector('#commModelSel'); if (!sel) return;
+  sel.innerHTML = '<option value="">— pick model —</option>' + comm.models.map(m =>
+    `<option value="${esc(m.id)}"${m.id === comm.active ? ' selected' : ''}>${esc(m.id)}${m.preset ? ' ★' : ''}${m.vision ? ' 👁' : ''}</option>`
+  ).join('');
+}
+function commPanel() {
+  const d = document.createElement('div'); d.className = 'pbody'; d.innerHTML = `
+    <div class="field" style="display:flex;gap:4px;align-items:center">
+      <select id="commModelSel" style="flex:1;min-width:0"></select>
+      <button class="hbtn" id="commLoadBtn" title="Load selected model"><i class="ph ph-play"></i></button>
+      <button class="hbtn" id="commUnloadBtn" title="Unload current model"><i class="ph ph-eject"></i></button>
+      <button class="hbtn" id="commRefreshBtn" title="Refresh model list"><i class="ph ph-arrows-clockwise"></i></button>
+    </div>
+    <div id="commMsgs" style="min-height:120px;max-height:300px;overflow-y:auto;padding:4px;font-size:12px;line-height:1.4"></div>
+    <div style="display:flex;gap:4px;margin-top:4px">
+      <input id="commIn" type="text" placeholder="Message…" style="flex:1;min-width:0">
+      <button class="hbtn" id="commSendBtn"><i class="ph ph-paper-plane-tilt"></i></button>
+    </div>`;
+  d.querySelector('#commLoadBtn').addEventListener('click', async () => {
+    const id = d.querySelector('#commModelSel').value; if (!id) return;
+    if (comm.active && comm.active !== id) await commUnload();
+    await commLoad(id); await commFetchModels(); commRenderSelect();
+  });
+  d.querySelector('#commUnloadBtn').addEventListener('click', async () => { await commUnload(); await commFetchModels(); commRenderSelect(); });
+  d.querySelector('#commRefreshBtn').addEventListener('click', async () => { await commFetchModels(); commRenderSelect(); });
+  d.querySelector('#commSendBtn').addEventListener('click', () => {
+    if (comm.busy) { if (comm.abort) comm.abort.abort(); return; }
+    const inp = d.querySelector('#commIn'); commSend(inp.value); inp.value = '';
+  });
+  d.querySelector('#commIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); d.querySelector('#commSendBtn').click(); } });
+  comm.el = d;
+  commFetchModels().then(() => { commRenderSelect(); const loaded = comm.models.find(m => m.status === 'loaded'); if (loaded) comm.active = loaded.id; });
+  return d;
+}
+
 function initBar() {
   const q = x => document.querySelector(x), zm = q('#top > .zm'), brand = zm.querySelector('.brand');
   const css = document.createElement('style'); css.textContent = `
@@ -4371,6 +4471,7 @@ function initBar() {
   const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg')]);
   const lightPop = pop('lightPop', 'Light', [q('#lightRows'), q('#studyBox')]);
   const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
+  const commPop = pop('commPop', 'Comm', [commPanel()]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
   { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
@@ -4386,6 +4487,7 @@ function initBar() {
   const T = x => q('#tools [data-tool="' + x + '"]'), free = q('#views [data-view="persp"]');
   ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
   const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
+  const bComm = mk('bComm', 'ph-chats-teardrop'); bComm.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(commPop, bComm); });
   const sel_ = T('select'), meas = T('measure'), cur = T('curtain');
   const G = (label, id, els) => { let g = document.getElementById(id); if (!g) { g = document.createElement('div'); g.id = id; } g.className = 'grp bg'; const lab = document.createElement('span'); lab.className = 'bgl'; lab.textContent = label; const row = document.createElement('div'); row.className = 'bgrow'; row.append(...els.filter(Boolean)); g.replaceChildren(lab, row); return g; };
   const sep = () => html('<div class="sep"></div>');
@@ -4393,7 +4495,7 @@ function initBar() {
   const shootPop = pop('shootPop', 'Shoot', [shoot, html('<p class="note">Either one lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. A pad is drawn to scale already; a photo is true only where it was shot square-on. Lining a photo up with the room from any angle is still to come.</p>')]);
   shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
   const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo')];
-  const tool = [bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
+  const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
   const show = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
   const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
