@@ -17,8 +17,42 @@ const srgb = (hex) => new THREE.Color().setStyle(hex, THREE.SRGBColorSpace);
 const raw = (hex) => { const c = new THREE.Color(hex); c.convertLinearToSRGB(); return c; }; // for unmanaged shader output
 
 // ---------- renderer / lights ----------
-const R = stage._renderer, scene = stage._scene, controls = stage._controls;
+const R = stage._renderer, scene = stage._scene;
 const persp = stage._camera;
+// The camera is driven by camera-controls (github.com/yomotsu/camera-controls, MIT, vendor/camera-controls).
+// It sits behind the same face the old OrbitControls had (target, object, enabled, enableRotate, minDistance, update),
+// so the rest of the editor talks to it unchanged: anything that moves the camera or the target directly is picked up
+// on the next update and handed to camera-controls; its smooth moves (setLookAt, rotateTo, dolly) are used where they help.
+const controls = await (async () => {
+  const orbit = stage._controls;
+  let CC; try { CC = (await import(new URL('../vendor/camera-controls/camera-controls.module.js', import.meta.url).href)).default; } catch (e) { console.warn('camera-controls unavailable, keeping the orbit controls:', e); return orbit; }
+  CC.install({ THREE }); let cc;
+  try { cc = new CC(persp, R.domElement); } catch (e) { console.warn('camera-controls could not start, keeping the orbit controls:', e); return orbit; }
+  try { orbit.dispose(); } catch (e) {}
+  cc.dollyToCursor = true; cc.smoothTime = 0.22; cc.draggingSmoothTime = 0.08; cc.minDistance = 0.05; cc.maxDistance = 60;
+  const target = orbit.target.clone(), seenP = new THREE.Vector3(), seenT = new THREE.Vector3(); let seenZ = 1, rot = true, last = performance.now();
+  const sync = () => { cc.camera.updateMatrixWorld(); seenP.copy(cc.camera.position); seenT.copy(target); seenZ = cc.camera.zoom; };
+  cc.setLookAt(persp.position.x, persp.position.y, persp.position.z, target.x, target.y, target.z, false); sync();
+  const face = {
+    cc, target,
+    get object() { return cc.camera; }, set object(c) { if (cc.camera !== c) { cc.camera = c; seenP.set(NaN, 0, 0); } },
+    get enabled() { return cc.enabled; }, set enabled(v) { cc.enabled = v; },
+    get enableRotate() { return rot; }, set enableRotate(v) { rot = v; const A = CC.ACTION; cc.mouseButtons.left = v ? A.ROTATE : A.TRUCK; cc.touches.one = v ? A.TOUCH_ROTATE : A.TOUCH_TRUCK; },
+    get minDistance() { return cc.minDistance; }, set minDistance(v) { cc.minDistance = v; },
+    get maxDistance() { return cc.maxDistance; }, set maxDistance(v) { cc.maxDistance = v; },
+    // a smooth move to look at `to` from `from` (world vectors); resolves when it lands
+    lookAt(from, to, smooth = true) { const p = cc.setLookAt(from.x, from.y, from.z, to.x, to.y, to.z, smooth); if (!smooth) { cc.update(0); cc.getTarget(target, false); sync(); } return p; }, // the camera and target are read back on each update, so the move is not mistaken for an edit
+    update() {
+      const c = cc.camera, now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+      // the editor moved the camera or the target itself: take that as the new place, at once
+      if (!c.position.equals(seenP) || !target.equals(seenT)) { cc.setLookAt(c.position.x, c.position.y, c.position.z, target.x, target.y, target.z, false); }
+      if (c.isOrthographicCamera && c.zoom !== seenZ) cc.zoomTo(c.zoom, false);
+      cc.update(dt); cc.getTarget(target, false); sync();
+    },
+    dispose() { cc.dispose(); },
+  };
+  stage._controls = face; return face;
+})();
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 200);
 R.localClippingEnabled = true;
 R.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1425,6 +1459,7 @@ function goView(v) { // travel to a saved view
   if (!v) return; if (focusMode) focusSet(false); const P = new THREE.Vector3().fromArray(v.pos), T = new THREE.Vector3().fromArray(v.tgt);
   if (v.view !== 'persp') { setView(v.view, true); const c = cam(); c.position.copy(P); controls.target.copy(T); if (v.zoom) { c.zoom = v.zoom; c.updateProjectionMatrix(); } controls.update(); return; }
   if (state.view !== 'persp') setView('persp', true); if (isFinite(v.fov)) { persp.fov = v.fov; persp.updateProjectionMatrix(); const l = $('#lens'); if (l) { l.value = v.fov; const lv = $('#lensV'); if (lv) lv.textContent = '· ' + Math.round(v.fov) + '°'; } }
+  if (controls.lookAt) { tween = null; controls.lookAt(P, T, true); return; }
   const d0 = persp.position.clone().sub(controls.target), d1 = P.clone().sub(T); tween = { arc: true, t0: performance.now(), dur: 800, q0: controls.target.clone(), q1: T, u0: d0.clone().normalize(), u1: d1.clone().normalize(), r0: d0.length(), r1: d1.length(), p1: P };
 }
 const selKey = () => state.sel ? state.sel.kind + ':' + state.sel.id : '';
@@ -1438,6 +1473,7 @@ function setView(v, instant, keepFocus) {
     stage._camera = persp; controls.object = persp; controls.enableRotate = true;
     const to = ROOM_C.clone().add(new THREE.Vector3(0.82, 0.78, 1).normalize().multiplyScalar(7.4));
     if (instant) { persp.position.copy(to); controls.target.copy(ROOM_C); }
+    else if (controls.lookAt) { tween = null; controls.lookAt(to, ROOM_C.clone(), true); }
     else tween = { t0: performance.now(), p0: persp.position.clone(), p1: to, q0: controls.target.clone(), q1: ROOM_C.clone() };
   } else {
     stage._camera = ortho; controls.object = ortho; controls.enableRotate = v === 'iso'; ortho.zoom = 1; // Fixed is the one flat-lens view you can roll
@@ -1477,6 +1513,7 @@ function frameSelection() {
   const p1 = c.clone().addScaledVector(dir, dist);
   // swing round the thing rather than sliding through what is in between
   const ang = now.angleTo(dir), d0 = persp.position.distanceTo(controls.target);
+  if (controls.lookAt) { tween = null; controls.lookAt(p1, c, true); return; }
   tween = { arc: true, t0: performance.now(), dur: Math.min(1100, 520 + ang * 260 + Math.abs(Math.log(dist / Math.max(1e-3, d0))) * 120), q0: controls.target.clone(), q1: c, u0: now, u1: dir.clone(), r0: d0, r1: dist, p1 };
 }
 
