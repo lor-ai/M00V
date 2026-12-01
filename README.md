@@ -2,21 +2,37 @@
 
 # M00V
 
+The first lesson you learn in life is simple:
 **Everybody m00vs**
 
-We are what we eat, and at m00v: 
-We eat meat. A lot. 
+We are what we eat and at M00V: 
+We eat meat. 
+
+A lot. 
+Just. Like. You.
 
 Every movement you make is a little piece of you lost.  
-Meat is protein, protein is muscle, muscle is strength, and it takes strength to hold on.  
-M00V lets you hold onto your movements, 
-How much you push is how much you M00v. 
+Meat is protein, protein is muscle, muscle is strength, and strength what it takes: to hold or push.
+But either way, the only there's only one direction: on.
+
+How much you push is how much you M00V. 
+And M00V lets you hold onto your movements:
 M00V changes muscle strain to muscle gain.  
-You can't push what won't fit, and that's about plumbing.  
-M00V lets you change the size of your pipes.  
-All so you can push even harder.  
-So that you can eat more meat and make more muscle.  
-Because m00v isn't just another BM app, it's a GLOBAL movement and every movement MUST have momentum.  
+You can't push what won't fit, that's just basic science.
+
+And basic plumbing.
+
+M00V doesn't force you to adjust to inadequate plumbing. 
+We let you know the exact size of your pipes, and take back control of your life.
+So that you can eat more meat.  
+
+And push even harder.
+
+Because m00v isn't just another BM tracking app:
+it's a GLOBAL MOVEMENT!
+
+And you can be part of it.
+
 Don't just think,  
 M00V!
 
