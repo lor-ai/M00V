@@ -1371,7 +1371,7 @@ function orthoFrame(half) {
 let orthoHalf = 2.3;
 stage.onResize = () => orthoFrame(orthoHalf);
 const ROOM_C = new THREE.Vector3(0, 1.1, 0);
-const FLAT_V = ['plan', 'under', 'front', 'back', 'side', 'left']; let lastFlat = 'plan';
+const FLAT_V = ['plan', 'under', 'front', 'back', 'side', 'left']; let lastFlat = 'plan', isoDir = [20, 17, 24];
 function flatName(v) { // where the camera stands: above, underneath, or the compass side it looks in from
   if (v === 'plan') return 'Above'; if (v === 'under') return 'Under';
   const c = { front: [0, -1], back: [0, 1], side: [1, 0], left: [-1, 0] }[v]; if (!c) return v; let n = null; try { n = NORTH[study.north]; } catch (e) {}
@@ -1391,7 +1391,7 @@ function setView(v, instant) {
   } else {
     stage._camera = ortho; controls.object = ortho; controls.enableRotate = v === 'iso'; ortho.zoom = 1; // Fixed is the one flat-lens view you can roll
     orthoHalf = v === 'plan' || v === 'under' ? 2.35 : v === 'iso' ? 2.9 : 1.95; orthoFrame(orthoHalf);
-    const off = new THREE.Vector3(...({ plan: [0, 30, 0.0001], under: [0, -30, 0.0001], front: [0, 0, 30], back: [0, 0, -30], side: [30, 0, 0], left: [-30, 0, 0], iso: [20, 17, 24] }[v] || [0, 30, 0.0001]));
+    const off = new THREE.Vector3(...({ plan: [0, 30, 0.0001], under: [0, -30, 0.0001], front: [0, 0, 30], back: [0, 0, -30], side: [30, 0, 0], left: [-30, 0, 0], iso: isoDir }[v] || [0, 30, 0.0001]));
     ortho.position.copy(t).add(off); controls.target.copy(t); ortho.lookAt(t);
   }
   controls.update();
@@ -2699,36 +2699,44 @@ function trunkUI() {
   const L = trunkDlg.querySelector('#trList'); L.classList.toggle('list', trPref.view === 'list'); L.style.setProperty('--ts', trPref.size + 'px');
   trunkDlg.querySelector('#trView').value = trPref.view; trunkDlg.querySelector('#trSize').value = trPref.size; trunkDlg.querySelector('#trSizeL').style.display = trPref.view === 'list' ? 'none' : '';
   trunkDlg.querySelectorAll('[data-ti]').forEach(c => { c.checked = !!trPref.show[c.dataset.ti]; });
+  const deck = cardTab === 'deck'; trunkDlg.querySelectorAll('[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === cardTab)); trunkDlg.querySelector('#trFoot').style.display = deck ? 'none' : 'flex'; trunkDlg.querySelector('#trDeckBar').style.display = deck ? 'flex' : 'none';
+  if (deck) { L.innerHTML = LIB.map(deckCard).join(''); return; }
   L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); }
     return trTile(t, i, pic) + (i === state.trunk.length - 1 ? '' : '');}).join('') : '<p class="note" style="grid-column:1/-1">Empty. Drag something onto the chest or onto this button, or select something and use Store below.</p>';
   trunkDlg.querySelector('#trAll').disabled = !state.trunk.length; const st = trunkDlg.querySelector('#trStash'); st.disabled = !o || o.locked; st.textContent = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) : 'Store the selection';
 }
 function trunkOpen(mark) {
-  trunkMark = Number.isInteger(mark) ? mark : -1;
+  trunkMark = Number.isInteger(mark) ? mark : -1; cardTab = 'trunk';
   if (!trunkDlg) { trunkDlg = document.createElement('div'); trunkDlg.id = 'trPanel'; trunkDlg.className = 'elev-sm';
-    trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">Trunk</b><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div>
+    trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><div class="seg" style="flex:1"><button class="btn btn-secondary" data-tab="deck"><i class="ph ph-cards"></i>Deck</button><button class="btn btn-secondary" data-tab="trunk"><i class="ph ph-package"></i>Trunk</button></div><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div>
+      <div id="trDeckBar" style="display:none;gap:6px;margin:0 0 8px"></div>
       <div class="trv"><label>View <select id="trView"><option value="grid">Grid</option><option value="list">List</option></select></label><label id="trSizeL">Size <input type="range" id="trSize" min="48" max="150" step="2"></label>
         <span style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px">Show ${TR_INFO.map(([k, t]) => `<label><input type="checkbox" data-ti="${k}">${t}</label>`).join('')}</span></div><div id="trList"></div>
-      <div style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-secondary" id="trStash" style="flex:1">Store the selection</button><button class="btn btn-secondary" id="trAll">Unpack all</button></div>`;
+      <div id="trFoot" style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-secondary" id="trStash" style="flex:1">Store the selection</button><button class="btn btn-secondary" id="trAll">Unpack all</button></div>`;
     document.body.appendChild(trunkDlg);
-    trunkDlg.addEventListener('click', e => { const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
+    { const bm = $('#bModels'); if (bm) trunkDlg.querySelector('#trDeckBar').appendChild(bm); }
+    trunkDlg.addEventListener('click', e => { const tb = e.target.closest('[data-tab]'), li = e.target.closest('[data-li]'); if (tb) { cardTab = tb.dataset.tab; trunkUI(); return; } if (li) { addFromLib(LIB[+li.dataset.li], null); return; } const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
     trunkDlg.addEventListener('input', e => { if (e.target.id === 'trView') trPref.view = e.target.value; else if (e.target.id === 'trSize') trPref.size = +e.target.value; else if (e.target.dataset.ti) trPref.show[e.target.dataset.ti] = e.target.checked; else return; trPrefSave(); trunkUI(); });
-    trunkDlg.addEventListener('dragstart', e => { const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
+    trunkDlg.addEventListener('dragstart', e => { const li = e.target.closest('[data-li]'); if (li) { e.dataTransfer.setData('text/x-reno-lib', li.dataset.li); e.dataTransfer.effectAllowed = 'copy'; return; } const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
   const r = $('#bTrunk').getBoundingClientRect(); trunkDlg.style.display = ''; trunkDlg.style.top = (r.bottom + 8) + 'px'; trunkDlg.style.right = Math.max(8, window.innerWidth - r.right - 120) + 'px'; trunkUI();
 }
 const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
+const deckPics = new Map(); let cardTab = 'trunk'; // the deck and the trunk are one panel of the same cards
+function deckOpen() { trunkOpen(); cardTab = 'deck'; trunkUI(); }
+const deckCard = (L, i) => { let pic = deckPics.get(i); if (pic === undefined) { try { const o = { ...L, id: 'deck' + i, x: 0, y: 0, z: 0, rot: 0 }; delete o.icon; pic = bpThumb([o]); } catch (e) { pic = ''; } deckPics.set(i, pic); } return trTile({ name: L.name, items: [L] }, i, pic, true); };
 let trunkMark = -1;
 const TR_INFO = [['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['count', 'Pieces'], ['price', 'Price'], ['source', 'Source']];
 const trPref = { view: 'grid', size: 76, show: { name: true, size: true } };
 try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:trunk-view') || 'null'); if (v) Object.assign(trPref, v); } catch (e) {}
 const trPrefSave = () => { try { localStorage.setItem('reno-layout-editor:trunk-view', JSON.stringify(trPref)); } catch (e) {} };
-function trTile(t, i, pic) { // one stored bundle: its picture and the lines chosen in Show
+function trTile(t, i, pic, deck) { // one card: a stored bundle, or a kind of thing from the deck; its picture and the lines chosen in Show
   const it = t.items, f = it[0] || {}, sh = trPref.show, lines = [];
   if (sh.size && it.length === 1) lines.push(`${fmt(f.w)} × ${fmt(f.d)} × ${fmt(f.h)}`);
   if (sh.type) lines.push((LIB.find(l => l.type === f.type) || {}).name || f.type);
   if (sh.count && it.length > 1) lines.push(it.length + ' pieces');
   if (sh.price) { const ps = it.map(o => o.price).filter(Boolean); if (ps.length) lines.push(ps.join(' + ')); }
   if (sh.source) { const so = it.map(o => o.source).filter(Boolean); if (so.length) lines.push(so[0] + (so.length > 1 ? ' …' : '')); }
+  if (deck) return `<button class="mtile" draggable="true" data-li="${i}" title="${esc(t.name)} · click to add one at the centre of the view, or drag it into the room"><div class="pic" style="background-image:url(${pic})"></div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
   return `<button class="mtile${i === trunkMark ? ' hl' : ''}" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})"></div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
 }
 function trunkFocus() { // frame the chest itself
@@ -2774,13 +2782,13 @@ function initTrunk() {
     #trPanel #trList { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 76px), 1fr)); gap: 6px; max-height: 52vh; overflow: auto; }
     #trPanel #trList.list { grid-template-columns: 1fr; gap: 2px; } #trPanel .mtile.hl { border-color: var(--color-accent, #8f7cf6); box-shadow: 0 0 0 2px var(--color-accent, #8f7cf6); }
     #trPanel #trList.list .mtile { flex-direction: row; align-items: center; text-align: left; padding: 3px 6px; gap: 8px; } #trPanel #trList.list .pic { width: 34px; flex: none; }
-    #trPanel .mtile .pic { background-color: #0f3466; } #trPanel .mtile .inf { opacity: .62; font-size: 10px; } #trPanel .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } #trPanel .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #trPanel .mtile .pic { background-color: #0f3466; } #trPanel [data-tab] { flex: 1; justify-content: center; } #trPanel [data-tab].on { border-color: var(--color-accent); color: var(--color-accent-300); } #trPanel .mtile .inf { opacity: .62; font-size: 10px; } #trPanel .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } #trPanel .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #trPanel .trv { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 8px; font-size: 11px; } #trPanel .trv label { display: inline-flex; gap: 4px; align-items: center; }
     #trPanel .trv select, #trPanel .trv input[type=range] { font: inherit; } #trPanel .trv input[type=range] { width: 84px; }
     #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
     #trMenu button { all: unset; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: inherit; } #trMenu button:hover { background: rgba(255,255,255,.08); }`; document.head.appendChild(css);
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Trunk: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-package"></i><span class="cnt" style="display:none"></span></button>');
-  const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
+  const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() && cardTab === 'trunk' ? trunkClose() : trunkOpen());
   b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
     m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show the chest beside the room' : 'Hide the chest beside the room'}</button><button data-m="home">Put the chest back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
     m.style.top = (e.clientY + 6) + 'px'; m.style.left = Math.min(e.clientX, window.innerWidth - 220) + 'px'; document.body.appendChild(m);
@@ -4007,8 +4015,8 @@ const HINTS = [
   ['#bSketch', 'Shoot', '', 'Bring in a picture to trace over: a drawing on a pad, or a photo. The arrow picks which. Set its scale from one line you measured.'],
   ['#bScan', 'Scan', '', 'Load a point cloud or mesh of the room, or import a layout file. Files can also be dropped onto the view.'],
   ['#bUndo', 'Undo', 'Ctrl Z', ''], ['#bRedo', 'Redo', 'Ctrl Shift Z', ''],
-  ['#bTrunk', 'Trunk', '', 'Storage for things you want out of the room for now. Click to see what is inside; drag a thing onto the chest to put it away. Walls, doors, windows and hookup points stay in the room.'],
-  ['#bDeck', 'Deck', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models.'],
+  ['#bDeck', 'Deck', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models. The trunk is the other tab of the same panel.'],
+  ['#bTrunk', 'Trunk', '', 'Storage for things you want out of the room for now, shown as the same cards as the deck. Click a card to put it back; drag a thing onto the chest to put it away. Walls, doors, windows and hookup points stay in the room.'],
   ['#tools [data-tool="select"]', 'Select / Move', 'V', 'Click a thing to select it. Drag to move it, Shift-drag to raise or lower it, drag the ring to turn it. Alt-drag moves without snapping. Arrows nudge, Shift-arrows by a foot. R turns 90°, [ and ] turn by the step. Ctrl D duplicates, Del deletes. Hold Tab and click to pick one piece of a thing.'],
   ['#bHud', 'Peek', '', 'Point at anything, in the room or on the screen, to see what it is and how to use it. Right-click or the arrow sets what shows and how things are highlighted.'],
   ['#tools [data-tool="measure"]', 'Measure', 'M', 'Click two points; corners snap. Shift locks an axis. Esc cancels. The arrow has the grid and the units.'],
@@ -4043,7 +4051,6 @@ function initBar() {
     #top .brand > span { display: none; } #top .brand { margin-right: var(--space-2); }
     .tpop .pbody { padding: 2px 12px 8px; display: flex; flex-direction: column; gap: var(--space-2); } .tpop .prow { display: flex; align-items: center; gap: 8px; }
     .tpop .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tpop .btn.on { border-color: var(--color-accent); color: var(--color-accent-300); }
-    #deckPop { width: 460px; } #deckPop .sec { padding-top: 0; }
     #right p.note:not(.keep):not([id]), .tpop p.note:not(.keep):not([id]), #right p.hint[style*="opacity:.7"], .tpop p.hint[style*="opacity:.7"] { display: none !important; }
     .shint { margin-left: 6px; opacity: .45; font-size: 12px; cursor: help; } .shint:hover { opacity: 1; }
     .sec.sub { padding: 0 !important; gap: var(--space-2); } .sec.sub > .sec-h { font-size: 9.5px; opacity: .8; margin-top: 4px; }
@@ -4081,12 +4088,12 @@ function initBar() {
   const lightPop = pop('lightPop', 'Light', [fieldOf('#lightSeg'), q('#lightRows'), fieldOf('#expo')]);
   const studyPop = pop('studyPop', 'Study', [q('#studyBox')]);
   const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
-  const libSec = q('#lib') && q('#lib').closest('.sec'), deckPop = uiPop('deckPop', 'Deck'); if (libSec) deckPop.querySelector('.tpb').appendChild(libSec);
+  { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
   { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
 
   // the buttons
-  const bDeck = mk('bDeck', 'ph-cards'); bDeck.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(deckPop, bDeck); });
+  const bDeck = mk('bDeck', 'ph-cards'); bDeck.addEventListener('click', e => { e.stopPropagation(); if (trunkIsOpen() && cardTab === 'deck') trunkClose(); else deckOpen(); });
   const bDraw = mk('bDraw', 'ph-highlighter'); bDraw.dataset.tool = 'wall'; bDraw.addEventListener('click', () => { if (state.view !== 'plan') setView('plan'); }, true);
   const bFixed = mk('bFixed', 'ph-cube'); bFixed.dataset.view = 'iso';
   const bFlat = mk('bFlat', 'ph-square'); bFlat.addEventListener('click', e => { e.stopPropagation(); setView(lastFlat); });
@@ -4103,13 +4110,13 @@ function initBar() {
   const shootPop = pop('shootPop', 'Shoot', [shoot, html('<p class="note">Either one lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. A pad is drawn to scale already; a photo is true only where it was shot square-on. Lining a photo up with the room from any angle is still to come.</p>')]);
   shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
   const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo')];
-  const tool = [q('#bTrunk'), bDeck, sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
+  const tool = [bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
   const show = [free, q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
   const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray'), bStudy];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
   zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Show', 'views', show), sep(), G('See', 'seeG', see), html('<div class="spacer"></div>'));
   // the trunk and the deck are also one click from the hierarchy
-  { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
+  { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
   // a narrow window: each group folds to its name, and opens as a row under the bar
   const top = q('#top'), fit = () => { top.classList.remove('narrow'); zm.querySelectorAll('.bg.open').forEach(g => g.classList.remove('open')); if (zm.scrollWidth > zm.clientWidth + 2) top.classList.add('narrow'); };
   zm.addEventListener('click', e => { const lab = e.target.closest('.bgl'); if (!lab || !top.classList.contains('narrow')) return; e.stopPropagation(); const g = lab.parentElement, was = g.classList.contains('open'); zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open'));
@@ -4139,3 +4146,36 @@ function initTip() {
   document.addEventListener('mouseleave', () => { clearTimeout(tm); hide(); cur = null; });
 }
 try { initBar(); initTip(); } catch (e) { console.warn('Top bar unavailable:', e); }
+
+// ---------- the view cube: a small cube in the corner that turns with the camera ----------
+// Click a face for that Flat view, click a top corner for Fixed from that corner, drag the cube to roll the view (a Flat view becomes Fixed as it rolls).
+function initCube() {
+  const wrap = document.getElementById('stagewrap'); if (!wrap) return;
+  const css = document.createElement('style'); css.textContent = `
+    #vcube { position: absolute; right: 18px; bottom: 18px; width: 84px; height: 84px; z-index: 6; cursor: grab; user-select: none; touch-action: none; } #vcube.drag { cursor: grabbing; }
+    #vcube .ball { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--color-text) 14%, transparent), color-mix(in srgb, var(--color-text) 4%, transparent)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text) 14%, transparent); }
+    #vcube .cube { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+    #vcube .f { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text); background: color-mix(in srgb, var(--color-surface, #23242c) 88%, transparent); border: 1px solid color-mix(in srgb, var(--color-text) 30%, transparent); cursor: pointer; backface-visibility: hidden; }
+    #vcube .f:hover { background: color-mix(in srgb, var(--color-accent) 40%, var(--color-surface, #23242c)); } #vcube .f.on { border-color: var(--color-accent); color: var(--color-accent-300); }
+    #vcube .k { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--color-accent-300, #b9aeff); border: 1px solid var(--color-surface, #23242c); cursor: pointer; opacity: .75; } #vcube .k:hover { opacity: 1; transform-origin: center; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 45%, transparent); }`;
+  document.head.appendChild(css);
+  const H = 22, F = [['plan', 'rotateX(90deg)'], ['under', 'rotateX(-90deg)'], ['front', ''], ['back', 'rotateY(180deg)'], ['side', 'rotateY(90deg)'], ['left', 'rotateY(-90deg)']];
+  const el = document.createElement('div'); el.id = 'vcube'; el.dataset.nm = 'View cube'; el.dataset.hint = 'It turns with the camera. Click a face for that Flat view. Click a dot on a top corner for the Fixed view from that corner. Drag the cube to roll the view; a Flat view becomes Fixed as it rolls.';
+  el.innerHTML = '<div class="ball"></div><div class="cube">' + F.map(([v, t]) => `<div class="f" data-view="${v}" style="transform:${t} translateZ(${H}px)"></div>`).join('')
+    + [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => `<div class="k" data-cx="${x}" data-cz="${z}" style="transform:translate3d(${x * H}px,${-H}px,${z * H}px)"></div>`).join('') + '</div>';
+  wrap.appendChild(el); const cube = el.querySelector('.cube'); let sig = '', names = '';
+  const label = () => { const n = FLAT_V.map(flatName).join(); if (n === names) return; names = n; el.querySelectorAll('.f').forEach(f => { f.textContent = flatName(f.dataset.view); }); };
+  const tick = () => { requestAnimationFrame(tick); const c = cam(); if (!c) return; c.updateMatrixWorld(); const e = c.matrixWorld.elements, f = [1, -1, 1];
+    // the cube shows the world as the camera sees it: the camera's rotation undone, with the screen's y pointing down
+    const m = []; for (let col = 0; col < 3; col++) { for (let row = 0; row < 3; row++) m.push((f[row] * e[row * 4 + col] * f[col]).toFixed(5)); m.push(0); }
+    const k = m.join() + state.view; if (k !== sig) { sig = k; cube.style.transform = `matrix3d(${m.join(',')},0,0,0,1)`; el.querySelectorAll('.f').forEach(q => q.classList.toggle('on', q.dataset.view === state.view)); } label(); };
+  let d = null;
+  const roll = (dx, dy) => { if (FLAT_V.includes(state.view)) { const o = ortho.position.clone().sub(controls.target); isoDir = [o.x, o.y, o.z]; setView('iso', true); }
+    const c = cam(), off = c.position.clone().sub(controls.target), sp = new THREE.Spherical().setFromVector3(off); sp.theta -= dx * 0.012; sp.phi = Math.max(0.05, Math.min(Math.PI - 0.05, sp.phi - dy * 0.012)); off.setFromSpherical(sp); c.position.copy(controls.target).add(off); c.lookAt(controls.target); controls.update(); };
+  el.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); d = { x: e.clientX, y: e.clientY, moved: false, t: e.target }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', e => { if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.moved && Math.hypot(dx, dy) < 4) return; d.moved = true; el.classList.add('drag'); roll(dx, dy); d.x = e.clientX; d.y = e.clientY; });
+  el.addEventListener('pointerup', e => { const was = d; d = null; el.classList.remove('drag'); if (!was || was.moved) return;
+    const k = was.t.closest('.k'), f = was.t.closest('.f'); if (k) { isoDir = [+k.dataset.cx * 22, 17, +k.dataset.cz * 22]; setView('iso'); } else if (f) setView(f.dataset.view); });
+  tick();
+}
+try { initCube(); } catch (e) { console.warn('View cube unavailable:', e); }
