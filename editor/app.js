@@ -4295,6 +4295,7 @@ const HINTS = [
   ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
   ['#bComm', 'Comm', '', 'Chat with a local LLM. Pick a model from the router, load it, and talk. Models run on your GPU via llama-server.'],
+  ['#bRefresh', 'Refresh', '', 'Reload the editor. Use this after code changes to pick up the new version without leaving the page.'],
 ];
 /* Comm chat message styles */
 const commCSS = document.createElement('style'); commCSS.textContent = `
@@ -4306,10 +4307,26 @@ const commCSS = document.createElement('style'); commCSS.textContent = `
 
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
 // ---------- Comm: local LLM chat ----------
-const COMM_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
-const comm = { models: [], active: null, msgs: [], busy: false, el: null, abort: null };
+let COMM_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
+const comm = { models: [], active: null, msgs: [], busy: false, el: null, abort: null, serverUp: false, polling: null };
 async function commFetchModels() {
   try { const r = await fetch(COMM_URL + '/comm/models'); const j = await r.json(); comm.models = j.models || []; } catch { comm.models = []; }
+}
+async function commCheckServer() {
+  try { const r = await fetch(COMM_URL + '/health'); const j = await r.json(); comm.serverUp = j.server === 'm00v'; } catch { comm.serverUp = false; }
+  commRenderStatus();
+}
+function commRenderStatus() {
+  const dot = comm.el?.querySelector('#commStatusDot'); if (!dot) return;
+  dot.style.background = comm.serverUp ? '#4ade80' : '#f87171';
+  dot.title = comm.serverUp ? 'Server running' : 'Server not responding';
+}
+function commSetPort(port) {
+  const p = parseInt(port, 10); if (!p || p < 1 || p > 65535) return;
+  const h = typeof location !== 'undefined' ? location.hostname : '127.0.0.1';
+  const proto = typeof location !== 'undefined' ? location.protocol : 'http:';
+  COMM_URL = proto + '//' + h + ':' + p;
+  commCheckServer().then(() => commFetchModels().then(() => commRenderSelect()));
 }
 async function commLoad(id) {
   try { await fetch(COMM_URL + '/comm/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }); comm.active = id; } catch (e) { toast('Model load failed: ' + e.message); }
@@ -4368,7 +4385,10 @@ function commRenderSelect() {
 }
 function commPanel() {
   const d = document.createElement('div'); d.className = 'pbody'; d.innerHTML = `
-    <div class="field" style="display:flex;gap:4px;align-items:center">
+    <div class="field" style="display:flex;gap:4px;align-items:center;font-size:11px">
+      <span id="commStatusDot" style="width:8px;height:8px;border-radius:50%;background:#f87171;flex:none" title="Checking…"></span>
+      <label style="flex:none;opacity:.6">Port</label>
+      <input id="commPort" type="number" min="1" max="65535" value="8777" style="width:56px;flex:none" class="input">
       <select id="commModelSel" style="flex:1;min-width:0"></select>
       <button class="hbtn" id="commLoadBtn" title="Load selected model"><i class="ph ph-play"></i></button>
       <button class="hbtn" id="commUnloadBtn" title="Unload current model"><i class="ph ph-eject"></i></button>
@@ -4391,8 +4411,11 @@ function commPanel() {
     const inp = d.querySelector('#commIn'); commSend(inp.value); inp.value = '';
   });
   d.querySelector('#commIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); d.querySelector('#commSendBtn').click(); } });
+  d.querySelector('#commPort').addEventListener('change', e => commSetPort(e.target.value));
   comm.el = d;
-  commFetchModels().then(() => { commRenderSelect(); const loaded = comm.models.find(m => m.status === 'loaded'); if (loaded) comm.active = loaded.id; });
+  commCheckServer().then(() => commFetchModels().then(() => { commRenderSelect(); const loaded = comm.models.find(m => m.status === 'loaded'); if (loaded) comm.active = loaded.id; }));
+  if (comm.polling) clearInterval(comm.polling);
+  comm.polling = setInterval(commCheckServer, 15000);
   return d;
 }
 
@@ -4494,7 +4517,8 @@ function initBar() {
   const shoot = html('<div class="btnrow"><button class="btn btn-secondary" data-sh="pad"><i class="ph ph-notepad"></i>Pad: a drawing on paper</button><button class="btn btn-secondary" data-sh="photo"><i class="ph ph-image"></i>Photo: a picture of the room</button><button class="btn btn-secondary" data-sh="show"><i class="ph ph-eye"></i>Show the one in use</button></div>');
   const shootPop = pop('shootPop', 'Shoot', [shoot, html('<p class="note">Either one lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. A pad is drawn to scale already; a photo is true only where it was shot square-on. Lining a photo up with the room from any angle is still to come.</p>')]);
   shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
-  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo')];
+  const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
+  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo'), bRefresh];
   const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
   const show = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
   const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
