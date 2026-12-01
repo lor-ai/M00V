@@ -1,0 +1,21 @@
+[project]
+name = "m00v-server"
+version = "0.1.0"
+description = "M00V's local model server: GPU models the browser editor calls over HTTP"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.9",
+  "numpy",
+  "pillow",
+  "torch>=2.3",
+  "torchvision",
+  "huggingface_hub>=0.24",
+  "safetensors",
+  "einops",
+  "vggt @ git+https://github.com/facebookresearch/vggt",
+]
+
+[tool.uv]
+package = false
