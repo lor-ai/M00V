@@ -1,5 +1,4 @@
 // M00V desktop shell: one window showing the same files as the web version.
-// The files are served over a private app:// address, because browsers will not load script modules straight from disk.
 const { app, BrowserWindow, protocol, net, shell, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -14,15 +13,15 @@ function open() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  win.loadURL('app://m00v/index.html');
+  win.loadURL('app://m00v/M00V.html');
 }
 
 app.whenReady().then(() => {
   protocol.handle('app', req => {
     const u = new URL(req.url);
-    let rel = decodeURIComponent(u.pathname); if (rel === '/' || rel === '') rel = '/index.html';
+    let rel = decodeURIComponent(u.pathname); if (rel === '/' || rel === '') rel = '/M00V.html';
     const file = path.normalize(path.join(ROOT, rel));
-    if (!file.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 }); // nothing outside the app folder
+    if (!file.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);

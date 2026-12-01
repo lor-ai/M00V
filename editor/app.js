@@ -650,7 +650,24 @@ async function parseModel(name, buf) {
     parts.push({ geo, name: slug(m.name || 'part') + (parts.length ? '_' + parts.length : ''), color: mt.color && ext !== 'stl' ? '#' + mt.color.getHexString() : null, map: mt.map || null, vc: !!(mt.vertexColors && geo.attributes.color), rough: mt.roughness, metal: mt.metalness }); });
   if (!parts.length || box.isEmpty()) throw new Error('no surfaces found in the file');
   const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()); for (const q of parts) q.geo.translate(-c.x, -box.min.y, -c.z);
-  return { parts, size: [Math.max(sz.x, 1e-6), Math.max(sz.y, 1e-6), Math.max(sz.z, 1e-6)], ext };
+  // detect which horizontal direction has the most surface area facing outward → that's the front
+  let areaX = 0, areaZ = 0; // projected area in the XY plane (front/back = Z) vs ZY plane (sides = X)
+  for (const q of parts) { const pos = q.geo.attributes.position, idx = q.geo.index; const nrm = q.geo.attributes.normal;
+    if (!nrm) continue; const step = idx ? 1 : 3, count = idx ? idx.count / 3 : pos.count / 3;
+    for (let f = 0; f < count; f++) {
+      const i0 = idx ? idx.getX(f * 3) : f * 3, i1 = idx ? idx.getX(f * 3 + 1) : f * 3 + 1, i2 = idx ? idx.getX(f * 3 + 2) : f * 3 + 2;
+      const nx = (nrm.getX(i0) + nrm.getX(i1) + nrm.getX(i2)) / 3, nz = (nrm.getZ(i0) + nrm.getZ(i1) + nrm.getZ(i2)) / 3;
+      // triangle area via cross product
+      const ax = pos.getX(i1) - pos.getX(i0), ay = pos.getY(i1) - pos.getY(i0), az = pos.getZ(i1) - pos.getZ(i0);
+      const bx = pos.getX(i2) - pos.getX(i0), by = pos.getY(i2) - pos.getY(i0), bz = pos.getZ(i2) - pos.getZ(i0);
+      const area = 0.5 * Math.sqrt((ay*bz-az*by)**2 + (az*bx-ax*bz)**2 + (ax*by-ay*bx)**2);
+      areaZ += area * Math.abs(nz); areaX += area * Math.abs(nx);
+    }
+  }
+  // facing: 0 = front is -Z (default camera angle), 90 = front is +X, etc.
+  // if most detail faces X, rotate 90 so the camera sees it
+  const facing = areaX > areaZ * 1.3 ? 90 : 0;
+  return { parts, size: [Math.max(sz.x, 1e-6), Math.max(sz.y, 1e-6), Math.max(sz.z, 1e-6)], ext, facing };
 }
 function ensureModel(id) { // parse once, then rebuild anything that was waiting on it
   if (modelTpl.has(id)) return Promise.resolve(modelTpl.get(id)); if (modelWait.has(id)) return modelWait.get(id);
@@ -699,9 +716,10 @@ function modelThumb(tpl) {
     thumbKit = { sc, cam: new THREE.PerspectiveCamera(28, 1, 0.001, 1e6), rt: new THREE.WebGLRenderTarget(S, S), grp: new THREE.Group(), cv: document.createElement('canvas'), lut: Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * Math.pow(i / 255, 1 / 2.2))) }; sc.add(thumbKit.grp); thumbKit.cv.width = thumbKit.cv.height = S; }
   const T = thumbKit, mats = []; T.grp.clear();
   for (const q of tpl.parts) { const mat = new THREE.MeshStandardMaterial({ color: q.color || '#d6d2c8', map: q.map || null, vertexColors: q.vc, roughness: 0.8, side: THREE.DoubleSide }); mats.push(mat); T.grp.add(new THREE.Mesh(q.geo, mat)); }
+  if (tpl.facing) T.grp.rotation.y = tpl.facing * D2R;
   const [sx, sy, sz] = tpl.size, r = Math.hypot(sx, sy, sz) / 2, dist = r / Math.sin(14 * D2R) * 1.05; T.cam.near = dist / 100; T.cam.far = dist * 10; T.cam.position.set(dist * 0.55, sy / 2 + dist * 0.28, dist * 0.78); T.cam.lookAt(0, sy / 2, 0); T.cam.updateProjectionMatrix();
   const prev = R.getRenderTarget(), clip = R.localClippingEnabled, px = new Uint8Array(S * S * 4); R.localClippingEnabled = false; R.setRenderTarget(T.rt); R.render(T.sc, T.cam); R.readRenderTargetPixels(T.rt, 0, 0, S, S, px); R.setRenderTarget(prev); R.localClippingEnabled = clip;
-  mats.forEach(m => m.dispose()); T.grp.clear();
+  mats.forEach(m => m.dispose()); T.grp.clear(); T.grp.rotation.y = 0;
   const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = T.lut[px[a]]; im.data[b + 1] = T.lut[px[a + 1]]; im.data[b + 2] = T.lut[px[a + 2]]; im.data[b + 3] = 255; }
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
@@ -4533,6 +4551,7 @@ function initBar() {
   document.addEventListener('pointerdown', e => { if (top.classList.contains('narrow') && !e.target.closest('.bg, .tpop, #hudPanel, .cardp')) zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open')); }, true);
   new ResizeObserver(fit).observe(top); barFit = fit;
   hintsApply(); setView(state.view, true); setTool(state.tool); fit();
+  top.style.opacity = ''; // reveal — the HTML starts hidden to avoid flashing the old toolbar
 }
 function initTip() {
   const tip = document.createElement('div'); tip.id = 'uiTip'; document.body.appendChild(tip); let cur = null, tm = 0;
