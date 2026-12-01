@@ -1688,7 +1688,7 @@ window.addEventListener('pointermove', e => {
   } else if (state.tool === 'select' && performance.now() - lastHover > 60) {
     lastHover = performance.now(); setRay(e);
     const o = sel(); const onRing = o && ring.visible && ray.intersectObject(ring).length;
-    const ob = pickObject(); stage.style.cursor = onRing ? 'alias' : ob ? (ob.locked ? 'pointer' : 'move') : '';
+    const ob = pickObject(); stage.style.cursor = onRing ? 'alias' : ob ? (ob.locked ? 'pointer' : 'move') : ''; hl.hover = ob ? ob.id : null; hl.hx = e.clientX; hl.hy = e.clientY; hudShow();
   }
 });
 window.addEventListener('pointerup', e => {
@@ -1761,7 +1761,7 @@ stage.onBeforeRender = () => {
   const o = sel(), g = o && objGroups.get(o.id);
   if (o && g && g.visible) {
     const si = selInfo(o), box = si.multi && !si.stack, zh = Math.max(si.z1 - si.z0, 0.3);
-    selBox.visible = true; selBox.position.copy(toW(box ? si.cx : o.x, box ? si.cy : o.y, si.z0 + (si.z1 - si.z0) / 2)); selBox.rotation.y = box ? 0 : o.rot * D2R;
+    selBox.visible = hl.box; selBox.position.copy(toW(box ? si.cx : o.x, box ? si.cy : o.y, si.z0 + (si.z1 - si.z0) / 2)); selBox.rotation.y = box ? 0 : o.rot * D2R;
     selBox.scale.set((box ? si.maxX - si.minX : o.w) * K, zh * K, (box ? si.maxY - si.minY : o.d) * K); // exactly the object's size, so the outline can be read as its true edge
     ring.visible = !o.locked; knob.visible = !o.locked;
     const rr = (box ? Math.hypot(si.maxX - si.minX, si.maxY - si.minY) : Math.hypot(o.w, o.d)) / 2 + 5;
@@ -1784,6 +1784,7 @@ stage.onBeforeRender = () => {
 stage.onAfterRender = () => {
   lused = new Set();
   inkPass();
+  hlPass();
   trunkFrame();
   if (sty.name !== 'real') { if (sty.rev !== sceneRev) styleSweep(); styleLabels(); }
   if (sty.name === 'blueprint' || bp.box) bpNotes();
@@ -1833,13 +1834,17 @@ const ICO = {
   lock: SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>'),
   lockOpen: SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.6-1.3"/>'),
   right: SVG('<path d="M6 3.5l4.5 4.5L6 12.5"/>'), down: SVG('<path d="M3.5 6l4.5 4.5L12.5 6"/>'),
+  boxOpen: SVG('<path d="M3 7h10v6.5H3z"/><path d="M3 7L1.4 4.2M13 7l1.6-2.8"/><path d="M6.5 9.5h3"/>'), // on the board
+  boxShut: SVG('<path d="M2.8 6h10.4v7.5H2.8z"/><path d="M2 3.2h12V6H2z"/><path d="M6.5 8.6h3"/>'), // in the trunk
 };
 document.head.insertAdjacentHTML('beforeend', '<style>.tr .x svg{display:block;flex:none}.tr .x.off{color:var(--color-neutral-600)}.tr .car svg{width:11px;height:11px}</style>');
-function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind } = {}) {
-  return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
-    <button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>
+function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind, trunk, box } = {}) {
+  return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}${trunk ? ' trk' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
+    ${trunk ? '<span class="x trkmark" title="In the trunk"><i class="ph ph-package"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
     <i class="ph ${icon}"></i><span class="nm">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}
-    ${['object', 'shell', 'fixture', 'group', 'hookup'].includes(kind) ? `<button class="x foc" data-act="focus" title="Focus: move the camera to frame this" aria-label="Focus on this"><i class="ph ph-crosshair-simple"></i></button>` : ''}
+    ${['object', 'shell', 'fixture', 'group', 'hookup', 'trunked'].includes(kind) ? `<button class="x foc" data-act="focus" title="Focus: move the camera to frame this" aria-label="Focus on this"><i class="ph ph-crosshair-simple"></i></button>` : ''}
+    ${kind === 'object' || kind === 'group' ? `<button class="x foc" data-act="magnet" title="Bring it to the pointer: it follows the pointer into the room until you click" aria-label="Bring it to the pointer"><i class="ph ph-magnet"></i></button>` : ''}
+    ${box ? `<button class="x${box === 'in' ? ' boxin' : ' foc'}" data-act="box" title="${box === 'in' ? 'In the trunk: click to put it back on the board' : 'On the board: click to put it in the trunk'}" aria-label="${box === 'in' ? 'Take out of the trunk' : 'Put in the trunk'}">${box === 'in' ? ICO.boxShut : ICO.boxOpen}</button>` : ''}
     ${lock === undefined ? '<span class="x ghost"></span>' : `<button class="x${lock ? '' : ' off'}" data-act="lock" title="${lock ? 'Unlock' : 'Lock'}" aria-label="${lock ? 'Unlock' : 'Lock'}">${lock ? ICO.lock : ICO.lockOpen}</button>`}
     ${eye === undefined ? '<span class="x ghost"></span>' : `<button class="x${eye ? '' : ' off'}" data-act="eye" title="${eye ? 'Hide' : 'Show'}" aria-label="${eye ? 'Hide' : 'Show'}">${eye ? ICO.eye : ICO.eyeOff}</button>`}
   </div>`;
@@ -1857,12 +1862,12 @@ function renderTree() {
   const kids = k => [...nodes.values()].filter(n => n.kind === k);
   folder('f-shell', 'ph-wall', 'Shell', 'shell', kids('shell').map(n => row(2, n.id, n.id.startsWith('walls') ? 'ph-wall' : 'ph-cube-transparent', esc(n.name), '', { eye: !h[n.id], selected: isSel('shell', n.id), kind: 'shell', dim: !!h['f-shell'] })));
   folder('f-fix', 'ph-plug', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })));
-  const objRow = (o, depth, dim) => row(depth, o.id, ICON[o.type], esc(o.name), '', { eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id), kind: 'object', dim: !!h['f-obj'] || dim });
+  const objRow = (o, depth, dim) => row(depth, o.id, ICON[o.type], esc(o.name), '', { eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id), kind: 'object', dim: !!h['f-obj'] || dim, box: 'out' });
   const seenGroups = new Set(), objItems = [];
   const groupRows = (path, depth, dim) => {
     const gid = 'grp:' + path, all = state.objects.filter(m => inGroup(m, path)), direct = all.filter(m => m.group === path), off = dim || !!h[gid];
     const subs = [...new Set(all.filter(m => m.group !== path).map(m => path + SEP + m.group.slice(path.length + SEP.length).split(SEP)[0]))];
-    return row(depth, esc(gid), 'ph-stack', esc(gLast(path)), all.length, { caret: !!cl[gid], eye: !h[gid], kind: 'group', dim: !!h['f-obj'] || dim })
+    return row(depth, esc(gid), 'ph-stack', esc(gLast(path)), all.length, { caret: !!cl[gid], eye: !h[gid], kind: 'group', dim: !!h['f-obj'] || dim, box: 'out' })
       + (cl[gid] ? '' : direct.map(m => objRow(m, depth + 1, off)).join('') + subs.map(q => groupRows(q, depth + 1, off)).join(''));
   };
   for (const o of state.objects) {
@@ -1872,6 +1877,7 @@ function renderTree() {
     seenGroups.add(top);
     objItems.push(groupRows(top, 2, false));
   }
+  state.trunk.forEach((t, bi) => t.items.forEach(it => objItems.push(row(2, 'trk:' + bi + ':' + it.id, ICON[it.type] || 'ph-cube', esc(it.name), t.items.length > 1 ? esc(t.name) : 'stored', { kind: 'trunked', trunk: true, dim: true, box: 'in' }))));
   folder('f-obj', 'ph-cube', 'Furniture + equipment', 'object', objItems);
   folder('f-scan', 'ph-scan', 'Scan', 'scan', scan ? [row(2, 'scan', 'ph-scan', esc(scan.name), (scan.count / 1000).toFixed(0) + 'k', { eye: !h.scan, selected: isSel('scan', 'scan'), kind: 'scan' })] : []);
   folder('f-sketch', 'ph-pencil-simple', 'Sketch', 'measure', sk.img ? [row(2, 'sketch', 'ph-pencil-simple', esc(sk.xf.name || 'Sketch'), sk.xf.scaled ? fmt(sk.px[0] * sk.xf.s) : 'no scale', { eye: !h.sketch, selected: isSel('sketch', 'sketch'), kind: 'sketch' })] : []);
@@ -1882,6 +1888,9 @@ function renderTree() {
 TREE.addEventListener('click', e => {
   const r = e.target.closest('.tr'); if (!r) return;
   const id = r.dataset.id, kind = r.dataset.kind, act = e.target.closest('[data-act]')?.dataset.act;
+  if (kind === 'trunked') { const bi = +id.split(':')[1]; if (act === 'focus') { trunkFocus(); return; } if (act === 'box') { trunkUnpack(bi); return; } trunkOpen(bi); return; }
+  if (act === 'box' || act === 'magnet') { const list = kind === 'group' ? state.objects.filter(o => inGroup(o, id.slice(4))) : state.objects.filter(o => o.id === id); if (!list.length) return;
+    if (list.some(o => o.locked)) { toast('Unlock it first'); return; } if (act === 'box') trunkStash(list); else carryStart(list); return; }
   if (act === 'focus') { // select it, then frame it
     if (kind === 'group') { const path = id.slice(4), first = state.objects.find(o => o.group === path) || state.objects.find(o => inGroup(o, path)); if (!first) return; state.groupMove = path.includes(SEP) ? 'inner' : true; state.sel = { kind: 'object', id: first.id }; }
     else { state.sel = { kind, id }; if (kind === 'object') state.partSel = null; }
@@ -1907,6 +1916,7 @@ TREE.addEventListener('click', e => {
 });
 TREE.addEventListener('dblclick', e => {
   const r = e.target.closest('.tr'); if (!r || e.target.closest('[data-act]')) return;
+  if (r.dataset.kind === 'trunked') { trunkUnpack(+r.dataset.id.split(':')[1]); return; }
   const { id, kind } = r.dataset;
   const item = kind === 'object' ? state.objects.find(o => o.id === id) : kind === 'measure' ? state.measures.find(m => m.id === id) : null;
   if (!item) { if (kind === 'shell' || kind === 'fixture') frameSelection(); return; }
@@ -2030,7 +2040,7 @@ function renderInspector(live) {
       </div>
       <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>`;
   }
-  INS.innerHTML = h + hookPanel();
+  INS.innerHTML = h + detailPanel() + hookPanel();
 }
 // Material controls for the selected object, or for one Tab-picked piece of it
 function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the spec of a shell / fixture row
@@ -2066,6 +2076,7 @@ INS.addEventListener('input', e => {
   if (!S) return;
   if (S.kind === 'object') {
     const o = sel(); if (k === 'name') { o.name = v; return; }
+    if (k.startsWith('info_')) { const f = k.slice(5); if (v === '') delete o[f]; else o[f] = v; return; }
     if (k === 'm_file') return;
     if (k.startsWith('m_')) {
       const sp = matSpec(o), f = k.slice(2);
@@ -2121,7 +2132,9 @@ INS.addEventListener('input', e => {
 INS.addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return;
   if (k === 'm_file') { const f = e.target.files && e.target.files[0]; if (f) setTexFromFile(f); return; }
-  const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit(); renderAll(); }
+  const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit();
+    // redraw once the focus has moved on, then give it back to the field it moved to, so tabbing from one field to the next keeps what you type
+    setTimeout(() => { const ae = document.activeElement, k2 = ae && INS.contains(ae) ? ae.dataset.k : null; renderAll(); if (k2) { const el = INS.querySelector(`[data-k="${k2}"]`); if (el) { el.focus(); if (el.select) el.select(); } } }, 0); }
   else if (state.sel?.kind === 'measure') { commit(); renderTree(); }
   else if (state.sel?.kind === 'scan') commit();
   else if ((state.sel?.kind === 'shell' || state.sel?.kind === 'fixture') && k.startsWith('m_')) { commit(); renderInspector(); }
@@ -2604,20 +2617,68 @@ function trunkUI() {
   const b = $('#bTrunk'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', n > 0); }
   if (!trunkDlg || trunkDlg.style.display === 'none') return;
   const o = sel(), n = o ? members(o).length : 0;
-  trunkDlg.querySelector('#trList').innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = looseThumb(t.items); } catch (e) { pic = ''; } trunkPics.set(t, pic); }
-    return `<button class="mtile" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})"></div><span>${esc(t.name)}</span><span class="note" style="margin:0">${t.items.length === 1 ? fmt(t.items[0].w) + ' × ' + fmt(t.items[0].d) : t.items.length + ' pieces'}</span></button>`; }).join('') : '<p class="note" style="grid-column:1/-1">Empty. Drag something onto the chest or onto this button, or select something and use Store below.</p>';
+  const L = trunkDlg.querySelector('#trList'); L.classList.toggle('list', trPref.view === 'list'); L.style.setProperty('--ts', trPref.size + 'px');
+  trunkDlg.querySelector('#trView').value = trPref.view; trunkDlg.querySelector('#trSize').value = trPref.size; trunkDlg.querySelector('#trSizeL').style.display = trPref.view === 'list' ? 'none' : '';
+  trunkDlg.querySelectorAll('[data-ti]').forEach(c => { c.checked = !!trPref.show[c.dataset.ti]; });
+  L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); }
+    return trTile(t, i, pic) + (i === state.trunk.length - 1 ? '' : '');}).join('') : '<p class="note" style="grid-column:1/-1">Empty. Drag something onto the chest or onto this button, or select something and use Store below.</p>';
   trunkDlg.querySelector('#trAll').disabled = !state.trunk.length; const st = trunkDlg.querySelector('#trStash'); st.disabled = !o || o.locked; st.textContent = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) : 'Store the selection';
 }
-function trunkOpen() {
+function trunkOpen(mark) {
+  trunkMark = Number.isInteger(mark) ? mark : -1;
   if (!trunkDlg) { trunkDlg = document.createElement('div'); trunkDlg.id = 'trPanel'; trunkDlg.className = 'elev-sm';
-    trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">Trunk</b><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div><div id="trList"></div>
+    trunkDlg.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">Trunk</b><button class="btn btn-secondary" id="trClose" style="padding:2px 8px">Close</button></div>
+      <div class="trv"><label>View <select id="trView"><option value="grid">Grid</option><option value="list">List</option></select></label><label id="trSizeL">Size <input type="range" id="trSize" min="48" max="150" step="2"></label>
+        <span style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 10px">Show ${TR_INFO.map(([k, t]) => `<label><input type="checkbox" data-ti="${k}">${t}</label>`).join('')}</span></div><div id="trList"></div>
       <div style="display:flex;gap:6px;margin-top:10px"><button class="btn btn-secondary" id="trStash" style="flex:1">Store the selection</button><button class="btn btn-secondary" id="trAll">Unpack all</button></div>`;
     document.body.appendChild(trunkDlg);
     trunkDlg.addEventListener('click', e => { const u = e.target.closest('[data-un]'); if (u) trunkUnpack(+u.dataset.un); else if (e.target.id === 'trAll') trunkUnpack(-1); else if (e.target.id === 'trClose') trunkClose(); else if (e.target.id === 'trStash') { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
+    trunkDlg.addEventListener('input', e => { if (e.target.id === 'trView') trPref.view = e.target.value; else if (e.target.id === 'trSize') trPref.size = +e.target.value; else if (e.target.dataset.ti) trPref.show[e.target.dataset.ti] = e.target.checked; else return; trPrefSave(); trunkUI(); });
     trunkDlg.addEventListener('dragstart', e => { const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; }); }
   const r = $('#bTrunk').getBoundingClientRect(); trunkDlg.style.display = ''; trunkDlg.style.top = (r.bottom + 8) + 'px'; trunkDlg.style.right = Math.max(8, window.innerWidth - r.right - 120) + 'px'; trunkUI();
 }
 const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
+let trunkMark = -1;
+const TR_INFO = [['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['count', 'Pieces'], ['price', 'Price'], ['source', 'Source']];
+const trPref = { view: 'grid', size: 76, show: { name: true, size: true } };
+try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:trunk-view') || 'null'); if (v) Object.assign(trPref, v); } catch (e) {}
+const trPrefSave = () => { try { localStorage.setItem('reno-layout-editor:trunk-view', JSON.stringify(trPref)); } catch (e) {} };
+function trTile(t, i, pic) { // one stored bundle: its picture and the lines chosen in Show
+  const it = t.items, f = it[0] || {}, sh = trPref.show, lines = [];
+  if (sh.size && it.length === 1) lines.push(`${fmt(f.w)} × ${fmt(f.d)} × ${fmt(f.h)}`);
+  if (sh.type) lines.push((LIB.find(l => l.type === f.type) || {}).name || f.type);
+  if (sh.count && it.length > 1) lines.push(it.length + ' pieces');
+  if (sh.price) { const ps = it.map(o => o.price).filter(Boolean); if (ps.length) lines.push(ps.join(' + ')); }
+  if (sh.source) { const so = it.map(o => o.source).filter(Boolean); if (so.length) lines.push(so[0] + (so.length > 1 ? ' …' : '')); }
+  return `<button class="mtile${i === trunkMark ? ' hl' : ''}" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})"></div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
+}
+function trunkFocus() { // frame the chest itself
+  const box = new THREE.Box3().setFromObject(trunkG), c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
+  if (state.view !== 'persp') setView('persp'); const dir = persp.position.clone().sub(controls.target).normalize(); dir.y = Math.max(dir.y, 0.45); dir.normalize();
+  tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * 1.6 + 0.3)), q0: controls.target.clone(), q1: c }; trunkOpen();
+}
+let bpKit = null;
+function bpThumb(items) { // a small blueprint of what is stored: blue fill, white edges, seen from its front and a little above. Plain rasterised, never traced.
+  const S = 160; if (!bpKit) { const sc = new THREE.Scene(); sc.background = new THREE.Color(0x0f3466); bpKit = { sc, cam: new THREE.PerspectiveCamera(22, 1, 0.001, 1e6), rt: new THREE.WebGLRenderTarget(S, S, { samples: 4 }), cv: document.createElement('canvas'),
+    fill: new THREE.MeshBasicMaterial({ color: 0x2360b0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.DoubleSide }), glass: new THREE.MeshBasicMaterial({ color: 0x6f9fd6, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), ink: new THREE.LineBasicMaterial({ color: 0xffffff }) }; bpKit.cv.width = bpKit.cv.height = S; }
+  const T = bpKit, hold = new THREE.Group(), first = items[0]; if (!first) return '';
+  for (const o of items) { if (!BUILD[o.type]) continue; const g = new THREE.Group(), sl = slug(o.name);
+    try { if (o.rep && modelTpl.has(o.rep)) modelInto(g, sl, modelTpl.get(o.rep), o, o.repUp || 0, o.repRot || 0, true); else BUILD[o.type](o, g, sl); } catch (e) { continue; }
+    g.position.copy(toW(o.x - first.x, o.y - first.y, (o.z || 0) - (first.z || 0))); g.rotation.y = (o.rot - first.rot) * D2R; hold.add(g); }
+  const lines = []; hold.updateMatrixWorld(true);
+  hold.traverse(m => { if (!m.isMesh || !m.geometry) return; const src = Array.isArray(m.material) ? m.material[0] : m.material; m.material = src && src.transparent && src.opacity < 0.9 ? T.glass : T.fill;
+    const ln = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 38), T.ink); m.add(ln); lines.push(ln); });
+  T.sc.add(hold); hold.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(hold); if (box.isEmpty()) { T.sc.remove(hold); return ''; }
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2, dist = r / Math.sin(11 * D2R) * 1.04;
+  const fa = (FRONT_OFF[first.type] || 0) * D2R, front = new THREE.Vector3(-Math.sin(fa), 0, -Math.cos(fa)), side = new THREE.Vector3(front.z, 0, -front.x); // the front of the first piece; a touch to one side and from above so depth reads
+  const dir = front.clone().multiplyScalar(Math.cos(14 * D2R)).add(side.multiplyScalar(0.26)).setY(Math.sin(14 * D2R)).normalize();
+  T.cam.near = dist / 100; T.cam.far = dist * 10; T.cam.position.copy(c).addScaledVector(dir, dist); T.cam.lookAt(c); T.cam.updateProjectionMatrix();
+  const prev = R.getRenderTarget(), clip = R.localClippingEnabled, px = new Uint8Array(S * S * 4); R.localClippingEnabled = false; R.setRenderTarget(T.rt); R.render(T.sc, T.cam); R.readRenderTargetPixels(T.rt, 0, 0, S, S, px); R.setRenderTarget(prev); R.localClippingEnabled = clip;
+  T.sc.remove(hold); for (const l of lines) l.geometry.dispose(); hold.traverse(m => { if (m.isMesh && m.geometry) m.geometry.dispose(); });
+  const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = px[a]; im.data[b + 1] = px[a + 1]; im.data[b + 2] = px[a + 2]; im.data[b + 3] = 255; }
+  ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/png');
+}
 const trunkClose = () => { if (trunkDlg) trunkDlg.style.display = 'none'; };
 const trunkIsOpen = () => !!trunkDlg && trunkDlg.style.display !== 'none';
 function trunkFrame() { // lid: wide open while something is held over it or the list is open, ajar when it holds something, shut when empty
@@ -2631,7 +2692,12 @@ function initTrunk() {
   const css = document.createElement('style'); css.textContent = `#bTrunk { position: relative; } #bTrunk .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent, #8f7cf6); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
     #bTrunk.hot { outline: 2px solid var(--color-accent, #8f7cf6); outline-offset: 2px; transform: scale(1.15); }
     #trPanel { position: fixed; z-index: 30; width: 372px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
-    #trPanel #trList { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 52vh; overflow: auto; }
+    #trPanel #trList { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 76px), 1fr)); gap: 6px; max-height: 52vh; overflow: auto; }
+    #trPanel #trList.list { grid-template-columns: 1fr; gap: 2px; } #trPanel .mtile.hl { border-color: var(--color-accent, #8f7cf6); box-shadow: 0 0 0 2px var(--color-accent, #8f7cf6); }
+    #trPanel #trList.list .mtile { flex-direction: row; align-items: center; text-align: left; padding: 3px 6px; gap: 8px; } #trPanel #trList.list .pic { width: 34px; flex: none; }
+    #trPanel .mtile .pic { background-color: #0f3466; } #trPanel .mtile .inf { opacity: .62; font-size: 10px; } #trPanel .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } #trPanel .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #trPanel .trv { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 8px; font-size: 11px; } #trPanel .trv label { display: inline-flex; gap: 4px; align-items: center; }
+    #trPanel .trv select, #trPanel .trv input[type=range] { font: inherit; } #trPanel .trv input[type=range] { width: 84px; }
     #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
     #trMenu button { all: unset; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: inherit; } #trMenu button:hover { background: rgba(255,255,255,.08); }`; document.head.appendChild(css);
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Trunk: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-package"></i><span class="cnt" style="display:none"></span></button>');
@@ -3248,6 +3314,142 @@ function hookSuggest(o) { // try the strip at every wall foot and every furnitur
   const n = g.N[best.i]; o.x = +n.x.toFixed(1); o.y = +n.y.toFixed(1); o.z = n.z < 2 ? 0 : +n.z.toFixed(1); syncObj(o); commit(); renderAll();
   toast(`Strip placed: ${best.reach} of ${users.length} cord${users.length === 1 ? '' : 's'} reach it from here${best.reach < users.length ? '. The rest need a longer cord or a second strip' : ''}.`);
 }
+
+
+// ---------- HUD: what shows when you point at something, and how pointed-at and selected things are highlighted ----------
+const HUD_F = [['name', 'Name'], ['type', 'Type'], ['size', 'Size'], ['pos', 'Position'], ['elev', 'Elevation'], ['rot', 'Turned'], ['group', 'Group'], ['material', 'Material'], ['model', 'Shown as'], ['price', 'Price'], ['source', 'Source'], ['notes', 'Notes'], ['hookups', 'Hookups'], ['locked', 'Locked']];
+const HL_MODES = [['none', 'Nothing'], ['outline', 'Outline'], ['glow', 'Glow'], ['spot', 'Spotlight']];
+const hl = { on: true, f: { name: true, type: true, size: true, price: true, source: true }, hoverStyle: 'outline', selStyle: 'outline', box: true, hoverColor: '#ffd166', selColor: '#b9aeff', dim: 0.55, hover: null, hx: 0, hy: 0, row: null };
+try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:hud') || 'null'); if (v) for (const k of ['on', 'f', 'hoverStyle', 'selStyle', 'box', 'hoverColor', 'selColor', 'dim']) if (v[k] !== undefined) hl[k] = v[k]; } catch (e) {}
+const hlSave = () => { try { localStorage.setItem('reno-layout-editor:hud', JSON.stringify({ on: hl.on, f: hl.f, hoverStyle: hl.hoverStyle, selStyle: hl.selStyle, box: hl.box, hoverColor: hl.hoverColor, selColor: hl.selColor, dim: hl.dim })); } catch (e) {} };
+function hudLines(o) {
+  const F = hl.f, out = [], L = (k, v) => { if (F[k] && v !== '' && v != null) out.push([HUD_F.find(q => q[0] === k)[1], v]); };
+  L('type', (LIB.find(l => l.type === o.type) || {}).name || o.type); L('size', `${fmt(o.w)} × ${fmt(o.d)} × ${fmt(o.h)}`); L('pos', `${fmt(o.x)}, ${fmt(o.y)}`); L('elev', o.z ? fmt(o.z) : 'on the floor'); L('rot', o.rot ? o.rot + '°' : '');
+  L('group', o.group ? o.group.split(SEP).join(' › ') : ''); L('material', o.materials || (o.mat && (o.mat.preset || o.mat.tex)) || ''); L('model', o.rep ? 'a model' : '');
+  L('price', o.price || ''); L('source', o.source || ''); L('notes', o.notes || ''); L('locked', o.locked ? 'yes' : '');
+  if (F.hookups && hk.on) { const rs = hk.runs.filter(r => r.objId === o.id); if (rs.length) out.push(['Hookups', rs.map(r => `${HK[r.kind].name} ${fmt(r.len)}${r.flags.length ? ' (!)' : ''}`).join(' · ')]); }
+  return out;
+}
+let hudEl = null;
+function hudShow() {
+  if (!hudEl) { hudEl = document.createElement('div'); hudEl.id = 'hudTip'; document.body.appendChild(hudEl); }
+  const o = hl.on && !drag && hl.hover && state.objects.find(q => q.id === hl.hover);
+  if (!o) { hudEl.style.display = 'none'; return; }
+  const ls = hudLines(o); if (!hl.f.name && !ls.length) { hudEl.style.display = 'none'; return; }
+  hudEl.innerHTML = (hl.f.name ? `<b>${esc(o.name)}</b>` : '') + ls.map(([k, v]) => `<div><span>${esc(k)}</span>${esc(v)}</div>`).join('');
+  hudEl.style.display = 'block'; const w = hudEl.offsetWidth, h = hudEl.offsetHeight, x = hl.row ? hl.row.right + 10 : hl.hx + 16, y = hl.row ? hl.row.top : hl.hy + 18;
+  hudEl.style.left = Math.min(window.innerWidth - w - 8, x) + 'px'; hudEl.style.top = Math.min(window.innerHeight - h - 8, y) + 'px';
+}
+function detailPanel() { // what the HUD reads besides the size: price, where it came from, what it is made of, notes
+  const o = state.sel?.kind === 'object' && sel(); if (!o) return '';
+  const f = (k, label, ph) => `<div class="field"><label for="i_info_${k}">${label}</label><input class="input" id="i_info_${k}" data-k="info_${k}" value="${esc(o[k] || '')}" placeholder="${ph}" autocomplete="off"></div>`;
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-tag"></i>Details</div><div class="kv c2">${f('price', 'Price', '$')}${f('source', 'Source', 'shop, link, maker')}</div>${f('materials', 'Made of', 'steel, oak, …')}${f('notes', 'Notes', '')}</div>`;
+}
+// the highlight itself: the pointed-at and selected things are drawn into a mask, then outlined, haloed or spotlit on top of the picture
+const hlK = { rt: null, w: 0, h: 0 }, HL_MODE = { none: 0, outline: 1, glow: 2, spot: 3 };
+function hlIds(id) { const o = state.objects.find(q => q.id === id); return o ? members(o).map(m => m.id) : []; }
+function hlPass() {
+  const o = sel(), selIds = o && hl.selStyle !== 'none' ? members(o).map(m => m.id) : [];
+  const hovIds = hl.hover && hl.hoverStyle !== 'none' ? hlIds(hl.hover).filter(id => !selIds.includes(id)) : [];
+  if (!hovIds.length && !selIds.length) return;
+  const size = R.getDrawingBufferSize(new THREE.Vector2()), w = size.x, h = size.y; if (w < 2 || h < 2) return;
+  if (!hlK.rt || hlK.w !== w || hlK.h !== h) { if (hlK.rt) hlK.rt.dispose(); hlK.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); hlK.w = w; hlK.h = h; }
+  if (!hlK.quad) {
+    hlK.mat = new THREE.MeshBasicMaterial({ color: 0xff0000, side: THREE.DoubleSide, clippingPlanes: CLIP, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
+    hlK.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    hlK.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { tM: { value: null }, texel: { value: new THREE.Vector2() }, px: { value: 1 }, mH: { value: 1 }, mS: { value: 1 }, cH: { value: new THREE.Color() }, cS: { value: new THREE.Color() }, dim: { value: 0.55 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tM; uniform vec2 texel; uniform float px; uniform int mH; uniform int mS; uniform vec3 cH; uniform vec3 cS; uniform float dim;
+        vec2 at(vec2 o) { return texture2D(tM, vUv + o * texel).rg; }
+        void main() {
+          vec2 m0 = at(vec2(0.0)), mx = vec2(0.0), bl = vec2(0.0);
+          for (int i = 0; i < 16; i++) { float a = float(i) * 0.3927; vec2 d = vec2(cos(a), sin(a)); mx = max(mx, max(at(d * 1.2 * px), at(d * 2.6 * px))); }
+          for (int r = 1; r <= 3; r++) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236 + float(r) * 0.3; bl += at(vec2(cos(a), sin(a)) * float(r) * 5.0 * px); }
+          bl /= 36.0;
+          vec2 outl = clamp(mx - m0, 0.0, 1.0), halo = clamp(bl * 2.4, 0.0, 1.0) * (1.0 - m0), soft = clamp(bl * 1.6 + m0, 0.0, 1.0);
+          float lit = 0.0, any = 0.0; if (mH == 3) { lit = max(lit, soft.x); any = 1.0; } if (mS == 3) { lit = max(lit, soft.y); any = 1.0; }
+          float a = any * dim * (1.0 - lit); vec3 col = vec3(0.0);
+          float eH = mH == 1 ? outl.x : mH == 2 ? max(halo.x * 0.85, outl.x * 0.7) : mH == 3 ? outl.x * 0.45 : 0.0;
+          float eS = mS == 1 ? outl.y : mS == 2 ? max(halo.y * 0.85, outl.y * 0.7) : mS == 3 ? outl.y * 0.45 : 0.0;
+          col = col * (1.0 - eH) + cH * eH; a = a * (1.0 - eH) + eH;
+          col = col * (1.0 - eS) + cS * eS; a = a * (1.0 - eS) + eS;
+          gl_FragColor = vec4(a > 0.0001 ? col / a : vec3(0.0), a); }` }));
+    hlK.quad.frustumCulled = false; }
+  const mark = (ids, layer, on) => { for (const id of ids) { const g = objGroups.get(id); if (g && g.visible) g.traverse(m => { if (m.isMesh) on ? m.layers.enable(layer) : m.layers.disable(layer); }); } };
+  mark(hovIds, 6, true); mark(selIds, 7, true);
+  const c = cam(), bg = scene.background, om = scene.overrideMaterial, col = R.getClearColor(new THREE.Color()), al = R.getClearAlpha(), ac = R.autoClear, lay = c.layers.mask;
+  scene.background = null; R.setClearColor(0x000000, 0); R.setRenderTarget(hlK.rt); R.clear(); scene.overrideMaterial = hlK.mat; R.autoClear = false;
+  if (hovIds.length) { c.layers.set(6); hlK.mat.color.setRGB(1, 0, 0); R.render(scene, c); }
+  if (selIds.length) { c.layers.set(7); hlK.mat.color.setRGB(0, 1, 0); R.render(scene, c); }
+  c.layers.mask = lay; R.setRenderTarget(null); scene.overrideMaterial = om; scene.background = bg; R.setClearColor(col, al);
+  mark(hovIds, 6, false); mark(selIds, 7, false);
+  const u = hlK.quad.material.uniforms; u.tM.value = hlK.rt.texture; u.texel.value.set(1 / w, 1 / h); u.px.value = R.getPixelRatio();
+  u.mH.value = hovIds.length ? HL_MODE[hl.hoverStyle] : 0; u.mS.value = selIds.length ? HL_MODE[hl.selStyle] : 0; u.cH.value.set(hl.hoverColor); u.cS.value.set(hl.selColor); u.dim.value = hl.dim;
+  R.render(hlK.quad, hlK.cam); R.autoClear = ac;
+}
+let hudPanel = null;
+function hudPanelUI() {
+  if (!hudPanel) return; const q = id => hudPanel.querySelector('#' + id);
+  q('hdOn').checked = hl.on; hudPanel.querySelectorAll('[data-hf]').forEach(c => { c.checked = !!hl.f[c.dataset.hf]; c.disabled = !hl.on; });
+  q('hdHov').value = hl.hoverStyle; q('hdSel').value = hl.selStyle; q('hdHovC').value = hl.hoverColor; q('hdSelC').value = hl.selColor; q('hdBox').checked = hl.box; q('hdDim').value = hl.dim;
+  q('hdDimL').style.display = hl.hoverStyle === 'spot' || hl.selStyle === 'spot' ? '' : 'none';
+  $('#bHud').classList.toggle('on', hl.on);
+}
+function hudOpen() {
+  if (!hudPanel) { hudPanel = document.createElement('div'); hudPanel.id = 'hudPanel'; hudPanel.className = 'elev-sm';
+    const sel = (id, v) => `<select id="${id}">${HL_MODES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`;
+    hudPanel.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">HUD</b><button class="btn btn-secondary" id="hdClose" style="padding:2px 8px">Close</button></div>
+      <label class="hrow"><input type="checkbox" id="hdOn"> Show what a thing is when you point at it</label>
+      <div class="hgrid">${HUD_F.map(([k, t]) => `<label><input type="checkbox" data-hf="${k}">${t}</label>`).join('')}</div>
+      <div class="hsub">Highlight</div>
+      <div class="hpair"><span>When pointed at</span>${sel('hdHov')}<input type="color" id="hdHovC" title="Colour"></div>
+      <div class="hpair"><span>When selected</span>${sel('hdSel')}<input type="color" id="hdSelC" title="Colour"></div>
+      <label class="hrow"><input type="checkbox" id="hdBox"> Measured box round the selection</label>
+      <label class="hrow" id="hdDimL">Spotlight darkness <input type="range" id="hdDim" min="0.2" max="0.85" step="0.05"></label>
+      <p class="note" style="margin:8px 0 0;opacity:.65">Price, source, what it is made of and notes are typed in on a thing's Details. Pointing at a row in the hierarchy highlights it too.</p>`;
+    document.body.appendChild(hudPanel);
+    hudPanel.addEventListener('input', e => { const t = e.target; if (t.id === 'hdOn') hl.on = t.checked; else if (t.dataset.hf) hl.f[t.dataset.hf] = t.checked; else if (t.id === 'hdHov') hl.hoverStyle = t.value; else if (t.id === 'hdSel') hl.selStyle = t.value;
+      else if (t.id === 'hdHovC') hl.hoverColor = t.value; else if (t.id === 'hdSelC') hl.selColor = t.value; else if (t.id === 'hdBox') hl.box = t.checked; else if (t.id === 'hdDim') hl.dim = +t.value; else return; hlSave(); hudPanelUI(); });
+    hudPanel.addEventListener('click', e => { if (e.target.id === 'hdClose') hudPanel.style.display = 'none'; }); }
+  const r = $('#bHud').getBoundingClientRect(); hudPanel.style.display = ''; hudPanel.style.top = (r.bottom + 8) + 'px'; hudPanel.style.right = Math.max(8, window.innerWidth - r.right - 80) + 'px'; hudPanelUI();
+}
+function initHud() {
+  const css = document.createElement('style'); css.textContent = `
+    #hudTip { position: fixed; z-index: 35; pointer-events: none; display: none; max-width: 280px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--color-surface, #23242c) 94%, transparent); border: 1px solid var(--color-border, #3a3b46); font-size: 11.5px; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+    #hudTip b { display: block; font-size: 12px; margin-bottom: 2px; } #hudTip div { display: flex; gap: 8px; } #hudTip span { opacity: .6; min-width: 62px; flex: none; }
+    #hudPanel { position: fixed; z-index: 30; width: 330px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
+    #hudPanel .hrow { display: flex; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel .hgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 8px; margin: 6px 0 4px 20px; font-size: 11.5px; }
+    #hudPanel .hgrid label { display: flex; gap: 4px; align-items: center; } #hudPanel .hsub { margin: 10px 0 4px; font-weight: 600; opacity: .8; }
+    #hudPanel .hpair { display: grid; grid-template-columns: 1fr 112px 34px; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel select { font: inherit; } #hudPanel input[type=color] { width: 32px; height: 22px; padding: 0; border: 0; background: none; }
+    .tr.trk .nm { font-style: italic; } .tr .x.trkmark, .tr .x.boxin { color: var(--color-accent-300, #b9aeff); }`; document.head.appendChild(css);
+  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bHud" title="HUD: what shows when you point at something, and how things are highlighted. Right-click to turn the pointer info on or off."><i class="ph ph-info"></i></button>');
+  $('#bHud').addEventListener('click', e => { e.stopPropagation(); if (hudPanel && hudPanel.style.display !== 'none') hudPanel.style.display = 'none'; else hudOpen(); });
+  $('#bHud').addEventListener('contextmenu', e => { e.preventDefault(); hl.on = !hl.on; hlSave(); hudPanelUI(); $('#bHud').classList.toggle('on', hl.on); toast(hl.on ? 'Pointer info on' : 'Pointer info off'); });
+  $('#bHud').classList.toggle('on', hl.on);
+  stage.addEventListener('pointerleave', () => { hl.hover = null; hudShow(); });
+  TREE.addEventListener('mouseover', e => { const r = e.target.closest('.tr'); let id = null;
+    if (r && r.dataset.kind === 'object') id = r.dataset.id; else if (r && r.dataset.kind === 'group') { const path = r.dataset.id.slice(4), f = state.objects.find(o => inGroup(o, path)); id = f ? f.id : null; }
+    hl.hover = id; hl.row = id ? r.getBoundingClientRect() : null; hudShow(); });
+  TREE.addEventListener('mouseleave', () => { hl.hover = null; hl.row = null; hudShow(); });
+  stage.addEventListener('pointermove', () => { hl.row = null; }, true);
+}
+initHud();
+
+
+// ---------- bring it here: the picked thing follows the pointer until a click puts it down (for things lost somewhere in the scene) ----------
+let carry = null;
+function carryStart(list) {
+  if (state.view === 'front' || state.view === 'side') setView('persp');
+  for (const o of list) if (state.hidden[o.id]) { state.hidden[o.id] = false; } applyVisibility();
+  carry = { list, home: list.map(o => ({ o, x: o.x, y: o.y, z: o.z })), ax: list[0].x, ay: list[0].y };
+  state.sel = { kind: 'object', id: list[0].id }; state.partSel = null; renderAll(); stage.style.cursor = 'grabbing';
+  toast(`${list.length > 1 ? list.length + ' things follow' : list[0].name + ' follows'} the pointer. Click in the room to put ${list.length > 1 ? 'them' : 'it'} down; Esc puts ${list.length > 1 ? 'them' : 'it'} back.`);
+}
+window.addEventListener('pointermove', e => { if (!carry || e.target !== stage) return; const p = planeHit(e, 0); if (!p) return;
+  const dx = snapStep(p.x) - carry.ax, dy = snapStep(p.y) - carry.ay; carry.home.forEach(h => { h.o.x = +(h.x + dx).toFixed(2); h.o.y = +(h.y + dy).toFixed(2); syncObj(h.o); }); }, true);
+window.addEventListener('pointerdown', e => { if (!carry || e.target !== stage) return; e.stopPropagation(); e.preventDefault(); carry = null; stage.style.cursor = ''; commit(); renderAll(); }, true);
+window.addEventListener('keydown', e => { if (!carry || e.key !== 'Escape') return; e.stopPropagation(); carry.home.forEach(h => { h.o.x = h.x; h.o.y = h.y; h.o.z = h.z; syncObj(h.o); }); carry = null; stage.style.cursor = ''; renderAll(); }, true);
 
 // ---------- boot ----------
 state.objects.forEach(syncObj);

@@ -88,8 +88,8 @@ aside { min-height: 0; overflow-y: auto; background: var(--color-bg); display: f
 .tr .x:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 9%, transparent); }
 .tr .x.off { color: var(--color-neutral-700); }
 .tr .x.ghost { visibility: hidden; }
-.tr .x.foc { opacity: 0; }
-.tr:hover .x.foc, .tr.sel .x.foc, .tr .x.foc:focus-visible { opacity: 1; }
+.tr .x.foc { display: none; }
+.tr:hover .x.foc, .tr .x.foc:focus-visible { display: inline-flex; }
 .tr .car { width: 16px; font-size: 11px; }
 .tr input { font: inherit; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-accent); border-radius: 4px; padding: 1px 4px; width: 100%; }
 
