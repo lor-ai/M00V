@@ -7,8 +7,9 @@
 We are what we eat, and at m00v: We eat meat. A lot.  
 Every movement you make is a little piece of you lost.  
 Meat is protein, and protein is muscle and muscle is strength.  
-M00V lets you hold onto your movements, and holding on isn't easy, it takes strength.  
-How much you push is how much you M00v. M00V changes muscle strain to muscle gain.  
+M00V lets you hold onto your movements, and holding on isn't easy... it takes strength.  
+How much you push is how much you M00v. 
+M00V changes muscle strain to muscle gain.  
 You can't push what won't fit, and that's about plumbing.  
 M00V lets you change the size of your pipes.  
 All so you can push even harder.  
