@@ -141,6 +141,10 @@ const LIB = [
   { type: 'range_hood', name: 'Range hood', icon: 'ph-fan', w: 30, d: 19, h: 10 },
   { type: 'light', kind: 'bulb', name: 'Bulb light', icon: 'ph-lightbulb', w: 3, d: 3, h: 4, z0: 96, lk: 1, lcolor: '#ffe9c8', lon: true },
   { type: 'light', kind: 'spot', name: 'Spot light', icon: 'ph-flashlight', w: 4, d: 4, h: 5, z0: 100, lk: 1, lcolor: '#ffffff', lon: true, cone: 40 },
+  { type: 'light', kind: 'recessed', name: 'Recessed downlight', icon: 'ph-circle-half', w: 6, d: 6, h: 2, z0: 124, lk: 1, lcolor: '#fff3e0', lon: true, cone: 55 },
+  { type: 'light', kind: 'sconce', name: 'Wall sconce', icon: 'ph-lamp', w: 6, d: 4, h: 8, z0: 66, lk: 0.8, lcolor: '#ffe2b8', lon: true },
+  { type: 'light', kind: 'floor', name: 'Floor lamp', icon: 'ph-lamp-pendant', w: 14, d: 14, h: 62, z0: 0, lk: 1, lcolor: '#ffe2b8', lon: true },
+  { type: 'light', kind: 'strip', name: 'Light strip', icon: 'ph-line-segment', w: 36, d: 1, h: 0.6, z0: 84, lk: 0.6, lcolor: '#fff6ea', lon: true },
 ];
 const ICON = { fridge: 'ph-snowflake', shelf: 'ph-rows', water_heater: 'ph-thermometer-hot', sink_cabinet: 'ph-drop', base_cabinet: 'ph-archive-box', box: 'ph-cube', clearance: 'ph-selection', person: 'ph-person', island: 'ph-cooking-pot', hood_island: 'ph-fan', door: 'ph-door', window: 'ph-frame-corners', tankless: 'ph-fire', tankless_c: 'ph-fire', hood_frame: 'ph-frame-corners', range_hood: 'ph-fan', dishwasher: 'ph-archive-box', pendant: 'ph-lamp', light: 'ph-lightbulb', curtain: 'ph-columns', chair: 'ph-armchair', footstool: 'ph-armchair' };
 const FRONT_OFF = { sink_cabinet: 180 };
@@ -321,11 +325,22 @@ const BUILD = {
   },
   light(o, g, s) { // a light you place: a small glowing bulb (and a can for a spot) with the light itself inside
     const bulbM = M(s + '_bulb', '#ffffff', 0.4, 0, { emissive: srgb(o.lcolor || '#ffe9c8'), emissiveIntensity: 1.2 });
-    const r = Math.min(o.w, o.d) / 2, b = mk(g, new THREE.SphereGeometry(r * K, 16, 12), bulbM, s + '_bulb', 0, o.h / 2, 0); b.userData.noShadow = true; b.userData.lightBulb = true;
-    let L;
-    if (o.kind === 'spot') { const can = mk(g, new THREE.CylinderGeometry(o.w / 2 * K, o.w / 2.6 * K, o.h * 0.7 * K, 20, 1, true), M(s + '_can', '#2a2b30', 0.5, 0.4, { side: THREE.DoubleSide }), s + '_can', 0, o.h * 0.6, 0); can.userData.noShadow = true;
+    const kind = o.kind || 'bulb', dark = M(s + '_body', o.color || '#2a2b30', 0.5, 0.3, { side: THREE.DoubleSide }); let L, lx = 0, ly = o.h / 2, lz = 0;
+    const glow = (geo, x, y, z) => { const b = mk(g, geo, bulbM, s + '_bulb', x, y, z); b.userData.noShadow = true; b.userData.lightBulb = true; return b; };
+    if (kind === 'recessed') { glow(new THREE.CylinderGeometry(o.w / 2 * 0.8 * K, o.w / 2 * 0.8 * K, 0.2 * K, 24), 0, 0.1, 0); const rim = mk(g, new THREE.TorusGeometry(o.w / 2 * 0.9 * K, 0.35 * K, 6, 24), dark, s + '_trim', 0, 0.2, 0); rim.rotation.x = Math.PI / 2; rim.userData.noShadow = true;
+      L = new THREE.SpotLight(0xffffff, 1, 0, (o.cone || 55) * D2R, 0.6, 2); ly = 0; L.target.position.set(0, -1, 0); g.add(L.target); }
+    else if (kind === 'strip') { glow(new THREE.BoxGeometry(o.w * K, o.h * K, o.d * K), 0, o.h / 2, 0); L = new THREE.PointLight(0xffffff, 1, 0, 2); }
+    else if (kind === 'floor') { const base = mk(g, new THREE.CylinderGeometry(o.w / 2 * 0.7 * K, o.w / 2 * 0.75 * K, 1 * K, 24), dark, s + '_base', 0, 0.5, 0); base.userData.noShadow = true;
+      C(g, 0.4, o.h - 10, 0, (o.h - 10) / 2, 0, dark, s + '_pole', 8); const shade = mk(g, new THREE.CylinderGeometry(o.w / 2 * 0.55 * K, o.w / 2 * K, 10 * K, 24, 1, true), M(s + '_shade', '#efe8da', 0.9, 0, { side: THREE.DoubleSide, transparent: true, opacity: 0.85, emissive: srgb(o.lcolor || '#ffe2b8'), emissiveIntensity: 0.4 }), s + '_shade', 0, o.h - 5, 0); shade.userData.noShadow = true;
+      glow(new THREE.SphereGeometry(1.4 * K, 12, 10), 0, o.h - 6, 0); ly = o.h - 6; L = new THREE.PointLight(0xffffff, 1, 0, 2); }
+    else if (kind === 'sconce') { B(g, o.w * 0.5, o.h * 0.9, 0.6, 0, o.h / 2, -o.d / 2 + 0.3, dark, s + '_plate'); const sh = mk(g, new THREE.CylinderGeometry(o.w / 2 * 0.7 * K, o.w / 2 * K, o.h * 0.7 * K, 20, 1, true), M(s + '_shade', '#efe8da', 0.9, 0, { side: THREE.DoubleSide, transparent: true, opacity: 0.85, emissive: srgb(o.lcolor || '#ffe2b8'), emissiveIntensity: 0.4 }), s + '_shade', 0, o.h / 2, 0.6); sh.userData.noShadow = true;
+      glow(new THREE.SphereGeometry(1.2 * K, 12, 10), 0, o.h / 2, 0.6); lz = 0.6; L = new THREE.PointLight(0xffffff, 1, 0, 2); }
+    else glow(new THREE.SphereGeometry(Math.min(o.w, o.d) / 2 * K, 16, 12), 0, o.h / 2, 0);
+    if (L) { L.position.set(lx * K, ly * K, lz * K); }
+    else if (kind === 'spot') { const can = mk(g, new THREE.CylinderGeometry(o.w / 2 * K, o.w / 2.6 * K, o.h * 0.7 * K, 20, 1, true), M(s + '_can', '#2a2b30', 0.5, 0.4, { side: THREE.DoubleSide }), s + '_can', 0, o.h * 0.6, 0); can.userData.noShadow = true;
       L = new THREE.SpotLight(0xffffff, 1, 0, (o.cone || 40) * D2R, 0.45, 2); L.position.set(0, o.h * 0.4 * K, 0); L.target.position.set(0, -1, 0); g.add(L.target); }
     else { L = new THREE.PointLight(0xffffff, 1, 0, 2); L.position.set(0, o.h / 2 * K, 0); }
+    if (L.isSpotLight && !L.target.parent) { L.target.position.set(0, -1, 0); g.add(L.target); }
     L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.002; L.userData.placed = true; g.add(L);
   },
   box(o, g, s) { B(g, o.w, o.h, o.d, 0, o.h / 2, 0, M(s + '_block', o.color || '#8a8fa6', 0.75), s + '_block'); },
@@ -1166,7 +1181,7 @@ function syncObj(o) {
 }
 function lightSync(o, g) { // colour, strength, on/off and cone of a placed light, without rebuilding it
   g = g || objGroups.get(o.id); if (!g) return; const on = o.lon !== false, k = Math.max(0, +o.lk || 0), col = srgb(o.lcolor || '#ffffff');
-  g.traverse(q => { if (q.isLight && q.userData.placed) { q.visible = on && k > 0; q.color.copy(col); q.intensity = (o.kind === 'spot' ? 60 : 30) * k; if (q.isSpotLight) q.angle = Math.min(85, Math.max(5, +o.cone || 40)) * D2R; }
+  g.traverse(q => { if (q.isLight && q.userData.placed) { q.visible = on && k > 0; q.color.copy(col); q.intensity = ({ spot: 60, recessed: 45, strip: 14, sconce: 18 }[o.kind] || 30) * k; if (q.isSpotLight) q.angle = Math.min(85, Math.max(5, +o.cone || 40)) * D2R; }
     if (q.isMesh && q.userData.lightBulb) { q.material.emissive.copy(col); q.material.emissiveIntensity = on ? 0.4 + 1.2 * Math.min(1.5, k) : 0.02; } });
   sceneRev++;
 }
@@ -1349,7 +1364,7 @@ function applyVisibility() {
 // ---------- history + autosave ----------
 const LS_AUTO = 'reno-layout-editor:autosave', LS_SAVES = 'reno-layout-editor:saves';
 let hist = [], hi = -1;
-const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk });
+const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk, views: state.views });
 function commit() {
   sceneRev++;
   const s = snapStr(); if (hist[hi] === s) return;
@@ -1358,7 +1373,7 @@ function commit() {
   updUndo();
 }
 function restoreSnap(s) {
-  const d = JSON.parse(s); state.objects = d.objects; state.trunk = d.trunk || []; state.measures = d.measures; state.hidden = d.hidden; state.shellMats = d.shellMats || {}; applyAllNodeMats();
+  const d = JSON.parse(s); state.objects = d.objects; state.trunk = d.trunk || []; state.views = d.views || null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures; state.hidden = d.hidden; state.shellMats = d.shellMats || {}; applyAllNodeMats();
   if (state.sel?.kind === 'object' && !sel()) state.sel = null;
   syncAllObjects(); rebuildMeasures(); applyVisibility(); renderAll();
 }
@@ -1368,11 +1383,11 @@ function updUndo() { $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >
 
 function serialize(full) {
   return { ...(full && sk.img ? { sketchImg: sk.img, sketch: clone(sk.xf) } : {}), app: 'reno-layout-editor', version: 1, savedAt: new Date().toISOString(), room: 'kitchen',
-    objects: state.objects, trunk: state.trunk, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
+    objects: state.objects, trunk: state.trunk, views: state.views, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
 }
 function applyLayout(d, msg) {
   if (!d || !Array.isArray(d.objects)) { toast('That file is not a layout'); return; }
-  state.objects = d.objects.filter(o => BUILD[o.type]); state.trunk = Array.isArray(d.trunk) ? d.trunk : []; state.measures = d.measures || []; state.hidden = d.hidden || {}; if (d.textures) state.textures = d.textures; state.shellMats = d.shellMats || {}; applyAllNodeMats(); state.partSel = null;
+  state.objects = d.objects.filter(o => BUILD[o.type]); state.trunk = Array.isArray(d.trunk) ? d.trunk : []; state.views = Array.isArray(d.views) ? d.views : null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures || []; state.hidden = d.hidden || {}; if (d.textures) state.textures = d.textures; state.shellMats = d.shellMats || {}; applyAllNodeMats(); state.partSel = null;
   setViewMode(d.viewMode || 'all');
   if (d.scan && scan) { scan.xf = d.scan; applyScanXf(); }
   pendingScanXf = d.scan || null;
@@ -1399,6 +1414,19 @@ function flatName(v) { // where the camera stands: above, underneath, or the com
 }
 var barFit = null; // set once the top bar is built; read earlier by uiApply
 let focusMode = false, focusKey = '';
+const cam_ = { dof: { on: false, stop: 2, blades: 0, to: 'centre', dist: 60 }, fstop: () => 2.8, dirty: false, viewsUI: null };
+function dofFocus(c) { // metres from the camera to what is in focus, or 0 when depth of field is off
+  const dd = cam_.dof; if (!dd.on || c !== persp) return 0;
+  if (dd.to === 'dist') return dd.dist * K;
+  if (dd.to === 'sel' && sel()) { const bx = new THREE.Box3(); for (const m of members(sel())) { const g = objGroups.get(m.id); if (g) bx.expandByObject(g); } if (!bx.isEmpty()) return c.position.distanceTo(bx.getCenter(new THREE.Vector3())); }
+  return c.position.distanceTo(controls.target);
+}
+function goView(v) { // travel to a saved view
+  if (!v) return; if (focusMode) focusSet(false); const P = new THREE.Vector3().fromArray(v.pos), T = new THREE.Vector3().fromArray(v.tgt);
+  if (v.view !== 'persp') { setView(v.view, true); const c = cam(); c.position.copy(P); controls.target.copy(T); if (v.zoom) { c.zoom = v.zoom; c.updateProjectionMatrix(); } controls.update(); return; }
+  if (state.view !== 'persp') setView('persp', true); if (isFinite(v.fov)) { persp.fov = v.fov; persp.updateProjectionMatrix(); const l = $('#lens'); if (l) { l.value = v.fov; const lv = $('#lensV'); if (lv) lv.textContent = '· ' + Math.round(v.fov) + '°'; } }
+  const d0 = persp.position.clone().sub(controls.target), d1 = P.clone().sub(T); tween = { arc: true, t0: performance.now(), dur: 800, q0: controls.target.clone(), q1: T, u0: d0.clone().normalize(), u1: d1.clone().normalize(), r0: d0.length(), r1: d1.length(), p1: P };
+}
 const selKey = () => state.sel ? state.sel.kind + ':' + state.sel.id : '';
 function focusSet(on) { focusMode = on; const b = $('#tFrame'); if (b) b.classList.toggle('on', on); if (on) { document.querySelectorAll('[data-view]').forEach(x => x.classList.remove('on')); const vt = $('#viewtag'); if (vt) vt.innerHTML = '<span class="tag tag-neutral" title="The camera frames each thing you select. Drag to look round it; pick Free, Fixed or Flat to stop.">Focus</span>'; } }
 function setView(v, instant, keepFocus) {
@@ -1476,14 +1504,15 @@ function applyLights() {
   placeSun();
   styleLights();
 }
+let sunOpen = false;
 function lightListUI() {
   const box = $('#lightRows'), ae = document.activeElement; if (!box || ae && box.contains(ae) && ae.type === 'range') return;
   const room = [['studio', 'Studio', 'ph-sun-dim'], ['lamp', 'Ceiling light', 'ph-lamp-pendant'], ['sun', 'Sunlight', 'ph-sun']];
   const row = (ic, name, on, col, k, max, attrs, extra) => `<div class="lrow"><i class="ph ${ic}"></i><label class="chk" title="On or off"><input type="checkbox" ${attrs('on')}${on ? ' checked' : ''}><span>${esc(name)}</span></label><input type="color" ${attrs('color')} value="${col}" title="Colour"><input type="range" ${attrs('k')} min="0" max="${max}" step="0.05" value="${k}" title="Strength">${extra || ''}</div>`;
   const placed = state.objects.filter(o => o.type === 'light');
-  box.innerHTML = '<div class="lhead"><label>Lights</label><span class="spacer"></span><button class="hbtn" data-addl="bulb" title="Add a bulb light at the centre of the view; drag it where you want it, Shift-drag to raise it"><i class="ph ph-lightbulb"></i><i class="ph ph-plus" style="font-size:9px;margin-left:-3px"></i></button><button class="hbtn" data-addl="spot" title="Add a spot light; turn its cone in its card"><i class="ph ph-flashlight"></i><i class="ph ph-plus" style="font-size:9px;margin-left:-3px"></i></button></div>'
-    + room.map(([k, nm, ic]) => row(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`)).join('')
-    + placed.map(o => row(o.kind === 'spot' ? 'ph-flashlight' : 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('');
+  box.innerHTML = '<div class="lhead"><label>Lights</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
+    + room.map(([k, nm, ic]) => row(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`, k === 'sun' ? `<button class="hbtn${sunOpen ? ' on' : ''}" data-sunset title="Sun: place, date, time, north, and looking from inside"><i class="ph ph-caret-${sunOpen ? 'up' : 'down'}"></i></button>` : '')).join('')
+    + placed.map(o => row((LIB.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('');
 }
 function syncLightUI() { lightListUI(); return;
   for (const k in state.lights) for (const f of ['on', 'color', 'k']) { const el = document.querySelector(`#lightRows [data-l="${k}"][data-f="${f}"]`); if (!el) continue; if (f === 'on') el.checked = state.lights[k].on; else el.value = state.lights[k][f]; }
@@ -2430,8 +2459,9 @@ function rzFrame() {
     if (!rz.loading && now - rz.dirtyAt > 350) { rz.loading = true; const at = rz.dirtyAt; rzLoad().then(() => { if (rz.dirtyAt === at) rz.dirtyAt = 0; }, e => { console.warn('Live ray tracing stopped:', e); rz.failed = true; toast('Live ray tracing stopped: ' + (e && e.message || e)); }).finally(() => { rz.loading = false; }); }
     return; }
   const c = persp, a = rz.app; c.updateMatrixWorld();
-  const cs = c.matrixWorld.elements.map(v => v.toFixed(5)).join() + '|' + c.fov.toFixed(3) + '|' + c.aspect.toFixed(4);
-  if (cs !== rz.camSig) { rz.camSig = cs; a.camera.position.copy(c.position); a.camera.quaternion.copy(c.quaternion); a.camera.fov = c.fov; a.camera.aspect = c.aspect; a.camera.updateProjectionMatrix(); a.camera.updateMatrixWorld();
+  const fd = dofFocus(c), cs = c.matrixWorld.elements.map(v => v.toFixed(5)).join() + '|' + c.fov.toFixed(3) + '|' + c.aspect.toFixed(4) + '|' + (fd ? fd.toFixed(3) + cam_.fstop() : 'nodof');
+  if (cs !== rz.camSig) { rz.camSig = cs;
+    try { const S = a.settings, fl = c.getFocalLength(); S.set('enableDOF', fd > 0); if (fd > 0) { S.set('focusDistance', fd); S.set('focalLength', fl); S.set('aperture', fl * 0.001 / (2 * cam_.fstop())); S.set('apertureScale', 1); } } catch (e) {} a.camera.position.copy(c.position); a.camera.quaternion.copy(c.quaternion); a.camera.fov = c.fov; a.camera.aspect = c.aspect; a.camera.updateProjectionMatrix(); a.camera.updateMatrixWorld();
     try { a.cameraManager.controls.target.copy(controls.target); } catch (e) {}
     a.needsReset = true; try { a.stages.pathTracer && a.stages.pathTracer.enterInteractionMode(); } catch (e) {} a.wake(); }
   show(true); rt.tag.textContent = 'Live ray tracing';
@@ -2609,8 +2639,8 @@ function studyUI() {
   const el = $('#studyBox'); if (!el) return; const a = sunAngles(), hh = Math.floor(study.hour), mm = Math.round((study.hour - hh) * 60);
   el.querySelector('#stRead').textContent = (a.el > 0.5 ? 'Sun ' + a.el.toFixed(0) + '° up, bearing ' + a.az.toFixed(0) + '°' : 'Sun is down') + ' · ' + (hh % 12 || 12) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' am' : ' pm') + (study.mode === 'exact' ? ' on ' + study.date + ' at ' + study.lat.toFixed(2) + ', ' + study.lon.toFixed(2) : ' solar time');
   const xb = el.querySelector('#stExact'); if (xb) { xb.style.display = study.mode === 'exact' ? '' : 'none'; el.querySelector('#stSeason').closest('.field').style.visibility = study.mode === 'exact' ? 'hidden' : ''; }
-  el.querySelector('#stBody').style.display = study.on ? '' : 'none'; el.querySelector('#stOn').textContent = study.on ? 'Leave light study' : 'Start light study'; el.querySelector('#stOn').classList.toggle('btn-primary', !study.on);
-  el.querySelector('#stAB').textContent = study.A ? (study.showA ? 'Showing layout A · back to current' : 'Compare: show layout A') : 'Compare: show layout A'; el.querySelector('#stAB').disabled = !study.A;
+  el.querySelector('#stOn').title = study.on ? 'Leave the daylight view' : 'Look from inside by daylight only'; el.querySelector('#stOn').classList.toggle('on', study.on);
+  el.querySelector('#stAB').title = study.A && study.showA ? 'Showing layout A: back to the current one' : 'Compare: show layout A'; el.querySelector('#stAB').classList.toggle('on', !!study.showA); el.querySelector('#stAB').disabled = !study.A;
 }
 function setStudy(on) {
   if (on === study.on) return;
@@ -2619,8 +2649,8 @@ function setStudy(on) {
     { const ex = $('#expo'); if (ex) { ex.max = 16; ex.value = 7; } R.toneMappingExposure = 7; } // indoors by window light is far dimmer than outdoors, so the eye (and the exposure) opens up
     if (state.view !== 'persp') setView('persp', true);
     state.lights.studio.on = false; state.lights.sun.on = true; study.on = true; state.autoCut = true;
-    persp.fov = 68; persp.updateProjectionMatrix(); controls.minDistance = 0.05; const sp = SPOTS[study.spot]; standAt(sp[1], sp[2], sp[3], sp[4]);
-    syncLightUI(); applyLights(); toast('Light study: you are standing inside the room. Drag to look around.');
+    persp.fov = 68; persp.updateProjectionMatrix(); controls.minDistance = 0.05; { const cp = toP(persp.position); if (!(cp.x > 0 && cp.x < ROOM.w && cp.y > 0 && cp.y < ROOM.d && cp.z > 0 && cp.z < ROOM.h)) { const sp = SPOTS[study.spot] || SPOTS.hall; standAt(sp[1], sp[2], sp[3], sp[4]); } }
+    syncLightUI(); applyLights(); toast('Daylight view: inside the room by window light. Saved views in Focus take you to other spots.');
     rt.noLive = true; if (rt.on && rt.live) $('#tRay').click(); if (!rt.on) $('#tRay').click(); // the slower tracer: it is the one whose light I have checked
   } else {
     if (study.showA) studySwap(false);
@@ -2640,9 +2670,9 @@ function studySwap(showA) { // look at the same view with an earlier layout, wit
 function initStudy() {
   const f = $('#lightSeg') && $('#lightSeg').closest('.field'); if (!f) return;
   const opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${Array.isArray(v) ? v[0] : v}</option>`).join('');
-  f.insertAdjacentHTML('beforebegin', `<div class="field" id="studyBox"><label>Light study</label>
-    <div class="btnrow"><button class="btn btn-primary" id="stOn">Start light study</button></div>
-    <div id="stBody" style="display:none">
+  f.insertAdjacentHTML('beforebegin', `<div class="field" id="studyBox" style="display:none" data-hint="Every wall and the ceiling are in place, so the only daylight is what comes through the windows. Move things, then compare against layout A from the same view and time. The lightwell and the gap to the next house are drawn at estimated sizes.">
+    <div class="btnrow"><button class="btn btn-secondary" id="stOn" title="Look from inside by daylight only"><i class="ph ph-sun-horizon"></i></button><button class="btn btn-secondary" id="stMark" title="Keep the layout as it is now as A, to compare against later"><i class="ph ph-bookmark-simple"></i>A</button><button class="btn btn-secondary" id="stAB" disabled title="Compare: show layout A"><i class="ph ph-swap"></i></button></div>
+    <div id="stBody">
       <div class="field"><label for="stMode">Sun from</label><select class="input" id="stMode">${opt({ simple: 'An hour and a season', exact: 'A place, a date and a clock time' }, study.mode)}</select></div>
       <div id="stExact" style="display:none">
         <div class="kv c2"><div class="field"><label for="stLat">Latitude</label><input class="input" type="number" step="0.01" id="stLat" value="${study.lat}"></div><div class="field"><label for="stLon">Longitude</label><input class="input" type="number" step="0.01" id="stLon" value="${study.lon}"></div></div>
@@ -2654,10 +2684,7 @@ function initStudy() {
       <div class="kv c2"><div class="field"><label for="stSeason">Season</label><select class="input" id="stSeason">${opt({ summer: 'Midsummer', equinox: 'Spring / autumn', winter: 'Midwinter' }, study.season)}</select></div>
         <div class="field"><label for="stNorth">North is toward</label><select class="input" id="stNorth">${opt(NORTH_LABEL, study.north)}</select></div></div>
       <div class="field"><label for="stOut">Outside the windows</label><select class="input" id="stOut">${opt({ built: 'Lightwell and the next house', open: 'Open sky (brightest case)' }, study.outside)}</select></div>
-      <div class="field"><label for="stSpot">Stand</label><select class="input" id="stSpot">${opt(SPOTS, study.spot)}<option value="pick">Pick a spot on the floor…</option></select></div>
       <p class="note" id="stRead"></p>
-      <div class="btnrow"><button class="btn btn-secondary" id="stMark" title="Remember the layout as it is now, to compare against later">Keep this layout as A</button><button class="btn btn-secondary" id="stAB" disabled>Compare: show layout A</button></div>
-      <p class="note">Every wall and the ceiling are in place, so the only daylight is what comes through the windows. Move things, then compare against A from the same spot and time. The lightwell and the gap to the next house are drawn at estimated sizes.</p>
     </div></div>`);
   const q = id => $('#' + id), relight = () => { applyLights(); studyUI(); };
   q('stOn').addEventListener('click', () => setStudy(!study.on));
@@ -2673,7 +2700,6 @@ function initStudy() {
     if (!x.date && !isFinite(x.lat)) { toast('That photo carries no place or time. Many apps strip them when a picture is shared.'); return; } study.use(x); toast('Sun set from the photo' + (isFinite(x.lat) ? '' : ' (it had a time but no place)') + (x.date ? '' : ' (it had a place but no time)')); }; i.click(); });
   moments();
   q('stHour').addEventListener('input', e => { study.hour = +e.target.value; studySave(); relight(); }); q('stSeason').addEventListener('change', e => { study.season = e.target.value; relight(); }); q('stNorth').addEventListener('change', e => { study.north = e.target.value; relight(); }); q('stOut').addEventListener('change', e => { study.outside = e.target.value; relight(); });
-  q('stSpot').addEventListener('change', e => { if (e.target.value === 'pick') { study.pick = true; toast('Click the floor where you want to stand'); return; } study.spot = e.target.value; const sp = SPOTS[study.spot]; standAt(sp[1], sp[2], sp[3], sp[4]); });
   q('stMark').addEventListener('click', () => { study.A = clone(study.showA ? study.A : state.objects); toast('Layout A kept'); studyUI(); }); q('stAB').addEventListener('click', () => studySwap(!study.showA));
   stage.addEventListener('pointerdown', e => { if (!study.on || !study.pick) return; const p = planeHit(e, 0); study.pick = false; if (p) { e.stopPropagation(); e.preventDefault(); standAt(Math.max(4, Math.min(ROOM.w - 4, p.x)), Math.max(4, Math.min(ROOM.d - 4, p.y)), ROOM.w / 2, ROOM.d / 2); } }, true);
   studyUI();
@@ -2792,8 +2818,8 @@ function trunkUI() {
   const bd = $('#bDeck'); if (bd) bd.classList.toggle('on', cardIsOpen('deck'));
   if (cardIsOpen('deck')) { const P = cardP.deck, L = cardViewSync(P, dkPref);
     const term = (P.querySelector('.cfind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
-    const built = LIB.map((c, i) => hit(c.name) ? deckCard(c, i) : '').join('');
-    L.innerHTML = (built ? `<div class="dhead">Built in · ${LIB.filter(c => hit(c.name)).length}</div>` + built : '') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('') || '<p class="note" style="grid-column:1/-1">No card matches.</p>';
+    const part = isL => LIB.map((c, i) => hit(c.name) && (c.type === 'light') === isL ? deckCard(c, i) : '').join(''), cnt = isL => LIB.filter(c => hit(c.name) && (c.type === 'light') === isL).length, built = part(false), lit = part(true);
+    L.innerHTML = (built ? `<div class="dhead">Built in · ${cnt(false)}</div>` + built : '') + (lit ? `<div class="dhead">Lights · ${cnt(true)}</div>` + lit : '') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('') || '<p class="note" style="grid-column:1/-1">No card matches.</p>';
     if (!deckIO && 'IntersectionObserver' in window) deckIO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { deckIO.unobserve(e.target); deckQ.push(e.target); deckPump(); } }, { root: null, rootMargin: '80px' });
     L.querySelectorAll('[data-mi]').forEach(t => { if (!deckPics.has('m:' + t.dataset.mi)) { if (deckIO) deckIO.observe(t); else { deckQ.push(t); deckPump(); } } }); }
   if (cardIsOpen('trunk')) { const P = cardP.trunk, L = cardViewSync(P, trPref), o = sel(), n = o ? members(o).length : 0;
@@ -2916,6 +2942,9 @@ function initTheme() { // every control in the app drawn in the app's own colour
     #lightRows .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn { width: auto; padding: 0 4px; }
     #lightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i { opacity: .7; }
     #lightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
+    #vList .vrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-top: 4px; } #vList .vrow .input { padding: 3px 6px; font-size: 12px; }
+    #studyBox { border-left: 2px solid color-mix(in srgb, var(--color-accent, #9184d9) 40%, transparent); padding-left: 8px; margin-left: 6px; } #studyBox .btnrow .btn.on, .hbtn.on { color: var(--color-accent-300, #d2cefd); background: color-mix(in srgb, var(--color-accent, #9184d9) 18%, transparent); }
+    #dofBox .lhead { display: flex; align-items: center; }
     /* type icon on every card: a chip in the corner of the picture */
     .mtile .pic .ico { position: absolute; top: 4px; left: 4px; right: auto; bottom: auto; width: 20px; height: 20px; display: grid; place-items: center; font-size: 13px; opacity: 1; border-radius: 5px; color: var(--color-accent-200, #e7e5fe); background: color-mix(in srgb, var(--color-bg, #161826) 72%, transparent); border: 1px solid color-mix(in srgb, var(--color-accent, #9184d9) 45%, transparent); text-shadow: none; }
     .cardp .clist.list .mtile .pic .ico { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 18px; height: 18px; font-size: 12px; }
@@ -2966,7 +2995,11 @@ function rayFrame() {
     if (rt.built !== sceneRev || vis !== rt.vis) { rt.tag.textContent = 'Ray tracing · reading the room…'; rayBuild(vis); return; }
     const c = cam(); if (c !== rt.camObj) { rt.pt.setCamera(c); rt.camObj = c; }
     c.updateMatrixWorld(); const sig = c.matrixWorld.elements.map(v => v.toFixed(5)).join() + '|' + c.projectionMatrix.elements[0].toFixed(5) + '|' + c.projectionMatrix.elements[5].toFixed(5) + '|' + R.domElement.width + 'x' + R.domElement.height;
-    if (sig !== rt.camSig) { rt.camSig = sig; rt.pt.updateCamera(); rt.still = performance.now() + 220; }
+    const dd = cam_.dof, fd = dofFocus(c);
+    const dsig = dd.on ? [fd.toFixed(4), cam_.fstop(), dd.blades].join() : 'off';
+    if (sig !== rt.camSig || dsig !== rt.dofSig) { rt.camSig = sig; rt.dofSig = dsig; rt.pt.updateCamera();
+      for (const ptr of [rt.pt._pathTracer, rt.pt._lowResPathTracer]) { const pc = ptr && ptr.material && ptr.material.physicalCamera; if (!pc) continue; if (dd.on && fd > 0) { pc.bokehSize = c.getFocalLength() / cam_.fstop(); pc.focusDistance = fd; pc.apertureBlades = dd.blades; pc.apertureRotation = 0; pc.anamorphicRatio = 1; } else pc.bokehSize = 0; }
+      rt.still = performance.now() + 220; }
     if (performance.now() < rt.still) { rt.tag.textContent = 'Ray tracing · resumes when the view is still'; return; } // one pass per frame is speckle, so the normal view shows while the camera moves
     rt.pt.renderSample(); rt.tag.textContent = 'Ray tracing · ' + Math.floor(rt.pt.samples) + ' passes';
   } catch (e) { console.warn('Ray tracing stopped:', e); rt.on = false; $('#tRay').classList.remove('on'); rt.tag.style.display = 'none'; toast('Ray tracing stopped: ' + (e && e.message || e)); }
@@ -3012,6 +3045,7 @@ $('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
   });
   $('#lightRows').addEventListener('change', e => { if (e.target.dataset.lo) commit(); });
   $('#lightRows').addEventListener('click', e => { const ad = e.target.closest('[data-addl]'); if (ad) { const L = LIB.find(x => x.type === 'light' && x.kind === ad.dataset.addl); addFromLib(L, null); lightListUI(); return; }
+    if (e.target.closest('[data-sunset]')) { sunOpen = !sunOpen; const sb = $('#studyBox'); if (sb) sb.style.display = sunOpen ? '' : 'none'; lightListUI(); return; }
     const go = e.target.closest('[data-gol]'); if (go) { state.sel = { kind: 'object', id: go.dataset.gol }; renderAll(); frameSelection(); } });
   lightListUI();
 }
@@ -4213,8 +4247,8 @@ const HINTS = [
   ['#bDraw', 'Draw', '', 'Draw walls from above: click each corner in turn. Shift keeps it square. Double-click, Enter or Esc ends the run; clicking the first corner closes it.'],
   ['#tools [data-tool="curtain"]', 'Hang', 'C', 'Click the point the top of a curtain hangs from. Esc cancels.'],
   ['#bHook', 'Hookup', '', 'Turns hookups on and picks up the tool. Click a thing, click points on the way if you want them, click what it connects to, then Generate. Everything else connects to its nearest point by itself. The arrow chooses what shows and how runs go, and turns hookups off.'],
-  ['#views [data-view="persp"]', 'Free', '1', 'Look round freely: drag to turn, right-drag to slide, wheel to zoom.'],
-  ['#tFrame', 'Focus', 'F', 'Swing the camera round to frame what is selected, from the side where the least is in the way. Stays on and follows each new selection. The arrow has the lens and exposure.'],
+  ['#views [data-view="persp"]', 'Free', '1', 'Look round freely: drag to turn, right-drag to slide, wheel to zoom. The arrow has the camera: lens, exposure, depth of field.'],
+  ['#tFrame', 'Focus', 'F', 'Swing the camera round to frame what is selected, from the side where the least is in the way. Stays on and follows each new selection. The arrow keeps saved views: add one, name it, go back to it.'],
   ['#bFixed', 'Fixed', '5', 'A three-quarter view with no perspective. Drag to roll it.'],
   ['#bFlat', 'Flat', '2 3 4', 'Straight-on views with no perspective. The arrow picks the face: above, front, back, either side or underneath.'],
   ['#bHide', 'Hide', 'H', 'Hide what is selected, or show it again. The arrow chooses how much of the room shows.'],
@@ -4223,7 +4257,6 @@ const HINTS = [
   ['#tTex', 'Texture', '', 'Textures on or off, everywhere.'],
   ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
-  ['#bStudy', 'Study', '', 'Light study: where the sun falls for a place, a date and an hour, and what moving things does to it.'],
 ];
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
 function initBar() {
@@ -4262,7 +4295,33 @@ function initBar() {
   const snapPop = pop('snapPop', 'Snap', [q('#snapStep') && q('#snapStep').closest('.kv')]);
   const cutPop = pop('cutPop', 'Cut', [fieldOf('#cutH')]);
   const lens = html('<div class="field"><label for="lens">Lens <span id="lensV" class="mono"></span></label><input type="range" id="lens" min="18" max="80" step="1"><p class="note">A low number is a long lens: flatter, closer. A high number is a wide lens: more of the room, more stretch at the edges.</p></div>');
-  const focusPop = pop('focusPop', 'Focus', [lens]);
+  const dof = html(`<div class="field" id="dofBox" data-hint="Depth of field is worked out by the ray tracer: turn on Ray to see it. Focus on what is centred follows the point the camera turns round; on the selection follows what is picked.">
+      <div class="lhead"><label class="chk"><input type="checkbox" id="dofOn">Depth of field</label></div>
+      <div class="kv c2"><div class="field"><label for="dofF">Aperture <span id="dofFv" class="mono"></span></label><input type="range" id="dofF" min="0" max="8" step="1"></div>
+      <div class="field"><label for="dofBl">Blades</label><select class="input" id="dofBl"><option value="0">Round</option><option value="5">5</option><option value="6">6</option><option value="8">8</option></select></div></div>
+      <div class="kv c2"><div class="field"><label for="dofOnTo">Focus on</label><select class="input" id="dofOnTo"><option value="centre">What is centred</option><option value="sel">The selection</option><option value="dist">A distance</option></select></div>
+      <div class="field"><label for="dofD">Distance (in)</label><input class="input" type="number" id="dofD" min="2" step="1"></div></div></div>`);
+  const freePop = pop('freePop', 'Camera', [lens, fieldOf('#expo'), dof]);
+  const views = html('<div class="field" id="viewsBox"><div class="lhead"><label>Saved views</label><span class="spacer"></span><button class="hbtn" id="vAdd" title="Keep the view as it is now"><i class="ph ph-plus"></i></button></div><div id="vList"></div></div>');
+  const focusPop = pop('focusPop', 'Focus', [views]);
+  { // depth of field: f-stops, fed to the ray tracer's camera
+    const STOPS = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22]; cam_.dof = Object.assign({ on: false, stop: 2, blades: 0, to: 'centre', dist: 60 }, ui.dof || {});
+    const sync = () => { const d = cam_.dof; q('#dofOn').checked = d.on; q('#dofF').value = d.stop; q('#dofFv').textContent = '· f/' + STOPS[d.stop]; q('#dofBl').value = d.blades; q('#dofOnTo').value = d.to; q('#dofD').value = d.dist; q('#dofD').disabled = d.to !== 'dist'; dof.querySelectorAll('.kv').forEach(k => { k.style.opacity = d.on ? '' : '.45'; }); };
+    cam_.fstop = () => STOPS[cam_.dof.stop] || 2.8; sync();
+    dof.addEventListener('input', e => { const d = cam_.dof, t = e.target; if (t.id === 'dofOn') d.on = t.checked; else if (t.id === 'dofF') d.stop = +t.value; else if (t.id === 'dofBl') d.blades = +t.value; else if (t.id === 'dofOnTo') d.to = t.value; else if (t.id === 'dofD') d.dist = Math.max(2, +t.value || 60); ui.dof = d; uiSave(); sync(); cam_.dirty = true; if (d.on && !rt.on) toast('Depth of field shows in the ray-traced view: turn on Ray'); rt.dofSig = null; rz.camSig = ''; });
+  }
+  { // saved views: keep the view, name it, go back to it. The old standing spots are the first ones.
+    const seed = () => { if (Array.isArray(state.views)) return; state.views = Object.values(SPOTS).map(([name, x, y, lx, ly]) => { const from = toW(x, y, 64), to = toW(lx, ly, 56), dir = to.clone().sub(from).normalize(), t = from.clone().addScaledVector(dir, 0.35); return { name, view: 'persp', pos: from.toArray(), tgt: t.toArray(), fov: 68 }; }); };
+    const list = () => { seed(); q('#vList').innerHTML = state.views.length ? state.views.map((v, i) => `<div class="vrow" data-vi="${i}"><button class="hbtn" data-vgo title="Go there"><i class="ph ${v.view === 'persp' ? 'ph-eye' : 'ph-cube'}"></i></button><input class="input" data-vname value="${esc(v.name)}" title="Rename"><button class="hbtn" data-vdel title="Forget this view"><i class="ph ph-x"></i></button></div>`).join('') : '<p class="note" style="opacity:.5">None yet</p>'; };
+    cam_.viewsUI = list;
+    q('#vAdd').addEventListener('click', () => { seed(); const c = cam(); state.views.push({ name: (sel() ? sel().name : 'View') + ' ' + (state.views.length + 1), view: state.view, pos: c.position.toArray(), tgt: controls.target.toArray(), fov: persp.fov, zoom: c.zoom }); commit(); list(); const ins = q('#vList').querySelectorAll('[data-vname]'); const last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); } });
+    views.addEventListener('click', e => { const r = e.target.closest('[data-vi]'); if (!r) return; const v = state.views[+r.dataset.vi];
+      if (e.target.closest('[data-vdel]')) { state.views.splice(+r.dataset.vi, 1); commit(); list(); return; }
+      if (e.target.closest('[data-vgo]')) goView(v); });
+    views.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.vname !== undefined) e.target.blur(); });
+    views.addEventListener('change', e => { const r = e.target.closest('[data-vi]'); if (r && e.target.dataset.vname !== undefined) { state.views[+r.dataset.vi].name = e.target.value.trim() || 'View'; commit(); } });
+    list();
+  }
   const setLens = v => { persp.fov = v; persp.updateProjectionMatrix(); q('#lens').value = v; q('#lensV').textContent = '· ' + Math.round(v) + '°'; };
   setLens(isFinite(ui.fov) ? ui.fov : persp.fov); q('#lens').addEventListener('input', e => { setLens(+e.target.value); ui.fov = +e.target.value; uiSave(); });
   const faces = html('<div class="pgrid">' + ['plan', 'back', 'side', 'under', 'front', 'left'].map(v => `<button class="btn btn-secondary" data-view="${v}"></button>`).join('') + '</div>');
@@ -4273,8 +4332,7 @@ function initBar() {
   const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
   const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
   const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg')]);
-  const lightPop = pop('lightPop', 'Light', [q('#lightRows')]); q('#focusPop .tpb').appendChild(fieldOf('#expo'));
-  const studyPop = pop('studyPop', 'Study', [q('#studyBox')]);
+  const lightPop = pop('lightPop', 'Light', [q('#lightRows'), q('#studyBox')]);
   const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
@@ -4286,8 +4344,8 @@ function initBar() {
   const bFixed = mk('bFixed', 'ph-cube'); bFixed.dataset.view = 'iso';
   const bFlat = mk('bFlat', 'ph-square'); bFlat.addEventListener('click', e => { e.stopPropagation(); setView(lastFlat); });
   const bHide = mk('bHide', 'ph-eye-slash'); bHide.addEventListener('click', e => { e.stopPropagation(); if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } else uiPopToggle(hidePop, bHide); });
-  const bStyle = mk('bStyle', 'ph-palette'), bLight = mk('bLight', 'ph-lightbulb'), bStudy = mk('bStudy', 'ph-sun-horizon');
-  for (const [b, d] of [[bStyle, stylePop], [bLight, lightPop], [bStudy, studyPop]]) b.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(d, b); });
+  const bStyle = mk('bStyle', 'ph-palette'), bLight = mk('bLight', 'ph-lightbulb');
+  for (const [b, d] of [[bStyle, stylePop], [bLight, lightPop]]) b.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(d, b); });
   const T = x => q('#tools [data-tool="' + x + '"]'), free = q('#views [data-view="persp"]');
   ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
   const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
@@ -4299,8 +4357,8 @@ function initBar() {
   shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
   const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo')];
   const tool = [bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
-  const show = [free, q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
-  const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray'), bStudy];
+  const show = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
+  const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
   zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Show', 'views', show), sep(), G('See', 'seeG', see), html('<div class="spacer"></div>'));
   // the trunk and the deck are also one click from the hierarchy
