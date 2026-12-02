@@ -1567,13 +1567,14 @@ function applyLights() {
 }
 let sunOpen = false;
 function lightListUI() {
-  const box = $('#lightRows'), ae = document.activeElement; if (!box || ae && box.contains(ae) && ae.type === 'range') return;
-  const room = [['studio', 'Studio', 'ph-sun-dim'], ['lamp', 'Ceiling light', 'ph-lamp-pendant'], ['sun', 'Sunlight', 'ph-sun']];
+  const box = $('#lightRows'), sbox = $('#sunRows'), ae = document.activeElement; if (!box || ae && ae.type === 'range' && (box.contains(ae) || sbox && sbox.contains(ae))) return;
   const row = (ic, name, on, col, k, max, attrs, extra) => `<div class="lrow"><i class="ph ${ic}"></i><label class="chk" title="On or off"><input type="checkbox" ${attrs('on')}${on ? ' checked' : ''}><span>${esc(name)}</span></label><input type="color" ${attrs('color')} value="${col}" title="Colour"><input type="range" ${attrs('k')} min="0" max="${max}" step="0.05" value="${k}" title="Strength">${extra || ''}</div>`;
+  const roomRow = ([k, nm, ic]) => row(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`);
   const placed = state.objects.filter(o => o.type === 'light');
-  box.innerHTML = '<div class="lhead"><label>Lights</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
-    + room.map(([k, nm, ic]) => row(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`, k === 'sun' ? `<button class="hbtn${sunOpen ? ' on' : ''}" data-sunset title="Sun: place, date, time, north, and looking from inside"><i class="ph ph-caret-${sunOpen ? 'up' : 'down'}"></i></button>` : '')).join('')
+  box.innerHTML = '<div class="lhead"><label>Add</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
+    + roomRow(['lamp', 'Ceiling light', 'ph-lamp-pendant'])
     + placed.map(o => row((LIB.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('');
+  if (sbox) sbox.innerHTML = '<div class="lhead"><label>Sun</label></div>' + roomRow(['sun', 'Sunlight', 'ph-sun']) + roomRow(['studio', 'Studio fill', 'ph-sun-dim']);
 }
 function syncLightUI() { lightListUI(); return;
   for (const k in state.lights) for (const f of ['on', 'color', 'k']) { const el = document.querySelector(`#lightRows [data-l="${k}"][data-f="${f}"]`); if (!el) continue; if (f === 'on') el.checked = state.lights[k].on; else el.value = state.lights[k][f]; }
@@ -2026,7 +2027,7 @@ function renderTree() {
   folder('f-shell', 'ph-wall', 'Shell', 'shell', kids('shell').map(n => row(2, n.id, n.id.startsWith('walls') ? 'ph-wall' : 'ph-cube-transparent', esc(n.name), '', { eye: !h[n.id], selected: isSel('shell', n.id), kind: 'shell', dim: !!h['f-shell'] })));
   folder('f-fix', 'ph-plug', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })));
   const objRow = (o, depth, dim) => {
-    const pk = 'p:' + o.id, expanded = !cl[pk], hasParts = objGroups.has(o.id);
+    const pk = 'p:' + o.id, expanded = !!cl[pk], hasParts = objGroups.has(o.id);
     let r = row(depth, o.id, ICON[o.type], esc(o.name), '', { caret: hasParts ? !expanded : undefined, eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id) && !state.partSel, kind: 'object', dim: !!h['f-obj'] || dim, box: 'out' });
     if (expanded && hasParts) for (const pn of objPartNames(o)) {
       const psel = state.partSel && state.partSel.id === o.id && (state.partSel.name === pn || (state.partSel.names && state.partSel.names.includes(pn)));
@@ -3037,9 +3038,9 @@ function initTheme() { // every control in the app drawn in the app's own colour
     .cardp .cpsub { font-size: 11px; opacity: .5; } .cardp .cpbar { display: flex; gap: 6px; margin: 0 0 8px; } .cardp .cpbar .input { flex: 1; min-width: 0; }
     .cardp .cshow { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; } .cardp .cfoot { display: flex; gap: 6px; margin-top: 10px; }
     #dkPanel { width: 440px; } #dkPanel .clist { max-height: 62vh; }
-    #lightRows .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn { width: auto; padding: 0 4px; }
-    #lightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i { opacity: .7; }
-    #lightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
+    :is(#lightRows, #sunRows) .lhead { display: flex; align-items: center; gap: 2px; } :is(#lightRows, #sunRows) .lhead .hbtn { width: auto; padding: 0 4px; }
+    :is(#lightRows, #sunRows) .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } :is(#lightRows, #sunRows) .lrow > i { opacity: .7; }
+    :is(#lightRows, #sunRows) .lrow .chk { min-width: 0; } :is(#lightRows, #sunRows) .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :is(#lightRows, #sunRows) input[type=color] { width: 26px; height: 22px; min-height: 0; }
     #vList .vrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-top: 4px; } #vList .vrow .input { padding: 3px 6px; font-size: 12px; }
     #studyBox { border-left: 2px solid color-mix(in srgb, var(--color-accent, #9184d9) 40%, transparent); padding-left: 8px; margin-left: 6px; } #studyBox .btnrow .btn.on, .hbtn.on { color: var(--color-accent-300, #d2cefd); background: color-mix(in srgb, var(--color-accent, #9184d9) 18%, transparent); }
     #dofBox .lhead { display: flex; align-items: center; }
@@ -3133,14 +3134,15 @@ $('#viewMode').addEventListener('change', e => setViewMode(e.target.value));
 $('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
 { // one list of every light: the room's own three, then each light you placed; add more with the buttons
   const host = $('#lightSeg').closest('.field') || $('#lightSeg'); host.style.display = 'none';
-  host.insertAdjacentHTML('afterend', '<div class="field" id="lightRows"></div>');
-  $('#lightRows').addEventListener('input', e => {
+  host.insertAdjacentHTML('afterend', '<div class="field" id="lightRows"></div><div class="field" id="sunRows"></div>');
+  const lrIn = e => {
     const l = e.target.dataset.l, f = e.target.dataset.f, id = e.target.dataset.lo;
     if (id) { const o = state.objects.find(q => q.id === id); if (!o) return; o[f] = f === 'lon' ? e.target.checked : f === 'lk' ? +e.target.value : e.target.value; lightSync(o); if (sel() === o) renderInspector(); return; }
     if (!l || !state.lights[l]) return;
     state.lights[l][f] = f === 'on' ? e.target.checked : f === 'k' ? parseFloat(e.target.value) : e.target.value;
     applyLights();
-  });
+  };
+  for (const id of ['#lightRows', '#sunRows']) $(id).addEventListener('input', lrIn);
   $('#lightRows').addEventListener('change', e => { if (e.target.dataset.lo) commit(); });
   $('#lightRows').addEventListener('click', e => { const ad = e.target.closest('[data-addl]'); if (ad) { const L = LIB.find(x => x.type === 'light' && x.kind === ad.dataset.addl); addFromLib(L, null); lightListUI(); return; }
     if (e.target.closest('[data-sunset]')) { sunOpen = !sunOpen; const sb = $('#studyBox'); if (sb) sb.style.display = sunOpen ? '' : 'none'; lightListUI(); return; }
@@ -4351,12 +4353,11 @@ const HINTS = [
   ['#bFlat', 'Flat', '2 3 4', 'Straight-on views with no perspective. The arrow picks the face: above, front, back, either side or underneath.'],
   ['#bHide', 'Hide', 'H', 'Hide what is selected, or show it again. The arrow chooses how much of the room shows.'],
   ['#tCut', 'Cut', '', 'Walls between you and the room fold away. The arrow sets a section cut height.'],
-  ['#bStyle', 'Style', '', 'How the room is drawn: realistic, blueprint, architectural or technical.'],
+  ['#bStyle', 'Style', '', 'How the room is drawn: realistic, blueprint, architectural or technical. Its options hold Ray, Textures and the Sun.'],
   ['#tTex', 'Texture', '', 'Textures on or off, everywhere.'],
-  ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
+  ['#bLight', 'Light', '', 'The light fixtures in the room: switch, colour, strength. Add bulbs and spots and move them like anything else. The sun is under Style.'],
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
   ['#bComm', 'Comm', '', 'Chat with a local LLM. Pick a model from the router, load it, and talk. Models run on your GPU via llama-server.'],
-  ['#bEnv', 'Environment', '', 'The sun: its position, the time of day, north direction. Controls the natural light coming into the room.'],
   ['#bRefresh', 'Refresh', '', 'Reload the editor. Use this after code changes to pick up the new version without leaving the page.'],
 ];
 /* Comm chat message styles */
@@ -4553,12 +4554,14 @@ function initBar() {
   const flatPop = pop('flatPop', 'Flat', [faces]);
   const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
   const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
-  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg'),
-    html('<div class="field" style="margin-top:6px"><label>Render</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>'),
-    q('#tTex') && q('#tTex').closest('label') || html('<label class="chk"><input type="checkbox" id="tTexCb" checked>Textures</label>')]);
-  const envPop = pop('envPop', 'Environment', [q('#studyBox')]);
-  const lightPop = pop('lightPop', 'Light', [q('#lightRows')]);
-  // rayPop content merged into stylePop above
+  const styBtns = html('<div class="btnrow stybtns"></div>'); styBtns.append(...[q('#tRay'), q('#tTex')].filter(Boolean));
+  { const st = document.createElement('style'); st.textContent = '.stybtns .tb { width: auto; padding: 0 10px; flex: 1; justify-content: center; } .stybtns .tb .tl { display: inline; }'; document.head.appendChild(st); }
+  { const sb = q('#studyBox'); if (sb) sb.style.display = ''; }
+  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg'), styBtns,
+    html('<div class="field"><label>Ray method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>'),
+    q('#sunRows'), q('#studyBox')]);
+  const lightPop = pop('lightPop', 'Fixtures', [q('#lightRows')]);
+  // rayPop merged into stylePop
   const commPop = pop('commPop', 'Comm', [commPanel()]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
@@ -4576,7 +4579,6 @@ function initBar() {
   ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
   const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
   const bComm = mk('bComm', 'ph-chats-teardrop'); bComm.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(commPop, bComm); });
-  const bEnv = mk('bEnv', 'ph-sun'); bEnv.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(envPop, bEnv); });
   const sel_ = T('select'), meas = T('measure'), cur = T('curtain');
   const G = (label, id, els) => { let g = document.getElementById(id); if (!g) { g = document.createElement('div'); g.id = id; } g.className = 'grp bg'; const lab = document.createElement('span'); lab.className = 'bgl'; lab.textContent = label; const row = document.createElement('div'); row.className = 'bgrow'; row.append(...els.filter(Boolean)); g.replaceChildren(lab, row); return g; };
   const sep = () => html('<div class="sep"></div>');
@@ -4586,10 +4588,10 @@ function initBar() {
   const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
   const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo'), bRefresh];
   const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt'), bLight, caret(bLight, opens(lightPop), 'Light')];
-  const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
-  const render = [bStyle, caret(bStyle, opens(stylePop), 'Style'), q('#tRay'), bEnv, caret(bEnv, opens(envPop), 'Environment')];
+  const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut'), bStyle, caret(bStyle, opens(stylePop), 'Style')];
+  // See group eliminated — Style+Tex+Ray folded into Look, Light into Tool
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
-  zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Look', 'views', look), sep(), G('Render', 'seeG', render), html('<div class="spacer"></div>'));
+  zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Look', 'views', look), html('<div class="spacer"></div>'));
   // the trunk and the deck are also one click from the hierarchy
   { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
   // a narrow window: each group folds to its name, and opens as a row under the bar
@@ -4599,6 +4601,7 @@ function initBar() {
   document.addEventListener('pointerdown', e => { if (top.classList.contains('narrow') && !e.target.closest('.bg, .tpop, #hudPanel, .cardp')) zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open')); }, true);
   new ResizeObserver(fit).observe(top); barFit = fit;
   hintsApply(); setView(state.view, true); setTool(state.tool); fit();
+  { const rl = q('#tRay .tl'); if (rl) rl.textContent = 'Ray'; }
   top.style.opacity = ''; // reveal — the HTML starts hidden to avoid flashing the old toolbar
 }
 function initTip() {
