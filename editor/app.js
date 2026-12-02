@@ -1194,7 +1194,13 @@ function matTarget(create) {
   return null;
 }
 const curPart = () => state.partSel && state.sel?.kind === 'object' && state.partSel.id === state.sel.id ? state.partSel.name : null;
-function matSpec(o) { const pn = curPart(); if (pn) { if (!o.parts) o.parts = {}; return o.parts[pn] || (o.parts[pn] = {}); } return o.mat || (o.mat = {}); }
+const curParts = () => state.partSel && state.sel?.kind === 'object' && state.partSel.id === state.sel.id && state.partSel.names ? state.partSel.names : null;
+function matSpec(o) {
+  const pns = curParts(), pn = curPart();
+  if (pns && pns.length > 1) { if (!o.parts) o.parts = {}; const first = o.parts[pns[0]] || (o.parts[pns[0]] = {}); return new Proxy(first, { set(t, k, v) { for (const n of pns) { if (!o.parts[n]) o.parts[n] = {}; o.parts[n][k] = v; } return true; } }); }
+  if (pn) { if (!o.parts) o.parts = {}; return o.parts[pn] || (o.parts[pn] = {}); }
+  return o.mat || (o.mat = {});
+}
 function setTexFromFile(file) { // shrink the picture, keep it with the layout, and tile it on the selected object or piece
   if (!matTarget(false)) { toast('Select an object or a wall first, then add the image'); return; }
   const rd = new FileReader();
@@ -1799,7 +1805,15 @@ stage.addEventListener('pointerdown', e => {
   if (tabDown) { // Tab-click picks one piece of an object, for its own material
     const h0 = ray.intersectObjects(objRoot.children, true).find(h => h.object.isMesh && shown(h.object));
     let gg = h0 && h0.object; while (gg && !gg.userData.objId) gg = gg.parent;
-    if (gg) { state.sel = { kind: 'object', id: gg.userData.objId }; state.partSel = { id: gg.userData.objId, name: pkey(state.objects.find(q => q.id === gg.userData.objId), h0.object.name) }; renderAll(); }
+    if (gg) { const oid = gg.userData.objId, pn = pkey(state.objects.find(q => q.id === oid), h0.object.name);
+      state.sel = { kind: 'object', id: oid };
+      if (state.partSel && state.partSel.id === oid) {
+        if (!state.partSel.names) state.partSel.names = [state.partSel.name];
+        const idx = state.partSel.names.indexOf(pn);
+        if (idx >= 0) state.partSel.names.splice(idx, 1); else state.partSel.names.push(pn);
+        state.partSel.name = state.partSel.names[state.partSel.names.length - 1] || pn;
+      } else { state.partSel = { id: oid, name: pn }; }
+      renderAll(); }
     e.stopPropagation(); return;
   }
   const o = sel();
@@ -1916,7 +1930,7 @@ stage.onBeforeRender = () => {
   const pn = curPart();
   if (pn && g) {
     if (!partBox) { partBox = new THREE.Box3Helper(new THREE.Box3(), ACC_L); partBox.material.depthTest = false; partBox.renderOrder = 11; overlay.add(partBox); }
-    partBox.box.makeEmpty(); g.updateWorldMatrix(true, true); g.traverse(m => { if (m.isMesh && (pkey(o, m.name) === pn || m.name === pn)) partBox.box.expandByObject(m); });
+    partBox.box.makeEmpty(); g.updateWorldMatrix(true, true); const pns = curParts(); g.traverse(m => { if (!m.isMesh) return; const mn = pkey(o, m.name); if (mn === pn || m.name === pn || (pns && pns.includes(mn))) partBox.box.expandByObject(m); });
     partBox.visible = !partBox.box.isEmpty();
   } else if (partBox) partBox.visible = false;
   if (state.sel && (state.sel.kind === 'shell' || state.sel.kind === 'fixture')) {
@@ -1993,6 +2007,12 @@ function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kin
   </div>`;
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function objPartNames(o) {
+  const g = objGroups.get(o.id); if (!g) return [];
+  const names = [], seen = new Set();
+  g.traverse(m => { if (!m.isMesh) return; let n = pkey(o, m.name); if (!seen.has(n)) { seen.add(n); names.push(n); } });
+  return names;
+}
 function renderTree() {
   const S = state.sel, h = state.hidden, cl = state.collapsed;
   const isSel = (k, id) => S && S.kind === k && S.id === id;
@@ -2005,7 +2025,15 @@ function renderTree() {
   const kids = k => [...nodes.values()].filter(n => n.kind === k);
   folder('f-shell', 'ph-wall', 'Shell', 'shell', kids('shell').map(n => row(2, n.id, n.id.startsWith('walls') ? 'ph-wall' : 'ph-cube-transparent', esc(n.name), '', { eye: !h[n.id], selected: isSel('shell', n.id), kind: 'shell', dim: !!h['f-shell'] })));
   folder('f-fix', 'ph-plug', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })));
-  const objRow = (o, depth, dim) => row(depth, o.id, ICON[o.type], esc(o.name), '', { eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id), kind: 'object', dim: !!h['f-obj'] || dim, box: 'out' });
+  const objRow = (o, depth, dim) => {
+    const pk = 'p:' + o.id, expanded = !cl[pk], hasParts = objGroups.has(o.id);
+    let r = row(depth, o.id, ICON[o.type], esc(o.name), '', { caret: hasParts ? !expanded : undefined, eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id) && !state.partSel, kind: 'object', dim: !!h['f-obj'] || dim, box: 'out' });
+    if (expanded && hasParts) for (const pn of objPartNames(o)) {
+      const psel = state.partSel && state.partSel.id === o.id && (state.partSel.name === pn || (state.partSel.names && state.partSel.names.includes(pn)));
+      r += '<div class="tr' + (psel ? ' sel' : '') + (dim ? ' dim' : '') + '" data-id="' + esc(o.id + '::' + pn) + '" data-kind="part" style="padding-left:' + (4 + (depth + 1) * 14) + 'px"><span class="x ghost"></span><i class="ph ph-puzzle-piece" style="font-size:11px;opacity:.55"></i><span class="nm" style="font-size:11px;opacity:.8">' + esc(pn.replace(/_/g, ' ')) + '</span></div>';
+    }
+    return r;
+  };
   const seenGroups = new Set(), objItems = [];
   const groupRows = (path, depth, dim) => {
     const gid = 'grp:' + path, all = state.objects.filter(m => inGroup(m, path)), direct = all.filter(m => m.group === path), off = dim || !!h[gid];
@@ -2036,12 +2064,23 @@ TREE.addEventListener('click', e => {
     if (list.some(o => o.locked)) { toast('Unlock it first'); return; } if (act === 'box') trunkStash(list); else carryStart(list); return; }
   if (act === 'focus') { // select it, then frame it
     if (kind === 'group') { const path = id.slice(4), first = state.objects.find(o => o.group === path) || state.objects.find(o => inGroup(o, path)); if (!first) return; state.groupMove = path.includes(SEP) ? 'inner' : true; state.sel = { kind: 'object', id: first.id }; }
+    else if (kind === 'part') {
+      const sep = id.indexOf('::'), oid = id.slice(0, sep), pname = id.slice(sep + 2);
+      state.sel = { kind: 'object', id: oid };
+      if (tabDown && state.partSel && state.partSel.id === oid) {
+        if (!state.partSel.names) state.partSel.names = [state.partSel.name];
+        const idx = state.partSel.names.indexOf(pname);
+        if (idx >= 0) state.partSel.names.splice(idx, 1); else state.partSel.names.push(pname);
+        state.partSel.name = state.partSel.names[state.partSel.names.length - 1] || pname;
+      } else { state.partSel = { id: oid, name: pname }; }
+    }
     else { state.sel = { kind, id }; if (kind === 'object') state.partSel = null; }
     if (state.hidden[id]) { state.hidden[id] = false; applyVisibility(); commit(); }
     rebuildMeasures(); applyVisibility(); renderAll(); frameSelection(); return;
   }
   if (act === 'car' && kind === 'folder') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
   if (kind === 'group' && act === 'car') { state.collapsed[id] = !state.collapsed[id]; renderTree(); return; }
+  if (kind === 'object' && act === 'car') { const pk = 'p:' + id; state.collapsed[pk] = !state.collapsed[pk]; renderTree(); return; }
   if (kind === 'group' && !act) { // a group row selects the group through its first piece
     const path = id.slice(4), first = state.objects.find(o => o.group === path) || state.objects.find(o => inGroup(o, path));
     if (first) { state.groupMove = path.includes(SEP) ? 'inner' : true; state.sel = { kind: 'object', id: first.id }; rebuildMeasures(); applyVisibility(); renderAll(); }
@@ -2252,7 +2291,7 @@ function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the 
   const opt = (v, t, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`;
   const rng = (k, lab, v, title) => `<div class="field"><label for="i_${k}">${lab}</label><input type="range" id="i_${k}" data-k="${k}" min="0" max="1" step="0.05" value="${v}" title="${title}"></div>`;
   return `<div class="sec"><div class="sec-h"><i class="ph ph-paint-bucket"></i>Material · ${!o ? 'this surface' : pn ? 'one piece' : 'whole object'}</div>
-    ${!o ? '' : pn ? `<p class="note keep">Piece: <b>${esc(label)}</b> (every piece with that name on this object).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece.</p>'}
+    ${!o ? '' : pn ? `<p class="note keep">${(() => { const pns = curParts(); return pns && pns.length > 1 ? 'Pieces: <b>' + pns.map(n => esc(n.replace(/_/g, ' '))).join('</b>, <b>') + '</b>' : 'Piece: <b>' + esc(label) + '</b>'; })() } (Tab-click more to style them together).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece, or click its name in the hierarchy.</p>'}
     <div class="kv c2"><div class="field"><label for="i_m_preset">Preset</label><select class="input" id="i_m_preset" data-k="m_preset">${opt('', 'As built', sp.preset || '')}${Object.entries(MAT_PRESETS).map(([k, P]) => opt(k, P.label, sp.preset || '')).join('')}</select></div>
       <div class="field"><label for="i_m_color">${!o ? 'Colour' : pn ? 'Piece colour' : 'Tint all pieces'}</label><input class="input" type="color" id="i_m_color" data-k="m_color" value="${sp.color || '#cccccc'}"></div></div>
     <div class="kv c2">${rng('m_gloss', 'Gloss', sp.gloss ?? 0.4, 'Matte to glossy')}${rng('m_dirt', 'Dirt', sp.dirt ?? 0, 'Clean to grimy')}</div>
