@@ -2129,8 +2129,8 @@ function renderInspector(live) {
     const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
       <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size. A 3D model card keeps the height and takes the model's proportions.</p>`;
-    h = `<div class="sec"><div class="sec-h"><i class="ph ph-cards"></i>Card<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
-      <input class="input cardname" id="i_name" data-k="name" aria-label="Name" value="${esc(o.name)}">
+    h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type] || 'ph-cube'}"></i>Details<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
+      <div class="field"><label for="i_name">Name</label><input class="input cardname" id="i_name" data-k="name" aria-label="Name" value="${esc(o.name)}"></div>
       <div class="btnrow"><button class="btn btn-secondary" data-a="dup" title="Ctrl D"><i class="ph ph-copy"></i>Duplicate</button>
         <button class="btn btn-secondary" data-a="lock"><i class="ph ${o.locked ? 'ph-lock-simple-open' : 'ph-lock-simple'}"></i>${o.locked ? 'Unlock' : 'Lock'}</button>
         <button class="btn btn-secondary" data-a="del" title="Delete"><i class="ph ph-trash"></i>Delete</button></div></div>
@@ -2146,8 +2146,9 @@ function renderInspector(live) {
         ${o.z > 0 ? '<button class="btn btn-secondary" data-a="floor"><i class="ph ph-arrow-line-down"></i>Drop to floor</button>' : ''}
         <button class="btn btn-secondary" data-a="wall" title="Slide backwards until it meets a wall or object"><i class="ph ph-arrow-line-up"></i>Back to wall</button>
         ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}</div></div>
-      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>Type · ${typeName}</div>${sub('Dimensions', dims)}${sub('Controls', ctl)}${sub('Swap', swap)}</div>`
-      + hookPanel() + matPanel(o).replace('</div>', `</div><div class="field"><label for="i_color">Base color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div>`) + detailPanel();
+      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${typeName}</div>${sub('Footprint', dims)}${ctl.trim() ? sub('', ctl) : ''}${sub('Swap', swap)}</div>`
+      + hookPanel() + matPanel(o).replace('</div>', `</div><div class="field"><label for="i_color">Base color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div>
+      <div class="btnrow"><button class="btn btn-secondary" data-a="matcopy" title="Copy material settings"><i class="ph ph-copy"></i>Copy</button><button class="btn btn-secondary" data-a="matpaste" title="Paste material"><i class="ph ph-clipboard-text"></i>Paste</button><button class="btn btn-secondary" data-a="matreset" title="Reset to default"><i class="ph ph-arrow-counter-clockwise"></i>Reset</button></div>`) + detailPanel();
   } else if (S.kind === 'shell' || S.kind === 'fixture') {
     const n = nodes.get(S.id), b = new THREE.Box3().setFromObject(n.obj), sz = b.getSize(new THREE.Vector3());
     h = `<div class="sec"><div class="sec-h"><i class="ph ph-cube-transparent"></i>${S.kind === 'shell' ? 'Room shell' : 'Fixture'} · measured</div>
@@ -2363,6 +2364,9 @@ INS.addEventListener('click', e => {
   else if (a === 'repClear' && o) clearRep(o);
   else if ((a === 'repTurn' || a === 'repUp') && o && modelTpl.has(o.rep)) { if (a === 'repTurn') o.repRot = ((o.repRot || 0) + 90) % 360; else o.repUp = ((o.repUp || 0) + 1) % 3; fitRep(o, modelTpl.get(o.rep)); syncObj(o); commit(); renderAll(); }
   else if (a === 'modelup' && o) { o.up = ((o.up || 0) + 1) % 3; const t = o.h; o.h = o.d; o.d = t; syncObj(o); commit(); renderAll(); }
+  else if (a === 'matcopy' && o) { state._matClip = { color: o.color, mat: o.mat ? JSON.parse(JSON.stringify(o.mat)) : null, parts: o.parts ? JSON.parse(JSON.stringify(o.parts)) : null }; toast('Material copied'); }
+  else if (a === 'matpaste' && o && state._matClip) { const c = state._matClip; if (c.color) o.color = c.color; if (c.mat) o.mat = JSON.parse(JSON.stringify(c.mat)); if (c.parts) o.parts = JSON.parse(JSON.stringify(c.parts)); syncObj(o); commit(); renderInspector(); toast('Material pasted'); }
+  else if (a === 'matreset' && o) { delete o.color; delete o.mat; delete o.parts; syncObj(o); commit(); renderInspector(); toast('Material reset'); }
   else if (a === 'matclear' && !o) { const id = state.sel && state.sel.id; if (id && state.shellMats[id]) { delete state.shellMats[id]; applyNodeMat(id); commit(); renderInspector(); } }
   else if (a === 'matclear') { const pn = curPart(); if (pn) { if (o.parts) { delete o.parts[pn]; if (!Object.keys(o.parts).length) delete o.parts; } } else delete o.mat; syncObj(o); commit(); renderAll(); }
   else if (a === 'partclear') { state.partSel = null; renderAll(); }
@@ -2813,7 +2817,7 @@ function looseThumb(items) {
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
 function trunkStash(list, home) { // list: the objects going in; home: where each was before it was picked up
-  { const fixed = list.filter(o => ['wall', 'door', 'window', 'service'].includes(o.type)); if (fixed.length) { toast('Walls, doors, windows and hookup points are part of the room, so they stay out of the trunk'); list = list.filter(o => !fixed.includes(o)); } }
+  { const fixed = list.filter(o => ['wall', 'service'].includes(o.type)); if (fixed.length) { toast('Walls and hookup points are part of the room, so they stay out of the trunk'); list = list.filter(o => !fixed.includes(o)); } }
   if (!list.length) return; const ids = new Set(list.map(o => o.id)), first = list[0];
   const items = list.map(o => { const c = clone(o), h = home && home.get(o.id); if (h) { c.x = h.x; c.y = h.y; c.rot = h.rot; if (h.z !== undefined) c.z = h.z; } return c; });
   state.trunk.push({ name: list.length > 1 && first.group ? first.group.split(SEP)[0] : first.name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
@@ -4510,7 +4514,7 @@ function initBar() {
   const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
   const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
   const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg')]);
-  const lightPop = pop('lightPop', 'Light', [q('#lightRows'), q('#studyBox')]);
+  const lightPop = pop('lightPop', 'Light', [q('#studyBox'), q('#lightRows')]);
   const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
   const commPop = pop('commPop', 'Comm', [commPanel()]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
