@@ -4356,6 +4356,7 @@ const HINTS = [
   ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
   ['#bComm', 'Comm', '', 'Chat with a local LLM. Pick a model from the router, load it, and talk. Models run on your GPU via llama-server.'],
+  ['#bEnv', 'Environment', '', 'The sun: its position, the time of day, north direction. Controls the natural light coming into the room.'],
   ['#bRefresh', 'Refresh', '', 'Reload the editor. Use this after code changes to pick up the new version without leaving the page.'],
 ];
 /* Comm chat message styles */
@@ -4552,9 +4553,12 @@ function initBar() {
   const flatPop = pop('flatPop', 'Flat', [faces]);
   const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
   const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
-  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg')]);
-  const lightPop = pop('lightPop', 'Light', [q('#studyBox'), q('#lightRows')]);
-  const rayPop = pop('rayPop', 'Ray', [html('<div class="field"><label>Method</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>')]);
+  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg'),
+    html('<div class="field" style="margin-top:6px"><label>Render</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>'),
+    q('#tTex') && q('#tTex').closest('label') || html('<label class="chk"><input type="checkbox" id="tTexCb" checked>Textures</label>')]);
+  const envPop = pop('envPop', 'Environment', [q('#studyBox')]);
+  const lightPop = pop('lightPop', 'Light', [q('#lightRows')]);
+  // rayPop content merged into stylePop above
   const commPop = pop('commPop', 'Comm', [commPanel()]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
@@ -4572,6 +4576,7 @@ function initBar() {
   ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
   const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
   const bComm = mk('bComm', 'ph-chats-teardrop'); bComm.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(commPop, bComm); });
+  const bEnv = mk('bEnv', 'ph-sun'); bEnv.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(envPop, bEnv); });
   const sel_ = T('select'), meas = T('measure'), cur = T('curtain');
   const G = (label, id, els) => { let g = document.getElementById(id); if (!g) { g = document.createElement('div'); g.id = id; } g.className = 'grp bg'; const lab = document.createElement('span'); lab.className = 'bgl'; lab.textContent = label; const row = document.createElement('div'); row.className = 'bgrow'; row.append(...els.filter(Boolean)); g.replaceChildren(lab, row); return g; };
   const sep = () => html('<div class="sep"></div>');
@@ -4580,11 +4585,11 @@ function initBar() {
   shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
   const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
   const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo'), bRefresh];
-  const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt')];
-  const show = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
-  const see = [bStyle, q('#tTex'), bLight, q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
+  const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt'), bLight, caret(bLight, opens(lightPop), 'Light')];
+  const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut')];
+  const render = [bStyle, caret(bStyle, opens(stylePop), 'Style'), q('#tRay'), bEnv, caret(bEnv, opens(envPop), 'Environment')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
-  zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Show', 'views', show), sep(), G('See', 'seeG', see), html('<div class="spacer"></div>'));
+  zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Look', 'views', look), sep(), G('Render', 'seeG', render), html('<div class="spacer"></div>'));
   // the trunk and the deck are also one click from the hierarchy
   { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
   // a narrow window: each group folds to its name, and opens as a row under the bar
