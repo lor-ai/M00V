@@ -273,16 +273,23 @@
         controls.autoRotate = false;
       });
 
+      // The canvas is as wide as the window and this element clips it; the scene is drawn into a viewport this element's size.
+      // Dragging a side panel then only moves the viewport: resizing a WebGL canvas reallocates it (~16 ms a frame) and wipes it.
+      // It is reallocated only when the window changes size.
+      let cw = 0, ch = 0;
       const fit = () => {
         const w = this.clientWidth || 1;
         const h = this.clientHeight || 1;
-        renderer.setSize(w, h);
+        const W = Math.max(w, window.innerWidth || w), H = Math.max(h, window.innerHeight || h);
+        if (W !== cw || H !== ch) { renderer.setSize(W, H); cw = W; ch = H; }
+        renderer.setViewport(0, H - h, w, h); // GL counts from the bottom: this is the canvas's top-left w × h
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         if (this.onResize) this.onResize(w, h);
-        // resizing a WebGL canvas wipes it; draw now, before the browser paints, or the view blinks while a panel is dragged
+        // draw now, before the browser paints, so the view never shows a stale or blank frame while a panel is dragged
         if (this._loop && this.isConnected) this._loop();
       };
+      addEventListener('resize', fit);
       fit();
       this._ro = new ResizeObserver(fit);
       this._loop = () => {

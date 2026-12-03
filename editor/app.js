@@ -18,6 +18,7 @@ const raw = (hex) => { const c = new THREE.Color(hex); c.convertLinearToSRGB(); 
 
 // ---------- renderer / lights ----------
 const R = stage._renderer, scene = stage._scene;
+const viewBuf = () => { const v = R.getViewport(new THREE.Vector4()), k = R.getPixelRatio(); return new THREE.Vector2(Math.round(v.z * k), Math.round(v.w * k)); }; // pixels of the drawn viewport (the canvas is wider; see three-d-stage fit)
 const persp = stage._camera;
 // The camera is driven by camera-controls (github.com/yomotsu/camera-controls, MIT, vendor/camera-controls).
 // It sits behind the same face the old OrbitControls had (target, object, enabled, enableRotate, minDistance, update),
@@ -1335,7 +1336,7 @@ function rotGroup(o, deg, from) {
 // where a single shelf piece comes to rest: on top of a shelf under its centre, otherwise the floor
 // screen pixels per inch at an object, for turning a vertical mouse drag into inches of lift
 function pxPerInch(o) {
-  const c = cam(), H = R.domElement.clientHeight || 1;
+  const c = cam(), H = stage.clientHeight || 1;
   return (c.isOrthographicCamera ? H * c.zoom / (c.top - c.bottom) : H / (2 * Math.tan(c.fov * D2R / 2) * Math.max(0.2, c.position.distanceTo(toW(o.x, o.y, (o.z || 0) + o.h / 2))))) * K;
 }
 // lift the selection (its whole group) onto the tallest thing its footprint overlaps
@@ -1431,7 +1432,8 @@ function orthoFrame(half) {
   ortho.left = -half * a; ortho.right = half * a; ortho.top = half; ortho.bottom = -half; ortho.updateProjectionMatrix();
 }
 let orthoHalf = 2.3;
-stage.onResize = () => orthoFrame(orthoHalf);
+stage.onResize = (w, h) => { orthoFrame(orthoHalf); controls.cc?.setViewport(0, R.domElement.clientHeight - h, w, h); }; // camera-controls reads the pointer against the drawn viewport, not the wider canvas
+controls.cc?.setViewport(0, R.domElement.clientHeight - (stage.clientHeight || 1), stage.clientWidth || 1, stage.clientHeight || 1);
 const ROOM_C = new THREE.Vector3(0, 1.1, 0);
 const FLAT_V = ['plan', 'under', 'front', 'back', 'side', 'left']; let lastFlat = 'plan', isoDir = [20, 17, 24];
 function flatName(v) { // where the camera stands: above, underneath, or the compass side it looks in from
@@ -1971,7 +1973,7 @@ stage.onBeforeRender = () => {
   gFloor.visible = state.grid && cp.z > 0;
   for (const s in gWalls) gWalls[s].visible = state.grid && state.gridWalls && !outside(+s, cp) && !(state.view === 'plan');
   // adaptive spacing from pixels per inch at the orbit target
-  const H = R.domElement.clientHeight || 1;
+  const H = stage.clientHeight || 1;
   const ppi = (c.isOrthographicCamera ? H * c.zoom / (c.top - c.bottom) : H / (2 * Math.tan(c.fov * D2R / 2) * c.position.distanceTo(controls.target))) * K;
   let L = LEVELS[LEVELS.length - 1];
   for (const lv of LEVELS) if (lv[0] * ppi >= 7) { L = lv; break; }
@@ -2907,7 +2909,7 @@ function isRound(geo, edges) { // a named round shape, or a smooth one: lots of 
 const ink = { rt: null, quad: null, cam: null, norm: null, w: 0, h: 0 };
 function inkPass() {
   const n = sty.name; if (n !== 'blueprint' && n !== 'tech' && !PEN.includes(n)) return;
-  const size = R.getDrawingBufferSize(new THREE.Vector2()), w = size.x, h = size.y; if (w < 2 || h < 2) return;
+  const size = viewBuf(), w = size.x, h = size.y; if (w < 2 || h < 2) return;
   if (!ink.rt || ink.w !== w || ink.h !== h) { if (ink.rt) { ink.rt.depthTexture.dispose(); ink.rt.dispose(); }
     ink.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); ink.rt.depthTexture = new THREE.DepthTexture(w, h); ink.w = w; ink.h = h; }
   if (!ink.quad) { ink.norm = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: CLIP }); ink.blank = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, clippingPlanes: CLIP, colorWrite: false }); ink.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -3488,7 +3490,7 @@ function marchFrame() {
   CLIP.forEach((p, i) => u.cut.value[i].set(p.normal.x, p.normal.y, p.normal.z, Math.min(p.constant, 1e5))); u.expo.value = R.toneMappingExposure;
   const sig = c.matrixWorld.elements.map(x => x.toFixed(4)).join() + c.projectionMatrix.elements[0].toFixed(4) + '|' + sceneRev + '|' + CLIP.map(p => p.constant.toFixed(4)).join() + u.sunD.value.toArray().join(), now = performance.now();
   if (sig !== mar.sig) { mar.sig = sig; mar.still = now + 250; }
-  const moving = now < mar.still, size = R.getDrawingBufferSize(new THREE.Vector2()), k = moving ? 0.5 : 1, w = Math.max(2, Math.round(size.x * k)), h = Math.max(2, Math.round(size.y * k));
+  const moving = now < mar.still, size = viewBuf(), k = moving ? 0.5 : 1, w = Math.max(2, Math.round(size.x * k)), h = Math.max(2, Math.round(size.y * k));
   if (!(sig === mar.full && !moving)) { // still and already drawn at full size: just show it again
     if (!mar.rt || mar.rt.width !== w || mar.rt.height !== h) { if (mar.rt) mar.rt.dispose(); mar.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); }
     R.setRenderTarget(mar.rt); R.render(mar.quad, mar.cam); R.setRenderTarget(null); mar.full = moving ? '' : sig; }
@@ -3613,6 +3615,7 @@ $('#bLoadScan').addEventListener('click', async () => {
 const menu = $('#exportMenu');
 $('#bExport').addEventListener('click', e => { e.stopPropagation(); menu.classList.toggle('open'); });
 document.addEventListener('click', () => menu.classList.remove('open'));
+function viewShot() { const s = viewBuf(), c = document.createElement('canvas'); c.width = s.x; c.height = s.y; c.getContext('2d').drawImage(R.domElement, 0, 0, s.x, s.y, 0, 0, s.x, s.y); return c; } // just the drawn viewport
 function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 menu.addEventListener('click', async e => {
   const t = e.target.closest('[data-exp]')?.dataset.exp; if (!t) return;
@@ -3620,7 +3623,7 @@ menu.addEventListener('click', async e => {
   else if (t === 'png' || t === 'plan') {
     const prev = state.view; if (t === 'plan') setView('plan');
     stage.onBeforeRender(); R.render(scene, cam());
-    R.domElement.toBlob(b => { dl(b, t === 'plan' ? 'reno-kitchen-plan.png' : 'reno-kitchen-view.png'); if (t === 'plan' && prev !== 'plan') setView(prev, true); }, 'image/png');
+    viewShot().toBlob(b => { dl(b, t === 'plan' ? 'reno-kitchen-plan.png' : 'reno-kitchen-view.png'); if (t === 'plan' && prev !== 'plan') setView(prev, true); }, 'image/png');
   } else {
     // export everything the user has visible, including walls the auto-cut is hiding
     const cut = state.autoCut; state.autoCut = false; stage.onBeforeRender();
@@ -4223,7 +4226,7 @@ function hlPass() {
   const o = sel(), selIds = o && hl.selStyle !== 'none' ? members(o).map(m => m.id) : [];
   const hovIds = hl.hover && hl.hoverStyle !== 'none' ? hlIds(hl.hover).filter(id => !selIds.includes(id)) : [];
   if (!hovIds.length && !selIds.length) return;
-  const size = R.getDrawingBufferSize(new THREE.Vector2()), w = size.x, h = size.y; if (w < 2 || h < 2) return;
+  const size = viewBuf(), w = size.x, h = size.y; if (w < 2 || h < 2) return;
   if (!hlK.rt || hlK.w !== w || hlK.h !== h) { if (hlK.rt) hlK.rt.dispose(); hlK.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); hlK.w = w; hlK.h = h; }
   if (!hlK.quad) {
     hlK.mat = new THREE.MeshBasicMaterial({ color: 0xff0000, side: THREE.DoubleSide, clippingPlanes: CLIP, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
