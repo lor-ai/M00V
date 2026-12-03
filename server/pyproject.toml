@@ -16,7 +16,14 @@ dependencies = [
   "safetensors",
   "einops",
   "vggt @ git+https://github.com/facebookresearch/vggt",
+  "mapanything",
+  "transformers>=5",
 ]
 
 [tool.uv]
 package = false
+# ponytail: vggt pins numpy<2 for no reason we hit; mapanything (via rerun-sdk) needs numpy>=2
+override-dependencies = ["numpy>=2"]
+
+[tool.uv.sources]
+mapanything = { git = "https://github.com/facebookresearch/map-anything" }

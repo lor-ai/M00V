@@ -78,8 +78,8 @@ const sun = new THREE.DirectionalLight(0xfff1dc, 0); sun.position.copy(toW(40, 3
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
 Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.1, far: 20 });
 scene.add(sun, sun.target);
-const CUT = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
-const CLIP = [CUT];
+const CUT = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6), CUTX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6), CUTY = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e6);
+const CLIP = [CUT, CUTX, CUTY]; // height, across and along; a plane at 1e6 cuts nothing
 
 // ---------- state ----------
 const BASE_OBJECTS = [
@@ -1253,16 +1253,16 @@ function syncAllObjects() {
 }
 
 // ---------- adaptive 3D grid ----------
-const gridU = { uMinor: { value: 1 }, uMajor: { value: 12 }, uMinorA: { value: 1 }, uC1: { value: raw('#75798c') }, uC2: { value: raw('#a79cf0') }, uOp: { value: 1 } };
+const gridU = { uMinor: { value: 1 }, uMajor: { value: 12 }, uMinorA: { value: 1 }, uC1: { value: raw('#75798c') }, uC2: { value: raw('#a79cf0') }, uOp: { value: 1 }, uReach: { value: 110 } };
 const gridVS = `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`;
-const gridFS = `uniform float uMinor, uMajor, uMinorA, uOp; uniform vec3 uC1, uC2; uniform int uPlane; varying vec3 vW;
+const gridFS = `uniform float uMinor, uMajor, uMinorA, uOp, uReach; uniform vec3 uC1, uC2; uniform int uPlane; varying vec3 vW;
 float ln(vec2 p, float s, float w){ vec2 c = p/s; vec2 d = fwidth(c); vec2 g = abs(fract(c-0.5)-0.5)/(d*w); return 1.0-min(min(g.x,g.y),1.0); }
 void main(){
   vec3 p = vec3(vW.x/${K}+${CX}.0, -vW.z/${K}+${CY}.0, vW.y/${K});
   vec2 q = uPlane==0 ? p.xy : (uPlane==1 ? p.yz : p.xz);
   float mi = ln(q, uMinor, 1.0)*uMinorA*0.42, ma = ln(q, uMajor, 1.4)*0.75;
   float f = 1.0;
-  if (uPlane==0) { vec2 r = max(vec2(0.0), max(-p.xy, p.xy-vec2(${ROOM.w}.0, ${ROOM.d}.0))); f = 1.0-smoothstep(0.0, 110.0, length(r)); }
+  if (uPlane==0) { vec2 r = max(vec2(0.0), max(-p.xy, p.xy-vec2(${ROOM.w}.0, ${ROOM.d}.0))); f = 1.0-smoothstep(0.0, uReach, length(r)); }
   float a = max(mi, ma)*f*uOp; if (a < 0.01) discard;
   gl_FragColor = vec4(ma >= mi ? uC2 : uC1, a);
 }`;
@@ -1409,7 +1409,9 @@ let toastT; function toast(t) { $('#toast').textContent = t; clearTimeout(toastT
 
 // ---------- visibility ----------
 const modeAllows = kind => state.viewMode === 'all' || kind === 'measure' || kind === 'shell' || (state.viewMode === 'layout' && kind === 'object');
-const objVisible = o => !state.hidden[o.id] && !(o.group && gPrefixes(o.group).some(q => state.hidden['grp:' + q])) && !state.hidden['f-obj'] && modeAllows('object');
+const EQUIP = new Set(['fridge', 'water_heater', 'tankless', 'tankless_c', 'range_hood', 'hood_island', 'dishwasher', 'service', 'powerstrip']);
+const objFolder = o => o.type === 'light' || o.type === 'pendant' ? 'f-fix' : EQUIP.has(o.type) ? 'f-equip' : 'f-obj'; // the Staging folder a thing sits in
+const objVisible = o => !state.hidden[o.id] && !(o.group && gPrefixes(o.group).some(q => state.hidden['grp:' + q])) && !state.hidden[objFolder(o)] && modeAllows('object');
 function applyVisibility() {
   for (const n of nodes.values()) n.obj.visible = !state.hidden[n.id] && !state.hidden[n.parent] && modeAllows(n.kind);
   for (const o of state.objects) { const g = objGroups.get(o.id); if (g) g.visible = objVisible(o); }
@@ -1424,7 +1426,7 @@ const LS_AUTO = 'reno-layout-editor:autosave', LS_SAVES = 'reno-layout-editor:sa
 let hist = [], hi = -1;
 const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk, views: state.views });
 function commit() {
-  sceneRev++;
+  sceneRev++; gridReach();
   const s = snapStr(); if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 200) hist.shift(); hi = hist.length - 1;
   try { localStorage.setItem(LS_AUTO, JSON.stringify(serialize())); } catch (e) { if (!commit.warned) { commit.warned = true; toast('Could not autosave: browser storage is full. Export the layout JSON to keep it.'); } }
@@ -1566,14 +1568,22 @@ function applyLights() {
   styleLights();
 }
 let sunOpen = false;
+const lightRow = (ic, name, on, col, k, max, attrs, extra) => `<div class="lrow"><i class="ph ${ic}"></i><label class="chk" title="On or off"><input type="checkbox" ${attrs('on')}${on ? ' checked' : ''}><span>${esc(name)}</span></label><input type="color" ${attrs('color')} value="${col}" title="Colour"><input type="range" ${attrs('k')} min="0" max="${max}" step="0.05" value="${k}" title="Strength">${extra || ''}</div>`;
 function lightListUI() {
+  // Fixtures panel: physical placed lights only
   const box = $('#lightRows'), ae = document.activeElement; if (!box || ae && box.contains(ae) && ae.type === 'range') return;
-  const room = [['studio', 'Studio', 'ph-sun-dim'], ['lamp', 'Ceiling light', 'ph-lamp-pendant'], ['sun', 'Sunlight', 'ph-sun']];
-  const row = (ic, name, on, col, k, max, attrs, extra) => `<div class="lrow"><i class="ph ${ic}"></i><label class="chk" title="On or off"><input type="checkbox" ${attrs('on')}${on ? ' checked' : ''}><span>${esc(name)}</span></label><input type="color" ${attrs('color')} value="${col}" title="Colour"><input type="range" ${attrs('k')} min="0" max="${max}" step="0.05" value="${k}" title="Strength">${extra || ''}</div>`;
   const placed = state.objects.filter(o => o.type === 'light');
-  box.innerHTML = '<div class="lhead"><label>Lights</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
-    + room.map(([k, nm, ic]) => row(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`, k === 'sun' ? `<button class="hbtn${sunOpen ? ' on' : ''}" data-sunset title="Sun: place, date, time, north, and looking from inside"><i class="ph ph-caret-${sunOpen ? 'up' : 'down'}"></i></button>` : '')).join('')
-    + placed.map(o => row((LIB.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('');
+  box.innerHTML = '<div class="lhead"><label>Fixtures</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
+    + lightRow('ph-lamp-pendant', 'Ceiling Lamp', state.lights.lamp.on, state.lights.lamp.color, state.lights.lamp.k, 2, f => `data-l="lamp" data-f="${f}"`, '')
+    + (placed.length ? placed.map(o => lightRow((LIB.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('') : '<p class="note keep" style="opacity:.5">No fixtures placed yet</p>');
+  // Style panel: non-physical room lights
+  styLightListUI();
+}
+function styLightListUI() {
+  const box = $('#styLightRows'); if (!box) return;
+  const ae = document.activeElement; if (ae && box.contains(ae) && ae.type === 'range') return;
+  const room = [['studio', 'Studio', 'ph-sun-dim'], ['sun', 'Sunlight', 'ph-sun']];
+  box.innerHTML = room.map(([k, nm, ic]) => lightRow(ic, nm, state.lights[k].on, state.lights[k].color, state.lights[k].k, 2, f => `data-l="${k}" data-f="${f}"`, '')).join('') || '<p class="note keep" style="opacity:.5">No style lights</p>';
 }
 function syncLightUI() { lightListUI(); return;
   for (const k in state.lights) for (const f of ['on', 'color', 'k']) { const el = document.querySelector(`#lightRows [data-l="${k}"][data-f="${f}"]`); if (!el) continue; if (f === 'on') el.checked = state.lights[k].on; else el.value = state.lights[k][f]; }
@@ -1619,6 +1629,8 @@ function parsePLY(buf) {
 function setV(out, el, i, name, v) {
   const ax = { x: 0, y: 1, z: 2 }[name];
   if (ax !== undefined) { out.pos[i * 3 + ax] = v; return; }
+  if (name === 'segment') { (out.seg ||= new Uint16Array(el.count))[i] = v; return; }
+  if (name === 'confidence') { (out.conf ||= new Uint8Array(el.count))[i] = v; return; }
   const ci = { red: 0, green: 1, blue: 2, r: 0, g: 1, b: 2, diffuse_red: 0, diffuse_green: 1, diffuse_blue: 2 }[name];
   if (ci !== undefined) { if (!out.col) out.col = new Float32Array(el.count * 3); out.col[i * 3 + ci] = v > 1 ? v / 255 : v; }
 }
@@ -1647,11 +1659,93 @@ function makeScan(d, name) {
   const wrap = new THREE.Group(); wrap.name = 'scan_alignment'; wrap.add(obj); scanRoot.add(wrap);
   // guess up-axis: a room is wider than it is tall, so the shortest robust extent is "up" (Scaniverse exports Z-up)
   const pc = (ax, q) => { const a = []; for (let i = ax; i < d.pos.length; i += 3 * 97) a.push(d.pos[i]); a.sort((p, q2) => p - q2); return a[Math.floor(a.length * q)] || 0; };
-  const ext = ax => pc(ax, 0.98) - pc(ax, 0.02), zUp = ext(2) < ext(1);
-  scan = { obj: wrap, inner: obj, name, count: d.pos.length / 3, mesh: d.idx.length > 0, xf: { x: CX, y: CY, z: 0, rx: zUp ? -90 : 0, ry: 0, rz: 0, s: 1, op: 1, pt: 2 } };
+  const ext = ax => pc(ax, 0.98) - pc(ax, 0.02), zUp = !d.yUp && ext(2) < ext(1);
+  scan = { obj: wrap, inner: obj, name, count: d.pos.length / 3, mesh: d.idx.length > 0, seg: d.seg, conf: d.conf, segs: d.segs, recon: d.recon, rgb: d.col && d.col.slice(), colorBy: 'photo', hl: 0, xf: { x: CX, y: CY, z: 0, rx: zUp ? -90 : 0, ry: 0, rz: 0, s: 1, op: 1, pt: 2 } };
   if (pendingScanXf) { scan.xf = { ...scan.xf, ...pendingScanXf }; applyScanXf(); } else centerScan();
   state.hidden.scan = false; applyVisibility(); state.sel = { kind: 'scan', id: 'scan' }; renderAll();
   toast(`Loaded ${name} · ${scan.count.toLocaleString()} ${scan.mesh ? 'vertices' : 'points'}`);
+}
+// ---------- auto-align: fit the scan cloud to the shell surfaces ----------
+// ponytail: point-to-plane ICP over 4 cardinal rotations, uniform scale; enough for a room
+function alignScan() {
+  if (!scan) return;
+  // 1. shell surface samples with normals, in world space (three.js metres, y-up)
+  const shellPts = [], shellNrm = [], v = new THREE.Vector3(), n = new THREE.Vector3(), mw = new THREE.Matrix4(), mn = new THREE.Matrix3();
+  shellRoot.updateMatrixWorld(true);
+  shellRoot.traverse(m => { if (!m.isMesh || !m.geometry) return;
+    const g = m.geometry, pos = g.attributes.position; if (!pos) return;
+    g.computeVertexNormals(); const nrm = g.attributes.normal; if (!nrm) return;
+    mw.copy(m.matrixWorld); mn.getNormalMatrix(mw);
+    const idx = g.index, N = idx ? idx.count : pos.count;
+    const step = Math.max(1, Math.floor(N / 600));
+    for (let i = 0; i < N; i += step) { const j = idx ? idx.getX(i) : i;
+      v.fromBufferAttribute(pos, j).applyMatrix4(mw); n.fromBufferAttribute(nrm, j).applyMatrix3(mn).normalize();
+      shellPts.push(v.x, v.y, v.z); shellNrm.push(n.x, n.y, n.z); }
+  });
+  const NS = shellPts.length / 3; if (NS < 50) { toast('Not enough shell geometry to align to'); return; }
+  // 2. scan samples in local geometry space
+  const sp = scan.inner.geometry.attributes.position, NC = sp.count;
+  const step = Math.max(1, Math.floor(NC / 8000)), raw = [];
+  for (let i = 0; i < NC; i += step) raw.push(sp.getX(i), sp.getY(i), sp.getZ(i));
+  const NP = raw.length / 3;
+  // shell bbox for outlier threshold
+  let shYL = 1e9, shYH = -1e9; for (let i = 0; i < NS; i++) { const y = shellPts[i * 3 + 1]; if (y < shYL) shYL = y; if (y > shYH) shYH = y; }
+  // shell centroid
+  let scx = 0, scy = 0, scz = 0; for (let i = 0; i < NS; i++) { scx += shellPts[i * 3]; scy += shellPts[i * 3 + 1]; scz += shellPts[i * 3 + 2]; }
+  scx /= NS; scy /= NS; scz /= NS;
+  const best = { rms: Infinity, ry: 0, tx: 0, ty: 0, tz: 0, s: 1 };
+  for (const ry of [0, 90, 180, 270]) {
+    const ca = Math.cos(ry * D2R), sa = Math.sin(ry * D2R);
+    // rotate scan points around y
+    const rp = new Float64Array(NP * 3);
+    for (let i = 0; i < NP; i++) { const x = raw[i * 3], y = raw[i * 3 + 1], z = raw[i * 3 + 2];
+      rp[i * 3] = x * ca + z * sa; rp[i * 3 + 1] = y; rp[i * 3 + 2] = -x * sa + z * ca; }
+    // initial scale: robust height ratio (10th-90th percentile)
+    const scanY = []; for (let i = 0; i < NP; i++) scanY.push(rp[i * 3 + 1]);
+    scanY.sort((a, b) => a - b);
+    const q = (a, t) => a[Math.floor((a.length - 1) * t)];
+    const scanH = q(scanY, 0.95) - q(scanY, 0.05), shellH = shYH - shYL;
+    let s = scanH > 0.01 ? shellH / scanH : 1;
+    // initial translation: align floor (5th percentile y) and horizontal centroids
+    const scanFloor = q(scanY, 0.05);
+    let rcx = 0, rcz = 0; for (let i = 0; i < NP; i++) { rcx += rp[i * 3]; rcz += rp[i * 3 + 2]; }
+    rcx /= NP; rcz /= NP;
+    let tx = scx - rcx * s, ty = shYL - scanFloor * s, tz = scz - rcz * s;
+    // ICP: translate only (scale is set from height; rooms are rigid)
+    const outlierD2 = (shellH * 0.6) ** 2; // reject matches farther than 60% of room height
+    for (let it = 0; it < 30; it++) {
+      let dtx = 0, dty = 0, dtz = 0, sw = 0;
+      for (let i = 0; i < NP; i++) {
+        const px = rp[i * 3] * s + tx, py = rp[i * 3 + 1] * s + ty, pz = rp[i * 3 + 2] * s + tz;
+        let bd = Infinity, bi = 0;
+        for (let j = 0; j < NS; j++) { const dx = px - shellPts[j * 3], dy = py - shellPts[j * 3 + 1], dz = pz - shellPts[j * 3 + 2], d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bd) { bd = d2; bi = j; } }
+        if (bd > outlierD2) continue;
+        const nx = shellNrm[bi * 3], ny = shellNrm[bi * 3 + 1], nz = shellNrm[bi * 3 + 2];
+        const dot = (px - shellPts[bi * 3]) * nx + (py - shellPts[bi * 3 + 1]) * ny + (pz - shellPts[bi * 3 + 2]) * nz;
+        dtx += nx * dot; dty += ny * dot; dtz += nz * dot; sw++;
+      }
+      if (sw < 20) break;
+      const lr = 0.6; tx -= lr * dtx / sw; ty -= lr * dty / sw; tz -= lr * dtz / sw;
+    }
+    // residual: median point-to-nearest distance (robust to scan content outside the shell like furniture)
+    const dists = [];
+    for (let i = 0; i < NP; i++) {
+      const px = rp[i * 3] * s + tx, py = rp[i * 3 + 1] * s + ty, pz = rp[i * 3 + 2] * s + tz;
+      let bd = Infinity;
+      for (let j = 0; j < NS; j++) { const dx = px - shellPts[j * 3], dy = py - shellPts[j * 3 + 1], dz = pz - shellPts[j * 3 + 2], d2 = dx * dx + dy * dy + dz * dz; if (d2 < bd) bd = d2; }
+      dists.push(bd);
+    }
+    dists.sort((a, b) => a - b);
+    const rms = Math.sqrt(q(dists, 0.5)); // median distance as the metric
+    if (rms < best.rms) { best.rms = rms; best.ry = ry; best.tx = tx; best.ty = ty; best.tz = tz; best.s = s; }
+  }
+  // decompose back into scan.xf: applyScanXf does pos=toW(x,y,z), rot=(rx,ry,rz)°, scale=s
+  const pp = toP(new THREE.Vector3(best.tx, best.ty, best.tz));
+  scan.xf.x = pp.x; scan.xf.y = pp.y; scan.xf.z = pp.z;
+  scan.xf.ry = best.ry; scan.xf.rx = 0; scan.xf.rz = 0; scan.xf.s = best.s;
+  applyScanXf(); commit(); renderInspector();
+  toast(`Aligned: turn ${best.ry}°, scale ${best.s.toFixed(3)}, RMS ${(best.rms / K).toFixed(1)} in`);
 }
 function applyScanXf() {
   const x = scan.xf; scan.obj.position.copy(toW(x.x, x.y, x.z)); scan.obj.rotation.set(x.rx * D2R, x.ry * D2R, x.rz * D2R, 'YXZ'); scan.obj.scale.setScalar(x.s);
@@ -1696,7 +1790,7 @@ function pickSurface(e, withScan) {
   setRay(e);
   const targets = [shellRoot, fixRoot, objRoot]; if (withScan && scan && scanRoot.visible) targets.push(scanRoot);
   const hits = ray.intersectObjects(targets, true).filter(h => (h.object.isMesh || h.object.isPoints) && shown(h.object) && !(h.object.material.opacity < 0.3));
-  const h = hits.find(h => h.point.y <= CUT.constant + 1e-4);
+  const h = hits.find(h => CLIP.every(c => c.distanceToPoint(h.point) >= -1e-4));
   if (!h) { const p = planeHit(e, 0); return p ? { p: toW(p.x, p.y, 0), snapped: false } : null; }
   if (h.object.isPoints) { const v = new THREE.Vector3().fromBufferAttribute(h.object.geometry.attributes.position, h.index).applyMatrix4(h.object.matrixWorld); return { p: v, snapped: true }; }
   const pos = h.object.geometry.attributes.position;
@@ -1789,7 +1883,7 @@ function curtainClick(e) {
   if (p.z < 6) { toast('Click up where the top of the curtain hangs, on a wall or frame'); return; }
   const near = [[p.y, 0, 0, 2.5], [ROOM.d - p.y, 180, 0, -2.5], [p.x, 270, 2.5, 0], [ROOM.w - p.x, 90, -2.5, 0]].sort((a, b) => a[0] - b[0])[0];
   const wall = near[0] < 14, n = state.objects.filter(q => q.type === 'curtain').length;
-  const o = { id: uid('o'), type: 'curtain', name: 'Curtain ' + (n + 1), x: +(p.x + (wall ? near[2] : 0)).toFixed(2), y: +(p.y + (wall ? near[3] : 0)).toFixed(2), z: 0, rot: wall ? near[1] : 0, w: 36, d: 3, h: +p.z.toFixed(2), left: 'closed', right: 'closed' };
+  const o = { id: uid('o'), type: 'curtain', name: 'Curtain ' + (n + 1), x: +(p.x + (wall ? near[2] : 0)).toFixed(2), y: +(p.y + (wall ? near[3] : 0)).toFixed(2), z: 0, rot: wall ? near[1] : 0, w: +ui.curW || 36, d: 3, h: +p.z.toFixed(2), left: ui.curP || 'closed', right: ui.curP || 'closed', tension: !!ui.curRod };
   state.objects.push(o); syncObj(o); applyVisibility(); state.sel = { kind: 'object', id: o.id }; state.partSel = null; commit(); setTool('select'); renderAll();
   toast('Curtain hung from ' + fmt(p.z) + '. Set its width and panels in the inspector.');
 }
@@ -1943,6 +2037,8 @@ stage.onAfterRender = () => {
   inkPass();
   hlPass();
   trunkFrame();
+  if (shd.rev !== sceneRev && shdBusy()) { shaderUndo(); if (sty.name !== 'real') styleSweep(); shaderSweep(); }
+  { const t = performance.now() / 1000; for (const r of shd.run.values()) if (r.holo) r.holo.uniforms.t.value = t; } pen.u.px.value = R.getPixelRatio();
   if (sty.name !== 'real') { if (sty.rev !== sceneRev) styleSweep(); styleLabels(); }
   if (sty.name === 'blueprint' || bp.box) bpNotes();
   // measures
@@ -1995,13 +2091,14 @@ const ICO = {
   boxShut: SVG('<path d="M2.8 6h10.4v7.5H2.8z"/><path d="M2 3.2h12V6H2z"/><path d="M6.5 8.6h3"/>'), // in the trunk
 };
 document.head.insertAdjacentHTML('beforeend', '<style>.tr .x svg{display:block;flex:none}.tr .x.off{color:var(--color-neutral-600)}.tr .car svg{width:11px;height:11px}</style>');
-function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind, trunk, box } = {}) {
+function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind, trunk, box, fold } = {}) {
   return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}${trunk ? ' trk' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
-    ${trunk ? '<span class="x trkmark" title="In the trunk"><i class="ph ph-package"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
+    ${trunk ? '<span class="x trkmark" title="In the lockbox"><i class="ph ph-lock-key"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
     <i class="ph ${icon}"></i><span class="nm">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}
+    ${fold ? `<button class="x" data-act="foldall" title="${fold === 'in' ? 'Unfold every stage under this' : 'Fold every stage under this'}" aria-label="${fold === 'in' ? 'Unfold all under this' : 'Fold all under this'}"><i class="ph ${fold === 'in' ? 'ph-arrows-out-line-vertical' : 'ph-arrows-in-line-vertical'}"></i></button>` : ''}
     ${['object', 'shell', 'fixture', 'group', 'hookup', 'trunked'].includes(kind) ? `<button class="x foc" data-act="focus" title="Focus: move the camera to frame this" aria-label="Focus on this"><i class="ph ph-crosshair-simple"></i></button>` : ''}
     ${kind === 'object' || kind === 'group' ? `<button class="x foc" data-act="magnet" title="Bring it to the pointer: it follows the pointer into the room until you click" aria-label="Bring it to the pointer"><i class="ph ph-magnet"></i></button>` : ''}
-    ${box ? `<button class="x${box === 'in' ? ' boxin' : ' foc'}" data-act="box" title="${box === 'in' ? 'In the trunk: click to put it back on the board' : 'On the board: click to put it in the trunk'}" aria-label="${box === 'in' ? 'Take out of the trunk' : 'Put in the trunk'}">${box === 'in' ? ICO.boxShut : ICO.boxOpen}</button>` : ''}
+    ${box ? `<button class="x${box === 'in' ? ' boxin' : ' foc'}" data-act="box" title="${box === 'in' ? 'In the lockbox: click to put it back on the board' : 'On the board: click to put it in the lockbox'}" aria-label="${box === 'in' ? 'Take out of the lockbox' : 'Put in the lockbox'}">${box === 'in' ? ICO.boxShut : ICO.boxOpen}</button>` : ''}
     ${lock === undefined ? '<span class="x ghost"></span>' : `<button class="x${lock ? '' : ' off'}" data-act="lock" title="${lock ? 'Unlock' : 'Lock'}" aria-label="${lock ? 'Unlock' : 'Lock'}">${lock ? ICO.lock : ICO.lockOpen}</button>`}
     ${eye === undefined ? '<span class="x ghost"></span>' : `<button class="x${eye ? '' : ' off'}" data-act="eye" title="${eye ? 'Hide' : 'Show'}" aria-label="${eye ? 'Hide' : 'Show'}">${eye ? ICO.eye : ICO.eyeOff}</button>`}
   </div>`;
@@ -2013,45 +2110,59 @@ function objPartNames(o) {
   g.traverse(m => { if (!m.isMesh) return; let n = pkey(o, m.name); if (!seen.has(n)) { seen.add(n); names.push(n); } });
   return names;
 }
+// Staging: every stage (the room, a folder, a group) can fold or unfold every stage under it at once
+const FOLDERS = ['f-shell', 'f-fix', 'f-obj', 'f-equip', 'f-scan', 'f-sketch', 'f-hook', 'f-meas'];
+function foldKeys(id) {
+  const grps = o => { if (!o.group) return []; const p = o.group.split(SEP); return p.map((_, i) => 'grp:' + p.slice(0, i + 1).join(SEP)); };
+  const parts = list => list.filter(o => objGroups.has(o.id)).map(o => 'p:' + o.id);
+  if (id === 'room') return [...new Set([...FOLDERS, ...state.objects.flatMap(grps), ...parts(state.objects)])];
+  if (id.startsWith('f-')) { const l = state.objects.filter(o => objFolder(o) === id); return [...new Set([...l.flatMap(grps), ...parts(l)])]; }
+  if (!id.startsWith('grp:')) return [];
+  const path = id.slice(4), all = state.objects.filter(o => inGroup(o, path));
+  return [...new Set(all.flatMap(grps).filter(k => k.startsWith(id + SEP)))].concat(parts(all));
+}
+const foldState = id => { const ks = foldKeys(id); return ks.length ? (ks.every(k => state.collapsed[k]) ? 'in' : 'out') : undefined; };
+function foldAll(id) { const ks = foldKeys(id), unfold = ks.every(k => state.collapsed[k]); for (const k of ks) { if (unfold) delete state.collapsed[k]; else state.collapsed[k] = true; } delete state.collapsed[id]; renderTree(); }
 function renderTree() {
   const S = state.sel, h = state.hidden, cl = state.collapsed;
   const isSel = (k, id) => S && S.kind === k && S.id === id;
-  let out = row(0, 'room', 'ph-house-line', 'Kitchen', `${fmt(ROOM.w)} × ${fmt(ROOM.d)}`);
+  let out = row(0, 'room', 'ph-house-line', 'Kitchen', `${fmt(ROOM.w)} × ${fmt(ROOM.d)}`, { fold: foldState('room') });
   const folder = (id, icon, name, kind, items) => {
     const allowed = modeAllows(kind);
-    out += row(1, id, icon, name, items.length || '', { caret: !!cl[id], eye: !h[id], dim: !allowed, kind: 'folder' });
+    out += row(1, id, icon, name, items.length || '', { caret: !!cl[id], eye: !h[id], dim: !allowed, kind: 'folder', fold: foldState(id) });
     if (!cl[id]) out += items.join('');
   };
   const kids = k => [...nodes.values()].filter(n => n.kind === k);
   folder('f-shell', 'ph-wall', 'Shell', 'shell', kids('shell').map(n => row(2, n.id, n.id.startsWith('walls') ? 'ph-wall' : 'ph-cube-transparent', esc(n.name), '', { eye: !h[n.id], selected: isSel('shell', n.id), kind: 'shell', dim: !!h['f-shell'] })));
-  folder('f-fix', 'ph-plug', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })));
   const objRow = (o, depth, dim) => {
     const pk = 'p:' + o.id, expanded = !cl[pk], hasParts = objGroups.has(o.id);
-    let r = row(depth, o.id, ICON[o.type], esc(o.name), '', { caret: hasParts ? !expanded : undefined, eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id) && !state.partSel, kind: 'object', dim: !!h['f-obj'] || dim, box: 'out' });
+    let r = row(depth, o.id, ICON[o.type], esc(o.name), '', { caret: hasParts ? !expanded : undefined, eye: !h[o.id], lock: !!o.locked, selected: isSel('object', o.id) && !state.partSel, kind: 'object', dim: !!h[objFolder(o)] || dim, box: 'out' });
     if (expanded && hasParts) for (const pn of objPartNames(o)) {
       const psel = state.partSel && state.partSel.id === o.id && (state.partSel.name === pn || (state.partSel.names && state.partSel.names.includes(pn)));
       r += '<div class="tr' + (psel ? ' sel' : '') + (dim ? ' dim' : '') + '" data-id="' + esc(o.id + '::' + pn) + '" data-kind="part" style="padding-left:' + (4 + (depth + 1) * 14) + 'px"><span class="x ghost"></span><i class="ph ph-puzzle-piece" style="font-size:11px;opacity:.55"></i><span class="nm" style="font-size:11px;opacity:.8">' + esc(pn.replace(/_/g, ' ')) + '</span></div>';
     }
     return r;
   };
-  const seenGroups = new Set(), objItems = [];
+  const seenGroups = new Set(), byF = { 'f-fix': [], 'f-obj': [], 'f-equip': [] }, objItems = byF['f-obj'];
   const groupRows = (path, depth, dim) => {
     const gid = 'grp:' + path, all = state.objects.filter(m => inGroup(m, path)), direct = all.filter(m => m.group === path), off = dim || !!h[gid];
     const subs = [...new Set(all.filter(m => m.group !== path).map(m => path + SEP + m.group.slice(path.length + SEP.length).split(SEP)[0]))];
-    return row(depth, esc(gid), 'ph-stack', esc(gLast(path)), all.length, { caret: !!cl[gid], eye: !h[gid], kind: 'group', dim: !!h['f-obj'] || dim, box: 'out' })
+    return row(depth, esc(gid), 'ph-stack', esc(gLast(path)), all.length, { caret: !!cl[gid], eye: !h[gid], kind: 'group', dim: !!(all[0] && h[objFolder(all[0])]) || dim, box: 'out', fold: foldState(gid) })
       + (cl[gid] ? '' : direct.map(m => objRow(m, depth + 1, off)).join('') + subs.map(q => groupRows(q, depth + 1, off)).join(''));
   };
   for (const o of state.objects) {
-    if (!o.group) { objItems.push(objRow(o, 2)); continue; }
+    if (!o.group) { byF[objFolder(o)].push(objRow(o, 2)); continue; }
     const top = gTop(o.group);
     if (seenGroups.has(top)) continue;
     seenGroups.add(top);
-    objItems.push(groupRows(top, 2, false));
+    byF[objFolder(o)].push(groupRows(top, 2, false)); // a group sits in its first member's folder
   }
-  state.trunk.forEach((t, bi) => t.items.forEach(it => objItems.push(row(2, 'trk:' + bi + ':' + it.id, ICON[it.type] || 'ph-cube', esc(it.name), t.items.length > 1 ? esc(t.name) : 'stored', { kind: 'trunked', trunk: true, dim: true, box: 'in' }))));
-  folder('f-obj', 'ph-cube', 'Furniture + equipment', 'object', objItems);
+  state.trunk.forEach((t, bi) => t.items.forEach(it => byF[objFolder(it)].push(row(2, 'trk:' + bi + ':' + it.id, ICON[it.type] || 'ph-cube', esc(it.name), t.items.length > 1 ? esc(t.name) : 'stored', { kind: 'trunked', trunk: true, dim: true, box: 'in' }))));
+  folder('f-fix', 'ph-lightbulb', 'Fixtures', 'fixture', kids('fixture').map(n => row(2, n.id, n.id.includes('light') ? 'ph-lightbulb' : n.id.includes('pipe') || n.id.includes('flue') ? 'ph-pipe' : 'ph-plug', esc(n.name), '', { eye: !h[n.id], selected: isSel('fixture', n.id), kind: 'fixture', dim: !!h['f-fix'] })).concat(byF['f-fix']));
+  folder('f-obj', 'ph-armchair', 'Furniture', 'object', byF['f-obj']);
+  folder('f-equip', 'ph-plug', 'Equipment', 'object', byF['f-equip']);
   folder('f-scan', 'ph-scan', 'Scan', 'scan', scan ? [row(2, 'scan', 'ph-scan', esc(scan.name), (scan.count / 1000).toFixed(0) + 'k', { eye: !h.scan, selected: isSel('scan', 'scan'), kind: 'scan' })] : []);
-  folder('f-sketch', 'ph-pencil-simple', 'Sketch', 'measure', sk.img ? [row(2, 'sketch', 'ph-pencil-simple', esc(sk.xf.name || 'Sketch'), sk.xf.scaled ? fmt(sk.px[0] * sk.xf.s) : 'no scale', { eye: !h.sketch, selected: isSel('sketch', 'sketch'), kind: 'sketch' })] : []);
+  folder('f-sketch', 'ph-binoculars', 'Scout', 'measure', sk.img ? [row(2, 'sketch', 'ph-pencil-simple', esc(sk.xf.name || 'Sketch'), sk.xf.scaled ? fmt(sk.px[0] * sk.xf.s) : 'no scale', { eye: !h.sketch, selected: isSel('sketch', 'sketch'), kind: 'sketch' })] : []);
   if (hk.on) folder('f-hook', 'ph-plugs-connected', 'Hookups', 'measure', hk.runs.map(r => row(2, r.id, HK_ICON[r.kind], esc(HK[r.kind].name + ' · ' + r.from), fmt(r.len), { eye: !h[r.id], selected: isSel('hookup', r.id), kind: 'hookup', dim: !!r.flags.length })));
   folder('f-meas', 'ph-ruler', 'Measurements', 'measure', state.measures.map(m => row(2, m.id, 'ph-ruler', esc(m.name), fmt(mLen(m)), { eye: m.visible !== false, selected: isSel('measure', m.id), kind: 'measure' })));
   TREE.innerHTML = out;
@@ -2059,6 +2170,7 @@ function renderTree() {
 TREE.addEventListener('click', e => {
   const r = e.target.closest('.tr'); if (!r) return;
   const id = r.dataset.id, kind = r.dataset.kind, act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'foldall') { foldAll(id); return; }
   if (kind === 'trunked') { const bi = +id.split(':')[1]; if (act === 'focus') { trunkFocus(); return; } if (act === 'box') { trunkUnpack(bi); return; } trunkOpen(bi); return; }
   if (act === 'box' || act === 'magnet') { const list = kind === 'group' ? state.objects.filter(o => inGroup(o, id.slice(4))) : state.objects.filter(o => o.id === id); if (!list.length) return;
     if (list.some(o => o.locked)) { toast('Unlock it first'); return; } if (act === 'box') trunkStash(list); else carryStart(list); return; }
@@ -2127,9 +2239,7 @@ function renderInspector(live) {
   let h = '';
   if (!S && toolPanel()) h = toolPanel();
   else if (!S) {
-    h = `<div class="sec"><div class="sec-h">Room</div>
-      <label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>
-      <dl class="readout"><dt>Floor</dt><dd>${fmt(ROOM.w)} × ${fmt(ROOM.d)}</dd><dt>Ceiling</dt><dd>${fmt(126)} · ${fmt(121)} at walls</dd><dt>Area</dt><dd>${(ROOM.w * ROOM.d / 144).toFixed(1)} sq ft</dd><dt>Objects</dt><dd>${state.objects.length}</dd></dl></div>`;
+    h = '<p class="note keep" style="opacity:.55;margin:8px 0">Select something to see its details here. The room itself is under Site.</p>';
   } else if (S.kind === 'object') {
     const o = sel(); if (!o) { state.sel = null; return renderInspector(); }
     const f = footprint(o);
@@ -2165,7 +2275,7 @@ function renderInspector(live) {
       ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
       ${o.type === 'hood_island' || (o.type === 'shelf' && !o.half) ? `<div class="btnrow">${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>'}</div>` : ''}
       ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}`;
-    const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    const swap = `<div class="field"><label for="i_swapDeck">A card from the Laydown</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
       <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size. A 3D model card keeps the height and takes the model's proportions.</p>`;
     h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type] || 'ph-cube'}"></i>Details<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
@@ -2185,7 +2295,7 @@ function renderInspector(live) {
         ${o.z > 0 ? '<button class="btn btn-secondary" data-a="floor"><i class="ph ph-arrow-line-down"></i>Drop to floor</button>' : ''}
         <button class="btn btn-secondary" data-a="wall" title="Slide backwards until it meets a wall or object"><i class="ph ph-arrow-line-up"></i>Back to wall</button>
         ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}</div></div>
-      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${typeName}</div>${sub('Footprint', dims)}${ctl.trim() ? sub('', ctl) : ''}${sub('Swap', swap)}</div>`
+      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${typeName}</div>${sub('Dimensions', dims)}${ctl.trim() ? sub('Controls', ctl) : ''}${sub('Swap', swap)}</div>`
       + hookPanel() + matPanel(o).replace('</div>', `</div><div class="field"><label for="i_color">Base color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div>
       <div class="btnrow"><button class="btn btn-secondary" data-a="matcopy" title="Copy material settings"><i class="ph ph-copy"></i>Copy</button><button class="btn btn-secondary" data-a="matpaste" title="Paste material"><i class="ph ph-clipboard-text"></i>Paste</button><button class="btn btn-secondary" data-a="matreset" title="Reset to default"><i class="ph ph-arrow-counter-clockwise"></i>Reset</button></div>`) + detailPanel();
   } else if (S.kind === 'shell' || S.kind === 'fixture') {
@@ -2217,10 +2327,11 @@ function renderInspector(live) {
         <button class="btn btn-secondary" data-a="sXm"><i class="ph ph-arrow-bend-up-left"></i>Z-up → Y-up</button>
         <button class="btn btn-secondary" data-a="sT"><i class="ph ph-arrow-clockwise"></i>Turn 90°</button>
         <button class="btn btn-secondary" data-a="sC"><i class="ph ph-crosshair"></i>Centre in room</button>
+        <button class="btn btn-secondary" data-a="sAlign"><i class="ph ph-git-merge"></i>Align to room</button>
         <button class="btn btn-secondary" data-a="sIn"><i class="ph ph-ruler"></i>Units ÷ 39.37</button>
         <button class="btn btn-secondary" data-a="sDel"><i class="ph ph-trash"></i>Remove</button>
       </div>
-      <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>`;
+      <p class="note">Measure two features you know (a wall length) and adjust Scale until they match. Turn rotates around the vertical.</p></div>${scanSegHTML()}`;
   }
   INS.innerHTML = S?.kind === 'object' ? h : h + detailPanel() + hookPanel();
 }
@@ -2290,7 +2401,7 @@ function matPanel(o, nodeSpec) { // o = a selected object; or o = null with the 
   const pn = o ? curPart() : null, sp = (o ? (pn ? o.parts && o.parts[pn] : o.mat) : nodeSpec) || {}, tx = sp.tex ?? '', label = pn ? pn.replace(/_/g, ' ') : '';
   const opt = (v, t, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`;
   const rng = (k, lab, v, title) => `<div class="field"><label for="i_${k}">${lab}</label><input type="range" id="i_${k}" data-k="${k}" min="0" max="1" step="0.05" value="${v}" title="${title}"></div>`;
-  return `<div class="sec"><div class="sec-h"><i class="ph ph-paint-bucket"></i>Material · ${!o ? 'this surface' : pn ? 'one piece' : 'whole object'}</div>
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-paint-bucket"></i>Material${!o ? ' · this surface' : pn ? ' · one piece' : ''}</div>
     ${!o ? '' : pn ? `<p class="note keep">${(() => { const pns = curParts(); return pns && pns.length > 1 ? 'Pieces: <b>' + pns.map(n => esc(n.replace(/_/g, ' '))).join('</b>, <b>') + '</b>' : 'Piece: <b>' + esc(label) + '</b>'; })() } (Tab-click more to style them together).</p>` : '<p class="note">Hold Tab and click a piece to style just that piece, or click its name in the hierarchy.</p>'}
     <div class="kv c2"><div class="field"><label for="i_m_preset">Preset</label><select class="input" id="i_m_preset" data-k="m_preset">${opt('', 'As built', sp.preset || '')}${Object.entries(MAT_PRESETS).map(([k, P]) => opt(k, P.label, sp.preset || '')).join('')}</select></div>
       <div class="field"><label for="i_m_color">${!o ? 'Colour' : pn ? 'Piece colour' : 'Tint all pieces'}</label><input class="input" type="color" id="i_m_color" data-k="m_color" value="${sp.color || '#cccccc'}"></div></div>
@@ -2427,6 +2538,7 @@ INS.addEventListener('click', e => {
   else if (a === 'sXm') { scan.xf.rx = ((scan.xf.rx - 90 + 180) % 360) - 180; applyScanXf(); centerScan(); commit(); renderInspector(); }
   else if (a === 'sT') { scan.xf.ry = (scan.xf.ry + 90) % 360; applyScanXf(); centerScan(); renderInspector(); }
   else if (a === 'sC') { centerScan(); renderInspector(); }
+  else if (a === 'sAlign') { alignScan(); }
   else if (a === 'sIn') { scan.xf.s = +(scan.xf.s / 39.3701).toFixed(5); applyScanXf(); centerScan(); renderInspector(); }
   else if (a[0] === 'k' && sketchAct(a)) {}
   else if (a === 'hkCsv') hookCsv();
@@ -2434,6 +2546,7 @@ INS.addEventListener('click', e => {
   else if (a === 'hkUnpin') { const r = hk.runs.find(q => q.id === state.sel?.id), ob = r && state.objects.find(q => q.id === r.objId); if (ob && ob.pins) { delete ob.pins[r.key]; if (!Object.keys(ob.pins).length) delete ob.pins; commit(); hk.rev = -1; } }
   else if (a === 'hkSeed') hookSeed(true);
   else if (a === 'hkNearest') { const r = hk.runs.find(q => q.id === state.sel?.id), ob = r && state.objects.find(q => q.id === r.objId); if (ob) { if (ob.hookTo) { delete ob.hookTo[r.key]; if (!Object.keys(ob.hookTo).length) delete ob.hookTo; } if (r.kind === 'power') delete ob.plugTo; hk.rev = -1; commit(); setTimeout(renderAll, 120); } }
+  else if (a.startsWith('sSeg:')) { const id = +a.slice(5); scan.hl = scan.hl === id ? 0 : id; scanColor(scan.hl ? 'object' : scan.colorBy); renderInspector(); }
   else if (a === 'sDel') { scanRoot.remove(scan.obj); disposeTree(scan.obj); scan = null; state.sel = null; applyVisibility(); renderAll(); }
 });
 
@@ -2483,7 +2596,14 @@ function setTool(t) {
   skToolText(t); if (!state.sel) renderInspector();
 }
 function setViewMode(v) { state.viewMode = v; document.querySelectorAll('#viewMode input').forEach(i => i.checked = i.value === v); applyVisibility(); renderTree(); }
-function renderAll() { renderTree(); renderInspector(); }
+function siteHTML() {
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-ruler"></i>Specs</div>
+      <dl class="readout"><dt>Floor</dt><dd>${fmt(ROOM.w)} × ${fmt(ROOM.d)}</dd><dt>Ceiling</dt><dd>${fmt(126)} · ${fmt(121)} at walls</dd><dt>Area</dt><dd>${(ROOM.w * ROOM.d / 144).toFixed(1)} sq ft</dd><dt>Objects</dt><dd>${state.objects.length}</dd></dl></div>
+    <div class="sec"><div class="sec-h" data-tt="Rules for the whole site, over every thing in it"><i class="ph ph-clipboard-text"></i>Orders</div>
+      <label class="chk"><input type="checkbox" data-site="knobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label></div>`;
+}
+function renderSite() { const el = document.getElementById('site'); if (el && !el.contains(document.activeElement)) el.innerHTML = siteHTML(); }
+function renderAll() { renderTree(); renderInspector(); renderSite(); }
 
 // ---------- top bar + panels wiring ----------
 $('#tools').insertAdjacentHTML('beforeend', '<button class="tb" data-tool="curtain" title="Hang a curtain from a point you click (C)"><i class="ph ph-columns"></i><span class="tl">Curtain</span></button>');
@@ -2565,24 +2685,27 @@ function rzFrame() {
   show(true); rt.tag.textContent = 'Live ray tracing';
 }
 // ---------- render styles: the same room drawn as a blueprint, a white architectural model, or a flat technical drawing ----------
-const STYLES = { real: 'Realistic', blueprint: 'Blueprint', arch: 'Architectural', tech: 'Technical' };
+const STYLES = { real: 'Photoreal', blueprint: 'Blueprint', arch: 'Architectural', tech: 'Technical', sketchpad: 'Sketchpad', journal: 'Journal' };
+const STYLE_ICONS = { real: 'ph-paint-brush-broad', blueprint: 'ph-blueprint', arch: 'ph-buildings', tech: 'ph-ruler', sketchpad: 'ph-notepad', journal: 'ph-book-open-text' };
+const STYLE_ORDER = ['real', 'blueprint', 'arch', 'tech', 'sketchpad', 'journal'];
+const PEN = ['sketchpad', 'journal'];
 const sty = { name: 'real', rev: -1, edges: new WeakMap(), mats: new Map(), lineMat: {}, rim: null, bg: null, fillColor: fill ? fill.color.clone() : null };
 try { const v = localStorage.getItem('reno-layout-editor:style'); if (STYLES[v]) sty.name = v; } catch (e) {}
 function styleStandIn(src) { // the stand-in finish for one real finish, shared by everything that uses it
-  const n = sty.name, glass = src.transparent && src.opacity < 0.9, key = n + '|' + (n === 'tech' ? src.color.getHexString() : '') + '|' + (glass ? src.opacity.toFixed(2) : 'o') + '|' + src.side;
+  const n = sty.name, glass = src.transparent && src.opacity < 0.9, key = n + '|' + (n === 'tech' || PEN.includes(n) ? src.color.getHexString() : '') + '|' + (glass ? src.opacity.toFixed(2) : 'o') + '|' + src.side;
   if (sty.mats.has(key)) return sty.mats.get(key);
   const base = { side: src.side, clippingPlanes: CLIP, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: glass, opacity: glass ? Math.min(0.35, src.opacity) : 1, depthWrite: !glass };
-  const m = n === 'arch' ? new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, roughness: 0.92, metalness: 0 })
+  const m = PEN.includes(n) ? penMat(src, glass) : n === 'arch' ? new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, roughness: 0.92, metalness: 0 })
     : n === 'blueprint' ? new THREE.MeshBasicMaterial({ ...base, color: glass ? 0x6f9fd6 : 0x1b4f95, opacity: glass ? 0.18 : 1 })
     : new THREE.MeshBasicMaterial({ ...base, color: src.color.clone().lerp(new THREE.Color(0xffffff), 0.25) }); // technical: its own colour, unlit
   m.name = 'style_' + n; sty.mats.set(key, m); return m;
 }
 function styleSweep() { // idempotent: anything rebuilt or re-finished since the last sweep gets the stand-in again
-  const n = sty.name, lines = n === 'blueprint' || n === 'tech';
-  if (lines && !sty.lineMat[n]) sty.lineMat[n] = new THREE.LineBasicMaterial({ color: n === 'tech' ? 0x111111 : 0xffffff, clippingPlanes: CLIP, transparent: n === 'blueprint', opacity: n === 'blueprint' ? 0.92 : 1 });
+  const n = sty.name, lines = n === 'blueprint' || n === 'tech' || PEN.includes(n);
+  if (lines && !sty.lineMat[n]) sty.lineMat[n] = PEN.includes(n) ? penLine() : new THREE.LineBasicMaterial({ color: n === 'tech' ? 0x111111 : 0xffffff, clippingPlanes: CLIP, transparent: n === 'blueprint', opacity: n === 'blueprint' ? 0.92 : 1 });
   const tops = [shellRoot, fixRoot, objRoot]; try { tops.push(trunkG); } catch (e) {} // the chest is drawn in the same style as the room, once it exists
   for (const top of tops) top.traverse(m => {
-    if (!m.isMesh || m.userData.styleLine || !m.material || Array.isArray(m.material) || !m.material.color) return;
+    if (!m.isMesh || m.userData.styleLine || m.userData.shLayer || !m.material || Array.isArray(m.material) || (!m.material.color && !m.userData.styleMat)) return;
     if (n === 'real') { if (m.userData.styleMat) { if (m.material === m.userData.styleMat) m.material = m.userData.styleOrig; delete m.userData.styleMat; delete m.userData.styleOrig; } }
     else if (m.material !== m.userData.styleMat || m.userData.styleName !== n) { if (m.material !== m.userData.styleMat) m.userData.styleOrig = m.material; m.userData.styleMat = styleStandIn(m.userData.styleOrig); m.userData.styleName = n; m.material = m.userData.styleMat; m.castShadow = m.castShadow && n === 'arch'; }
     let ln = m.children.find(c => c.userData.styleLine);
@@ -2591,11 +2714,209 @@ function styleSweep() { // idempotent: anything rebuilt or re-finished since the
   });
   sty.rev = sceneRev;
 }
+// Shaders stack as layers on a preset, bottom to top. A base (Standard, Blueprint, Architectural, Technical, Sketchpad, Journal) is the finish underneath:
+// the last one listed wins, and with none the surfaces only hide what is behind them. Toon and X-ray change the finish; Wireframe, Point cloud and
+// Holograph draw over it; a Picture lies over the whole view with a blend; a Background fills behind the room. Each layer keeps its own options.
+const SHADERS = { standard: ['Standard PBR', 'base'], blueprint: ['Blueprint', 'base'], arch: ['Architectural', 'base'], tech: ['Technical', 'base'], sketchpad: ['Sketchpad', 'base'], journal: ['Journal', 'base'],
+  toon: ['Toon', 'mat'], xray: ['X-ray', 'mat'], wireframe: ['Wireframe', 'over'], pointcloud: ['Point cloud', 'over'], holograph: ['Holograph', 'over'],
+  image: ['Picture', 'screen'], background: ['Background', 'bg'] };
+const SH_ICON = { base: 'ph-square', mat: 'ph-drop-half', over: 'ph-stack', screen: 'ph-image', bg: 'ph-gradient' };
+const BLEND3 = [['normal', 'Normal'], ['add', 'Add'], ['subtract', 'Subtract'], ['multiply', 'Multiply']];
+const BLENDCSS = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'].map(b => [b, b[0].toUpperCase() + b.slice(1).replace('-', ' ')]);
+// each layer's options: [key, label, kind, default, then min, max, step for a range, or the choices for a select]
+const LOPT = {
+  toon: [['steps', 'Steps', 'range', 3, 2, 8, 1]],
+  xray: [['color', 'Colour', 'color', '#8fd3ff'], ['opacity', 'Strength', 'range', 0.09, 0.01, 0.6, 0.01], ['blend', 'Blend', 'sel', 'add', BLEND3]],
+  wireframe: [['color', 'Colour', 'color', '#7fe3ff'], ['opacity', 'Opacity', 'range', 0.55, 0.05, 1, 0.05], ['blend', 'Blend', 'sel', 'normal', BLEND3], ['hard', 'Hard edges only', 'check', false]],
+  pointcloud: [['tint', 'One colour', 'check', false], ['color', 'Colour', 'color', '#ffffff'], ['size', 'Point size', 'range', 2, 1, 8, 0.5], ['density', 'Density', 'range', 1, 0.1, 3, 0.1], ['opacity', 'Opacity', 'range', 1, 0.05, 1, 0.05], ['blend', 'Blend', 'sel', 'normal', BLEND3]],
+  holograph: [['color', 'Colour', 'color', '#45d8ff'], ['power', 'Edge glow', 'range', 2, 0.5, 6, 0.1], ['lines', 'Scan lines', 'range', 160, 0, 600, 10], ['speed', 'Speed', 'range', 3, 0, 12, 0.5], ['opacity', 'Strength', 'range', 1, 0.1, 2, 0.05], ['blend', 'Blend', 'sel', 'add', BLEND3]],
+  sketchpad: [['ink', 'Pen', 'color', '#1d3c9c'], ['paper', 'Paper', 'color', '#fbf1a9'], ['rule', 'Rules', 'color', '#86ade0'], ['margin', 'Margin', 'color', '#e0605e'], ['hatch', 'Hatching', 'range', 1, 0, 2, 0.05], ['wobble', 'Wobble', 'range', 1, 0, 3, 0.1]],
+  journal: [['ink', 'Ink', 'color', '#2a1f17'], ['paper', 'Paper', 'color', '#f1e6cc'], ['hatch', 'Hatching', 'range', 1.15, 0, 2, 0.05], ['wobble', 'Wobble', 'range', 0.6, 0, 3, 0.1], ['grain', 'Grain', 'range', 0.6, 0, 1, 0.05]],
+  image: [['src', 'Picture', 'file'], ['fit', 'Fit', 'sel', 'cover', [['cover', 'Fill'], ['contain', 'Fit'], ['repeat', 'Tile'], ['stretch', 'Stretch']]], ['opacity', 'Opacity', 'range', 0.5, 0, 1, 0.01], ['blend', 'Blend', 'sel', 'multiply', BLENDCSS]],
+  background: [['mode', 'Kind', 'sel', 'linear', [['solid', 'Solid'], ['linear', 'Linear gradient'], ['radial', 'Radial gradient']]], ['c1', 'Colour', 'color', '#2a2f45'], ['c2', 'Second colour', 'color', '#0e1018'], ['angle', 'Angle °', 'range', 180, 0, 360, 5]],
+};
+const REBUILD = new Set(['hard', 'density', 'tint']); // these change the shapes drawn, so the layer is drawn again
+const lv = (l, k) => { if (l[k] !== undefined) return l[k]; const o = (LOPT[l.t] || []).find(q => q[0] === k); return o ? o[3] : undefined; };
+const layerOf = l => typeof l === 'string' ? { t: l, id: uid('ly'), on: true } : (l.id ? l : Object.assign(l, { id: uid('ly') }));
+const shd = { layers: [], rev: -1, geo: { wireframe: new WeakMap(), hard: new WeakMap(), pointcloud: new WeakMap() }, run: new Map(), none: null, bgSaved: undefined, bgTex: null };
+const shOn = () => shd.layers.filter(l => l.on !== false && SHADERS[l.t]);
+const shdBusy = () => { const L = shOn(); return L.some(l => ['mat', 'over'].includes(SHADERS[l.t][1])) || !L.some(l => SHADERS[l.t][1] === 'base'); };
+const shdTops = () => { const t = [shellRoot, fixRoot, objRoot]; try { t.push(trunkG); } catch (e) {} return t; };
+const shRun = l => { let r = shd.run.get(l.id); if (!r) { r = { pts: new Map() }; shd.run.set(l.id, r); } return r; };
+const blendOf = b => ({ add: THREE.AdditiveBlending, subtract: THREE.SubtractiveBlending, multiply: THREE.MultiplyBlending }[b] ?? THREE.NormalBlending);
+function setBlend(m, b) { const bl = blendOf(b); if (m.blending !== bl || !m.transparent) { m.blending = bl; m.premultipliedAlpha = b === 'multiply'; m.transparent = true; m.needsUpdate = true; } }
+const sv3 = hex => { const o = {}; new THREE.Color(hex).getRGB(o, THREE.SRGBColorSpace); return new THREE.Vector3(o.r, o.g, o.b); }; // a colour as the screen shows it, for shaders that write straight to it
+
+// --- pen on paper: Sketchpad is a blue pen on a yellow legal pad, Journal is ink cross-hatching on cream paper.
+// Surfaces are shaded by hatching in screen space: the darker the surface, the more sets of lines cross it. The paper (with its rules) is the same
+// function behind the room and on every surface, so the drawing sits on the page. The edges are inked with a little wobble.
+const pen = { u: { ink: { value: sv3('#1d3c9c') }, paper: { value: sv3('#fbf1a9') }, rule: { value: sv3('#86ade0') }, margin: { value: sv3('#e0605e') }, hatch: { value: 1 }, wobble: { value: 1 }, grain: { value: 0.5 }, mode: { value: 0 }, px: { value: 1 } }, quad: null };
+const PEN_GLSL = `uniform vec3 ink; uniform vec3 paper; uniform vec3 rule; uniform vec3 margin; uniform float hatch; uniform float wobble; uniform float grain; uniform float mode; uniform float px;
+  float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+  vec3 paperAt(vec2 f) { vec3 c = paper;
+    if (mode < 0.5) { float y = mod(f.y, 27.0); c = mix(c, rule, (1.0 - smoothstep(0.4, 1.3, abs(y - 13.5))) * 0.75);
+      float mx = min(abs(f.x - 74.0), abs(f.x - 78.0)); c = mix(c, margin, (1.0 - smoothstep(0.4, 1.2, mx)) * 0.8); }
+    else c *= 1.0 - grain * (0.07 * vn(f * 0.8) + 0.06 * vn(f * 0.04));
+    return c; }
+  float strokes(vec2 f, vec2 d, float sp, float w) { float t = dot(f, d) + wobble * 3.0 * (vn(f * 0.025 + d * 7.0) - 0.5); float e = abs(fract(t / sp) - 0.5) * sp;
+    float broken = smoothstep(0.15, 0.35, vn(f * vec2(0.08, 0.02) + d * 3.0)); return (1.0 - smoothstep(w - 0.6, w + 0.6, e)) * mix(0.55, 1.0, broken); }
+`;
+function penInit() {
+  if (pen.quad) return;
+  pen.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: pen.u, depthWrite: false, depthTest: false,
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.9999, 1.0); }', fragmentShader: PEN_GLSL + 'void main() { gl_FragColor = vec4(paperAt(gl_FragCoord.xy / px), 1.0); }' }));
+  pen.quad.frustumCulled = false; pen.quad.renderOrder = -1e9; pen.quad.raycast = () => {}; pen.quad.name = 'paper';
+}
+function penMat(src, glass) {
+  penInit();
+  return new THREE.ShaderMaterial({ uniforms: { ...pen.u, base: { value: sv3('#' + src.color.getHexString()) }, alpha: { value: glass ? 0.25 : 1 } }, side: src.side, clipping: true, clippingPlanes: CLIP,
+    transparent: glass, depthWrite: !glass, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    vertexShader: `varying vec3 vN;
+      #include <clipping_planes_pars_vertex>
+      void main() { vN = normalize(mat3(modelMatrix) * normal); vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+      #include <clipping_planes_vertex>
+      }`,
+    fragmentShader: PEN_GLSL + `uniform vec3 base; uniform float alpha; varying vec3 vN;
+      #include <clipping_planes_pars_fragment>
+      void main() {
+      #include <clipping_planes_fragment>
+        vec2 f = gl_FragCoord.xy / px; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+        float lit = 0.4 + 0.5 * max(dot(n, normalize(vec3(0.42, 0.82, 0.38))), 0.0) + 0.2 * max(dot(n, normalize(vec3(-0.6, 0.3, -0.5))), 0.0);
+        float tone = clamp(lit * (0.55 + 0.6 * dot(base, vec3(0.3, 0.59, 0.11))), 0.0, 1.0), t = (1.0 - tone) * hatch, j = mode > 0.5 ? 1.0 : 0.0, sp = mix(8.0, 5.5, j);
+        float k = strokes(f, normalize(vec2(1.0, 1.15)), sp, 0.55) * smoothstep(0.3, 0.36, t);
+        k = max(k, strokes(f, normalize(vec2(1.0, -0.9)), sp, 0.55) * smoothstep(0.5, 0.56, t));
+        k = max(k, strokes(f, normalize(vec2(0.15, 1.0)), sp * 0.8, 0.5) * smoothstep(0.66, 0.72, t));
+        k = max(k, j * strokes(f, normalize(vec2(1.0, 0.1)), sp * 0.7, 0.5) * smoothstep(0.78, 0.84, t));
+        gl_FragColor = vec4(mix(paperAt(f), ink, clamp(k, 0.0, 1.0) * 0.92), alpha); }` });
+}
+function penLine() { // edges in ink: each corner shifted a hair, the same way wherever it is shared, so lines still meet
+  return new THREE.ShaderMaterial({ uniforms: { ink: pen.u.ink, wobble: pen.u.wobble }, clipping: true, clippingPlanes: CLIP, transparent: true,
+    vertexShader: `uniform float wobble;
+      #include <clipping_planes_pars_vertex>
+      float h31(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+      void main() { vec3 p = position + (vec3(h31(position), h31(position + 3.1), h31(position + 7.7)) - 0.5) * 0.006 * wobble; vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition;
+      #include <clipping_planes_vertex>
+      }`,
+    fragmentShader: `uniform vec3 ink;
+      #include <clipping_planes_pars_fragment>
+      void main() {
+      #include <clipping_planes_fragment>
+      gl_FragColor = vec4(ink, 0.9); }` });
+}
+function penTune(l) { const u = pen.u; u.ink.value.copy(sv3(lv(l, 'ink'))); u.paper.value.copy(sv3(lv(l, 'paper'))); if (l.t === 'sketchpad') { u.rule.value.copy(sv3(lv(l, 'rule'))); u.margin.value.copy(sv3(lv(l, 'margin'))); }
+  u.hatch.value = +lv(l, 'hatch'); u.wobble.value = +lv(l, 'wobble'); u.grain.value = +(lv(l, 'grain') ?? 0); u.mode.value = l.t === 'journal' ? 1 : 0; }
+
+// --- finishes and overlays, one set per layer so two layers of one kind can differ
+function toonRamp(l, r) { const n = Math.round(+lv(l, 'steps')), d = new Uint8Array(n).map((_, i) => Math.round(40 + 215 * i / (n - 1)));
+  if (r.ramp) r.ramp.dispose(); r.ramp = new THREE.DataTexture(d, n, 1, THREE.RedFormat); r.ramp.minFilter = r.ramp.magFilter = THREE.NearestFilter; r.ramp.needsUpdate = true;
+  for (const m of r.toon.values()) { m.gradientMap = r.ramp; m.needsUpdate = true; } }
+function shdMat(src, l) {
+  if (l === 'none') return shd.none || (shd.none = new THREE.MeshBasicMaterial({ colorWrite: false, clippingPlanes: CLIP, name: 'shader_none' })); // no base: it only hides what is behind it
+  const r = shRun(l);
+  if (l.t === 'xray') { if (!r.xray) { r.xray = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthWrite: false, clippingPlanes: CLIP, name: 'shader_xray' }); layerTune(l); } return r.xray; }
+  if (!r.toon) { r.toon = new Map(); toonRamp(l, r); }
+  let m = r.toon.get(src); if (m) return m;
+  m = new THREE.MeshToonMaterial({ side: src.side, clippingPlanes: CLIP, color: src.color ? src.color.clone() : 0xffffff, map: src.map || null, gradientMap: r.ramp, transparent: src.transparent, opacity: src.opacity, name: 'shader_toon' });
+  r.toon.set(src, m); return m;
+}
+function shdOverlay(m, l) { // one layer drawn over one mesh, as a child that moves with it
+  const g = m.geometry, r = shRun(l); let q;
+  if (l.t === 'wireframe') { const hard = !!lv(l, 'hard'), cache = hard ? shd.geo.hard : shd.geo.wireframe; let w = cache.get(g); if (!w) { w = hard ? new THREE.EdgesGeometry(g, 20) : new THREE.WireframeGeometry(g); cache.set(g, w); }
+    if (!r.wire) { r.wire = new THREE.LineBasicMaterial({ clippingPlanes: CLIP }); layerTune(l); } q = new THREE.LineSegments(w, r.wire); }
+  else if (l.t === 'pointcloud') { const dk = +lv(l, 'density'); let per = shd.geo.pointcloud.get(g); if (!per) { per = {}; shd.geo.pointcloud.set(g, per); } const pg = per[dk] || (per[dk] = samplePoints(g, dk));
+    const src = m.userData.shIn || m.userData.styleOrig || m.material, key = lv(l, 'tint') ? 'tint' : src.color ? src.color.getHexString() : 'ffffff';
+    let pm = r.pts.get(key); if (!pm) { pm = new THREE.PointsMaterial({ sizeAttenuation: false, clippingPlanes: CLIP }); if (key !== 'tint') pm.color.set('#' + key); r.pts.set(key, pm); layerTune(l); } q = new THREE.Points(pg, pm); }
+  else { if (!r.holo) { r.holo = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, c: { value: new THREE.Color() }, power: { value: 2 }, lines: { value: 160 }, speed: { value: 3 }, k: { value: 1 } }, clipping: true, clippingPlanes: CLIP, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
+        #include <clipping_planes_pars_vertex>
+        void main() { vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mvPosition.xyz); vY = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * mvPosition;
+        #include <clipping_planes_vertex>
+        }`,
+      fragmentShader: `uniform float t; uniform vec3 c; uniform float power; uniform float lines; uniform float speed; uniform float k; varying vec3 vN; varying vec3 vV; varying float vY;
+        #include <clipping_planes_pars_fragment>
+        void main() {
+        #include <clipping_planes_fragment>
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), power); float s = lines > 0.0 ? 0.65 + 0.35 * sin(vY * lines - t * speed) : 1.0; gl_FragColor = vec4(c * (0.06 + 1.1 * f) * s * k, 1.0); }` }); layerTune(l); }
+    q = new THREE.Mesh(g, r.holo); }
+  q.userData.shLayer = l.t; q.raycast = () => {}; q.castShadow = q.receiveShadow = false; m.add(q);
+}
+function samplePoints(g, density = 1) { // ponytail: points spread over the surface by area, about 9000 a square metre, capped at 12000 a shape; a real scan's points come with the scan
+  const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), tris = []; let total = 0;
+  for (let i = 0; i + 2 < n; i += 3) { const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2; a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
+    total += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2; tris.push([ia, ib, ic, total]); }
+  const N = Math.min(12000 * density, Math.max(24, Math.round(total * 9000 * density))), out = new Float32Array(N * 3);
+  for (let k = 0; k < N; k++) { const r = Math.random() * total; let lo = 0, hi = tris.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (tris[mid][3] < r) lo = mid + 1; else hi = mid; }
+    const [ia, ib, ic] = tris[lo] || [0, 0, 0]; a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic); let u = Math.random(), v = Math.random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    b.sub(a); c.sub(a); a.addScaledVector(b, u).addScaledVector(c, v); out.set([a.x, a.y, a.z], k * 3); }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(out, 3)); return pg;
+}
+function layerTune(l) { // a layer's options, applied where it is already drawn
+  const r = shd.run.get(l.id);
+  if (r) { const col = new THREE.Color(lv(l, 'color') || '#ffffff'), op = +(lv(l, 'opacity') ?? 1), b = lv(l, 'blend');
+    if (r.xray) { r.xray.color.copy(col); r.xray.opacity = op; setBlend(r.xray, b); }
+    if (r.wire) { r.wire.color.copy(col); r.wire.opacity = op; setBlend(r.wire, b); }
+    for (const [k, pm] of r.pts) { if (k === 'tint') pm.color.copy(col); pm.size = +lv(l, 'size'); pm.opacity = op; setBlend(pm, b); }
+    if (r.holo) { const u = r.holo.uniforms; u.c.value.copy(col); u.power.value = +lv(l, 'power'); u.lines.value = +lv(l, 'lines'); u.speed.value = +lv(l, 'speed'); u.k.value = op; setBlend(r.holo, b); }
+    if (l.t === 'toon' && r.toon) toonRamp(l, r); }
+  if (PEN.includes(l.t)) penTune(l);
+  if (l.t === 'image' || l.t === 'background') screenApply();
+}
+function shaderUndo() { // every mesh back to the finish it had before the layers
+  const gone = []; for (const top of shdTops()) top.traverse(m => { if (m.userData.shLayer) { gone.push(m); return; } if (m.userData.shOut) { if (m.material === m.userData.shOut) m.material = m.userData.shIn; delete m.userData.shOut; delete m.userData.shIn; } });
+  for (const q of gone) q.parent && q.parent.remove(q); shd.rev = -1;
+}
+function shaderSweep() {
+  const L = shOn(), mods = L.filter(l => SHADERS[l.t][1] === 'mat'), overs = L.filter(l => SHADERS[l.t][1] === 'over'); if (!L.some(l => ['base', 'mat'].includes(SHADERS[l.t][1]))) mods.unshift('none');
+  const meshes = []; for (const top of shdTops()) top.traverse(m => { if (m.isMesh && !m.userData.shLayer && !m.userData.styleLine && m.material && !Array.isArray(m.material) && m.geometry && m.geometry.attributes.position) meshes.push(m); });
+  for (const m of meshes) { if (mods.length) { const src = m.material; let out = src; for (const l of mods) out = shdMat(l === 'none' || l.t === 'xray' ? src : out, l); if (out !== src) { m.userData.shIn = src; m.userData.shOut = out; m.material = out; } }
+    for (const l of overs) shdOverlay(m, l); }
+  shd.rev = sceneRev;
+}
+// --- the layers that are not on the room: pictures over the view (blended by the browser) and the background behind it
+function bgTex(l) { const m = lv(l, 'mode'); if (m === 'solid') return new THREE.Color(lv(l, 'c1'));
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d'), a = (+lv(l, 'angle') - 90) * Math.PI / 180;
+  const g = m === 'radial' ? x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.71) : x.createLinearGradient(S / 2 - Math.cos(a) * S / 2, S / 2 - Math.sin(a) * S / 2, S / 2 + Math.cos(a) * S / 2, S / 2 + Math.sin(a) * S / 2);
+  g.addColorStop(0, lv(l, 'c1')); g.addColorStop(1, lv(l, 'c2')); x.fillStyle = g; x.fillRect(0, 0, S, S);
+  if (shd.bgTex) shd.bgTex.dispose(); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return shd.bgTex = t; }
+function screenApply() {
+  const wrap = $('#stagewrap'), st = wrap.querySelector('three-d-stage'); wrap.querySelectorAll('.scrL').forEach(e => e.remove()); wrap.style.isolation = 'isolate'; let after = st;
+  for (const l of shOn().filter(l => l.t === 'image' && l.src)) { const d = document.createElement('div'), fit = lv(l, 'fit'); d.className = 'scrL';
+    Object.assign(d.style, { position: 'absolute', inset: '0', pointerEvents: 'none', backgroundImage: `url("${l.src}")`, backgroundPosition: 'center', backgroundRepeat: fit === 'repeat' ? 'repeat' : 'no-repeat', backgroundSize: fit === 'stretch' ? '100% 100%' : fit === 'repeat' ? 'auto' : fit, opacity: lv(l, 'opacity'), mixBlendMode: lv(l, 'blend') });
+    after.after(d); after = d; }
+  const bg = shOn().filter(l => l.t === 'background').pop();
+  if (bg) { if (shd.bgSaved === undefined) shd.bgSaved = scene.background; scene.background = bgTex(bg); } else if (shd.bgSaved !== undefined) { scene.background = shd.bgSaved; shd.bgSaved = undefined; }
+}
+// Presets: a name, an icon, ray (trace or march) and textures, the style lights, and the layers. A locked preset cannot be deleted; the built-in ones are always locked.
+const PRESET_ICONS = ['ph-paint-brush-broad', 'ph-blueprint', 'ph-buildings', 'ph-ruler', 'ph-notepad', 'ph-book-open-text', 'ph-palette', 'ph-paint-brush', 'ph-sparkle', 'ph-moon', 'ph-ghost', 'ph-cube', 'ph-lightning', 'ph-planet'];
+const pre = { list: [], cur: 'real', open: new Set() };
+function presetsLoad() {
+  try { pre.list = JSON.parse(localStorage.getItem('reno-layout-editor:presets') || '[]'); pre.cur = localStorage.getItem('reno-layout-editor:preset') || sty.name; } catch (e) {}
+  const lights = () => ({ studio: { ...state.lights.studio }, sun: { ...state.lights.sun } });
+  STYLE_ORDER.forEach((k, i) => { if (!pre.list.some(p => p.id === k)) pre.list.splice(i, 0, { id: k, name: STYLES[k], icon: STYLE_ICONS[k], built: true, ray: false, mode: 'trace', tex: !!state.texOn, lights: lights(), layers: [k === 'real' ? 'standard' : k] }); });
+  for (const p of pre.list) p.layers = (p.layers || []).map(layerOf);
+  if (!pre.list.some(p => p.id === pre.cur)) pre.cur = 'real';
+}
+const presetsSave = () => { try { localStorage.setItem('reno-layout-editor:presets', JSON.stringify(pre.list)); localStorage.setItem('reno-layout-editor:preset', pre.cur); return true; } catch (e) { toast('Could not keep the presets: a picture in one may be too big for this browser'); return false; } };
+const presetNow = () => pre.list.find(p => p.id === pre.cur) || pre.list[0];
+function presetApply(p, boot) {
+  pre.cur = p.id; p.layers = p.layers.map(layerOf); presetsSave();
+  const base = [...p.layers].reverse().find(l => l.on !== false && SHADERS[l.t] && SHADERS[l.t][1] === 'base');
+  shaderUndo(); shd.layers = p.layers; shd.bgSaved = undefined; setStyle(!base || base.t === 'standard' ? 'real' : base.t); if (base) layerTune(base);
+  screenApply();
+  if (!boot) rayWant(!!p.ray, p.mode || 'trace'); // ponytail: not on load, so opening the editor never starts a ray tracer by itself
+  if (!!p.tex !== !!state.texOn) $('#tTex').click();
+  for (const k of ['studio', 'sun']) if (p.lights && p.lights[k]) Object.assign(state.lights[k], p.lights[k]); applyLights(); styLightListUI();
+  const bi = document.querySelector('#bStyle i'); if (bi) bi.className = 'ph ' + (p.icon || 'ph-palette');
+  if (pre.ui) pre.ui();
+}
+function cycleStyle() { const i = pre.list.findIndex(p => p.id === pre.cur); presetApply(pre.list[(i + 1) % pre.list.length]); toast(presetNow().name); }
 function setStyle(n) {
   sty.name = STYLES[n] ? n : 'real'; try { localStorage.setItem('reno-layout-editor:style', sty.name); } catch (e) {}
   if (sty.bg === null) sty.bg = scene.background || false;
-  scene.background = sty.name === 'blueprint' ? new THREE.Color(0x143f7c) : sty.name === 'tech' ? new THREE.Color(0xffffff) : sty.name === 'arch' ? new THREE.Color(0x202126) : (sty.bg || null);
-  $('#labels').classList.toggle('bp', sty.name === 'blueprint'); $('#labels').classList.toggle('tech', sty.name === 'tech');
+  scene.background = sty.name === 'blueprint' ? new THREE.Color(0x143f7c) : sty.name === 'tech' ? new THREE.Color(0xffffff) : sty.name === 'arch' ? new THREE.Color(0x202126) : PEN.includes(sty.name) ? new THREE.Color(0xf4efd8) : (sty.bg || null);
+  $('#labels').classList.toggle('bp', sty.name === 'blueprint'); $('#labels').classList.toggle('tech', sty.name === 'tech'); $('#labels').classList.toggle('pad', PEN.includes(sty.name));
+  if (PEN.includes(sty.name)) { penInit(); pen.u.mode.value = sty.name === 'journal' ? 1 : 0; if (!pen.quad.parent) scene.add(pen.quad); } else if (pen.quad && pen.quad.parent) scene.remove(pen.quad);
   styleSweep(); applyLights(); syncAllObjects(); styleSweep(); const el = $('#styleSeg'); if (el) el.value = sty.name;
 }
 function styleLights() { // architectural: a white model under three coloured lights; every other style leaves the lights as they are
@@ -2610,7 +2931,7 @@ function styleLights() { // architectural: a white model under three coloured li
   } else { key.position.copy(sty.home.key); if (fill) { fill.position.copy(sty.home.fill); if (sty.fillColor) fill.color.copy(sty.fillColor); } }
 }
 function styleLabels() { // blueprint: every object named, the selected one dimensioned, and the room's overall size along its edges
-  if (sty.name !== 'blueprint') return;
+  if (sty.name !== 'blueprint' && sty.name !== 'sketchpad') return;
   lbl('sty_room_w', toW(ROOM.w / 2, -8, 0), fmt(ROOM.w), 'ann dim'); lbl('sty_room_d', toW(-8, ROOM.d / 2, 0), fmt(ROOM.d), 'ann dim'); lbl('sty_room_h', toW(-4, -4, ROOM.h / 2), fmt(ROOM.h) + ' ceiling', 'ann dim');
 }
 // Outlines for round things only. The edge lines above exist where two flat faces meet, so a cylinder or a rounded cushion had no outline along
@@ -2621,7 +2942,7 @@ function isRound(geo, edges) { // a named round shape, or a smooth one: lots of 
 }
 const ink = { rt: null, quad: null, cam: null, norm: null, w: 0, h: 0 };
 function inkPass() {
-  const n = sty.name; if (n !== 'blueprint' && n !== 'tech') return;
+  const n = sty.name; if (n !== 'blueprint' && n !== 'tech' && !PEN.includes(n)) return;
   const size = R.getDrawingBufferSize(new THREE.Vector2()), w = size.x, h = size.y; if (w < 2 || h < 2) return;
   if (!ink.rt || ink.w !== w || ink.h !== h) { if (ink.rt) { ink.rt.depthTexture.dispose(); ink.rt.dispose(); }
     ink.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); ink.rt.depthTexture = new THREE.DepthTexture(w, h); ink.w = w; ink.h = h; }
@@ -2641,7 +2962,7 @@ function inkPass() {
   if (lm) lm.visible = false; scene.background = null; R.setClearColor(0x000000, 0); R.setRenderTarget(ink.rt); R.clear(); scene.overrideMaterial = ink.blank; R.render(scene, c); // depth of everything, so round things are still hidden behind what is in front of them
   const lay = c.layers.mask; c.layers.set(2); R.autoClear = false; scene.overrideMaterial = ink.norm; R.render(scene, c); R.autoClear = ac; c.layers.mask = lay; // then mark the round surfaces that can actually be seen
   R.setRenderTarget(null); scene.overrideMaterial = om; scene.background = bg; R.setClearColor(col, al); if (lm) lm.visible = true; hid.forEach(k => { k.visible = true; });
-  const u = ink.quad.material.uniforms; u.tN.value = ink.rt.texture; u.tD.value = ink.rt.depthTexture; u.texel.value.set(1 / w, 1 / h); u.near.value = c.near; u.far.value = c.far; u.ortho.value = c.isOrthographicCamera ? 1 : 0; u.color.value.set(n === 'tech' ? 0x111111 : 0xffffff); u.px.value = Math.max(1, R.getPixelRatio());
+  const u = ink.quad.material.uniforms; u.tN.value = ink.rt.texture; u.tD.value = ink.rt.depthTexture; u.texel.value.set(1 / w, 1 / h); u.near.value = c.near; u.far.value = c.far; u.ortho.value = c.isOrthographicCamera ? 1 : 0; if (PEN.includes(n)) u.color.value.setRGB(pen.u.ink.value.x, pen.u.ink.value.y, pen.u.ink.value.z); else u.color.value.set(n === 'tech' ? 0x111111 : 0xffffff); u.px.value = Math.max(1, R.getPixelRatio());
   R.autoClear = false; R.render(ink.quad, ink.cam); R.autoClear = ac;
 }
 
@@ -2677,9 +2998,10 @@ function initStyles() {
     #labels.bp .ml.ann.dim { font-family: 'RenoHand', 'Segoe Print', 'Bradley Hand', cursive; font-size: 14px; }
     .ml.ann { background: none; box-shadow: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; letter-spacing: .02em; pointer-events: none; }
     #labels.bp .ml { color: #fff; background: rgba(20,63,124,.55); box-shadow: 0 0 0 1px rgba(255,255,255,.55); } #labels.bp .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #143f7c, 0 0 3px #143f7c; } #labels.bp .ml.ann.dim { box-shadow: 0 1px 0 0 #fff; }
+    #labels.pad .ml { color: #1d3c9c; background: rgba(251,241,169,.8); box-shadow: 0 0 0 1px rgba(29,60,156,.45); font-family: 'RenoHand', 'Segoe Print', cursive; font-size: 13px; } #labels.pad .ml.ann { background: none; box-shadow: none; }
     #labels.tech .ml { color: #111; background: rgba(255,255,255,.8); box-shadow: 0 0 0 1px #111; } #labels.tech .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff; } #labels.tech .ml.ann.dim { box-shadow: 0 1px 0 0 #111; }`; document.head.appendChild(css);
   const f = $('#lightSeg') && $('#lightSeg').closest('.field');
-  if (f) { f.insertAdjacentHTML('beforebegin', '<div class="field"><label>Render style</label><select class="input" id="styleSeg">' + Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('') + '</select></div>');
+  if (f) { f.insertAdjacentHTML('beforebegin', '<div class="field"><label>Style</label><select class="input" id="styleSeg">' + STYLE_ORDER.map(k => `<option value="${k}">${STYLES[k]}</option>`).join('') + '</select></div>');
     $('#styleSeg').value = sty.name; $('#styleSeg').addEventListener('change', e => setStyle(e.target.value)); }
   if (sty.name !== 'real') setStyle(sty.name);
 }
@@ -2807,14 +3129,25 @@ function initStudy() {
 // Drop an object (or a group) on it to store it; open it to put things back exactly where they were. It is not part of the room: it never exports, ray traces or snaps.
 const TRUNK = { x: ROOM.w + 44, y: 104, w: 40, d: 22, h: 22 };
 const trunkG = new THREE.Group(); trunkG.name = 'trunk'; trunkG.position.copy(toW(TRUNK.x, TRUNK.y, 0)); scene.add(trunkG);
-let trunkLid = null, trunkHot = false, trunkDlg = null;
-{ const wood = new THREE.MeshStandardMaterial({ color: srgb('#6e4a2c'), roughness: 0.7 }), band = new THREE.MeshStandardMaterial({ color: srgb('#26282e'), roughness: 0.45, metalness: 0.6 }), brass = new THREE.MeshStandardMaterial({ color: srgb('#b48e4f'), roughness: 0.35, metalness: 0.7 });
-  const bx = (par, w, h, d, x, y, z, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w * K, h * K, d * K), m); q.position.set(x * K, y * K, z * K); q.castShadow = true; q.receiveShadow = true; par.add(q); return q; };
+let trunkLid = null, trunkHot = false, trunkDlg = null, trunkGulp = 0; // trunkGulp: things shrinking in, so the lid stays open
+{ // the lockbox: a yellow rotomolded case, rounded all round, with black latches and handles and foam inside
+  const yel = new THREE.MeshStandardMaterial({ color: srgb('#f3b80c'), roughness: 0.58 }), blk = new THREE.MeshStandardMaterial({ color: srgb('#1b1c1f'), roughness: 0.62 }), foam = new THREE.MeshStandardMaterial({ color: srgb('#2c2d31'), roughness: 1 });
+  const fin = (par, q, x, y, z) => { q.position.set(x * K, y * K, z * K); q.castShadow = true; q.receiveShadow = true; par.add(q); return q; };
+  const bx = (par, w, h, d, x, y, z, m) => fin(par, new THREE.Mesh(new THREE.BoxGeometry(w * K, h * K, d * K), m), x, y, z);
+  const rb = (par, w, h, d, r, x, y, z, m) => { // a box with round corners in plan and softened top and bottom edges; y is its bottom
+    const b = Math.min(0.9, h / 4), s = new THREE.Shape(), hw = w / 2 - r - b * 0.6, hd = d / 2 - r - b * 0.6;
+    s.absarc(hw, hd, r, 0, Math.PI / 2); s.absarc(-hw, hd, r, Math.PI / 2, Math.PI); s.absarc(-hw, -hd, r, Math.PI, 1.5 * Math.PI); s.absarc(hw, -hd, r, 1.5 * Math.PI, 2 * Math.PI);
+    const g = new THREE.ExtrudeGeometry(s, { depth: h - 2 * b, bevelEnabled: true, bevelSize: b * 0.6, bevelThickness: b, bevelSegments: 3, curveSegments: 6 });
+    g.rotateX(-Math.PI / 2); g.translate(0, b, 0); g.scale(K, K, K); return fin(par, new THREE.Mesh(g, m), x, y, z); };
   const { w, d } = TRUNK, bh = 15, lh = 6;
-  bx(trunkG, w, bh, d, 0, bh / 2, 0, wood); for (const sx of [-w / 2 + 5, 0, w / 2 - 5]) bx(trunkG, 2, bh + 0.3, d + 0.5, sx, bh / 2, 0, band); bx(trunkG, w + 0.5, 1.2, d + 0.5, 0, 0.6, 0, band);
+  rb(trunkG, w, bh, d, 2.6, 0, 0, 0, yel); bx(trunkG, w - 3, 0.5, d - 3, 0, bh - 0.2, 0, foam); // body, and the foam seen when the lid is up
+  for (const sx of [-1, 1]) { bx(trunkG, 4.2, 4.6, 1.3, sx * w / 4, bh - 1.6, d / 2 + 0.3, blk); bx(trunkG, 1.2, 5, 5, sx * (w / 2 + 0.3), bh - 4, 0, blk); } // latches over the seam, side handles
+  for (const sx of [-w / 2 + 4, w / 2 - 4]) bx(trunkG, 2.4, 1.2, d + 0.8, sx, 0.6, 0, blk); // feet
+  fin(trunkG, new THREE.Mesh(new THREE.CylinderGeometry(1 * K, 1 * K, 0.6 * K, 16).rotateX(Math.PI / 2), blk), -w / 2 + 6, bh / 2, d / 2 + 0.2); // pressure valve
   trunkLid = new THREE.Group(); trunkLid.position.set(0, bh * K, -d / 2 * K); trunkG.add(trunkLid); // hinged along the back edge
-  bx(trunkLid, w, lh, d, 0, lh / 2, d / 2, wood); for (const sx of [-w / 2 + 5, 0, w / 2 - 5]) bx(trunkLid, 2, lh + 0.3, d + 0.5, sx, lh / 2, d / 2, band); bx(trunkLid, 4, 3.5, 0.8, 0, 1.2, d + 0.3, brass);
-  for (const sx of [-1, 1]) bx(trunkG, 0.8, 4, 6, sx * (w / 2 + 0.5), bh - 4, 0, brass); // side handles
+  rb(trunkLid, w, lh, d, 2.6, 0, 0, d / 2, yel);
+  for (const sz of [-4.5, 4.5]) rb(trunkLid, w - 9, 0.7, 2.2, 0.9, 0, lh - 0.1, d / 2 + sz, yel); // ribs across the lid
+  bx(trunkLid, 9, 1.3, 1.6, 0, lh / 2, d + 0.7, blk); // carry handle on the front
 }
 let trunkPtr = null; window.addEventListener('pointermove', e => { trunkPtr = e; }, true);
 // on the trunk = the object's centre has been moved over it, or the pointer itself is on the chest
@@ -2830,14 +3163,15 @@ function trunkPlace(x, y) { // the chest lives outside the floor plan: a spot in
   TRUNK.x = Math.round(x); TRUNK.y = Math.round(y); trunkG.position.copy(toW(TRUNK.x, TRUNK.y, 0));
 }
 trunkPlace(TRUNK.x, TRUNK.y);
-let trunkGrab = null; // a press on the chest: becomes a move if held or pulled, otherwise a click that opens it
+let trunkGrab = null; // a press on the lockbox: pulled, it moves; held still, it dumps everything; a click takes out the last thing put in
 function trunkPress(e) {
   if (state.tool !== 'select' || !trunkG.visible) return false; setRay(e); if (!ray.intersectObject(trunkG, true).length) return false;
-  const p = planeHit(e, 0) || { x: TRUNK.x, y: TRUNK.y }; trunkGrab = { x: e.clientX, y: e.clientY, off: { x: TRUNK.x - p.x, y: TRUNK.y - p.y }, moving: false, t: setTimeout(() => { if (trunkGrab) { trunkGrab.moving = true; stage.style.cursor = 'grabbing'; } }, 220) };
+  const p = planeHit(e, 0) || { x: TRUNK.x, y: TRUNK.y }; trunkGrab = { x: e.clientX, y: e.clientY, off: { x: TRUNK.x - p.x, y: TRUNK.y - p.y }, moving: false, t: setTimeout(() => { if (trunkGrab && !trunkGrab.moving) { trunkGrab.dumped = true; lockboxDump(); } }, 700) };
   controls.enabled = false; return true;
 }
-window.addEventListener('pointermove', e => { if (!trunkGrab) return; if (!trunkGrab.moving && Math.hypot(e.clientX - trunkGrab.x, e.clientY - trunkGrab.y) > 5) { trunkGrab.moving = true; stage.style.cursor = 'grabbing'; } if (trunkGrab.moving) { const p = planeHit(e, 0); if (p) trunkPlace(p.x + trunkGrab.off.x, p.y + trunkGrab.off.y); } });
-window.addEventListener('pointerup', () => { if (!trunkGrab) return; const g = trunkGrab; trunkGrab = null; clearTimeout(g.t); controls.enabled = true; stage.style.cursor = ''; if (g.moving) trunkSave(); else trunkOpen(); });
+window.addEventListener('pointermove', e => { if (!trunkGrab || trunkGrab.dumped) return; if (!trunkGrab.moving && Math.hypot(e.clientX - trunkGrab.x, e.clientY - trunkGrab.y) > 5) { trunkGrab.moving = true; clearTimeout(trunkGrab.t); stage.style.cursor = 'grabbing'; } if (trunkGrab.moving) { const p = planeHit(e, 0); if (p) trunkPlace(p.x + trunkGrab.off.x, p.y + trunkGrab.off.y); } });
+window.addEventListener('pointerup', () => { if (!trunkGrab) return; const g = trunkGrab; trunkGrab = null; clearTimeout(g.t); controls.enabled = true; stage.style.cursor = '';
+  if (g.moving) trunkSave(); else if (!g.dumped) { if (state.trunk.length) trunkUnpack(state.trunk.length - 1); else toast('The lockbox is empty'); } });
 // a small picture of some objects, built loose (not in the room) and drawn off-screen
 function looseThumb(items) {
   const S = 144; if (!thumbKit) { const sc = new THREE.Scene(); sc.background = new THREE.Color(0x2a2b33); sc.add(new THREE.HemisphereLight(0xffffff, 0x555560, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 3, 2.5); sc.add(dl);
@@ -2855,20 +3189,71 @@ function looseThumb(items) {
   const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = T.lut[px[a]]; im.data[b + 1] = T.lut[px[a + 1]]; im.data[b + 2] = T.lut[px[a + 2]]; im.data[b + 3] = 255; }
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
+function shrinkInto(list, then) { // what goes in the lockbox shrinks into it before it is gone
+  const gs = list.map(o => objGroups.get(o.id)).filter(Boolean); if (!gs.length) return then();
+  const to = objRoot.worldToLocal(trunkG.localToWorld(new THREE.Vector3(0, 12 * K, 0))), from = gs.map(g => [g.position.clone(), g.scale.clone()]), t0 = performance.now(), T = 380;
+  trunkGulp++;
+  (function step(now) { const k = Math.min(1, (now - t0) / T), e = k * k;
+    gs.forEach((g, i) => { g.position.lerpVectors(from[i][0], to, e); g.scale.copy(from[i][1]).multiplyScalar(Math.max(0.02, 1 - e)); });
+    if (k < 1) requestAnimationFrame(step); else { trunkGulp--; then(); } })(t0);
+}
 function trunkStash(list, home) { // list: the objects going in; home: where each was before it was picked up
-  { const fixed = list.filter(o => ['wall', 'service'].includes(o.type)); if (fixed.length) { toast('Walls and hookup points are part of the room, so they stay out of the trunk'); list = list.filter(o => !fixed.includes(o)); } }
-  if (!list.length) return; const ids = new Set(list.map(o => o.id)), first = list[0];
+  { const fixed = list.filter(o => ['wall', 'service'].includes(o.type)); if (fixed.length) { toast('Walls and hookup points are part of the room, so they stay out of the lockbox'); list = list.filter(o => !fixed.includes(o)); } }
+  if (!list.length) return; shrinkInto(list, () => trunkStashNow(list, home));
+}
+function trunkStashNow(list, home) {
+  const ids = new Set(list.map(o => o.id));
   const items = list.map(o => { const c = clone(o), h = home && home.get(o.id); if (h) { c.x = h.x; c.y = h.y; c.rot = h.rot; if (h.z !== undefined) c.z = h.z; } return c; });
-  state.trunk.push({ name: list.length > 1 && first.group ? first.group.split(SEP)[0] : first.name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
+  state.trunk.push(bundleOf(list, items));
   if (!trunkIsOpen() && onTrunkButton()) trunkOpen(); // thrown at the button: show it landing
   state.objects = state.objects.filter(o => !ids.has(o.id)); state.sel = null; state.partSel = null;
-  syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); trunkUI(); toast(items.length === 1 ? items[0].name + ' is in the trunk' : items.length + ' things are in the trunk');
+  syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); trunkUI(); toast(items.length === 1 ? items[0].name + ' is in the lockbox' : items.length + ' things are in the lockbox');
+}
+const bundleOf = (list, items = list.map(clone)) => ({ name: list.length > 1 && list[0].group ? list[0].group.split(SEP)[0] : list[0].name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
+// Pack and Dump: everything outside the Shell goes in the lockbox; everything in it comes out in groups beside it, outside the Shell
+let lbOut = false; // true once dumped, so the button offers Pack next
+const IN_SHELL = 12; // ponytail: a footprint centre within 12″ of the walls counts as in, so what sits in the wall stays; use the real wall outline if rooms stop being boxes
+const inShell = o => o.x > -IN_SHELL && o.x < ROOM.w + IN_SHELL && o.y > -IN_SHELL && o.y < ROOM.d + IN_SHELL;
+function lockboxPack() {
+  const out = state.objects.filter(o => !o.locked && !['wall', 'service'].includes(o.type) && !inShell(o));
+  lbOut = false; if (!out.length) { trunkUI(); toast('Everything is inside the Shell'); return; }
+  shrinkInto(out, () => lockboxPackNow(out));
+}
+function lockboxPackNow(out) {
+  const units = new Map(); for (const o of out) { const k = o.group ? gTop(o.group) : o.id; if (!units.has(k)) units.set(k, []); units.get(k).push(o); }
+  for (const list of units.values()) state.trunk.push(bundleOf(list));
+  const ids = new Set(out.map(o => o.id)); state.objects = state.objects.filter(o => !ids.has(o.id)); state.sel = null; state.partSel = null;
+  syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); trunkUI(); toast(out.length === 1 ? out[0].name + ' is packed' : out.length + ' things are packed in the lockbox');
+}
+function lockboxDump() {
+  if (!state.trunk.length) { toast('The lockbox is empty'); return; }
+  // rows run along the wall the lockbox sits beyond, each row further out from the room, centred on the lockbox
+  const ns = Math.abs((TRUNK.y - ROOM.d / 2) / ROOM.d) > Math.abs((TRUNK.x - ROOM.w / 2) / ROOM.w), s = Math.sign(ns ? TRUNK.y - ROOM.d / 2 : TRUNK.x - ROOM.w / 2) || 1;
+  const G = 18, L = (ns ? ROOM.w : ROOM.d) + 96, rows = [], back = []; let row = null;
+  for (const b of state.trunk.splice(0)) { const items = b.items.filter(o => BUILD[o.type]); if (!items.length) continue;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const o of items) { const r = (o.rot || 0) * D2R, c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)), w = o.w || 12, d = o.d || 12, ex = (w * c + d * sn) / 2, ey = (w * sn + d * c) / 2; x0 = Math.min(x0, o.x - ex); x1 = Math.max(x1, o.x + ex); y0 = Math.min(y0, o.y - ey); y1 = Math.max(y1, o.y + ey); }
+    const st = ns ? x1 - x0 : y1 - y0, sd = ns ? y1 - y0 : x1 - x0, u = { items, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, st };
+    if (!row || (row.len + st > L && row.list.length)) rows.push(row = { len: 0, dep: 0, list: [] }); row.list.push(u); row.len += st + G; row.dep = Math.max(row.dep, sd); }
+  let off = Math.max(TRUNK.w, TRUNK.d) / 2 + G; const tc = ns ? TRUNK.x : TRUNK.y, nc = ns ? TRUNK.y : TRUNK.x;
+  for (const r of rows) { let a = tc - (r.len - G) / 2; const nm = nc + s * (off + r.dep / 2);
+    for (const u of r.list) { const ct = a + u.st / 2, px = ns ? ct : nm, py = ns ? nm : ct;
+      for (const o of u.items) { o.x = snapStep(o.x - u.cx + px); o.y = snapStep(o.y - u.cy + py); if (state.objects.some(x => x.id === o.id)) o.id = uid('o'); state.objects.push(o); back.push(o); }
+      a += u.st + G; }
+    off += r.dep + G; }
+  lbOut = true; syncAllObjects(); applyVisibility(); commit(); renderAll(); trunkUI();
+  const box = new THREE.Box3().expandByPoint(toW(0, 0, 0)).expandByPoint(toW(ROOM.w, ROOM.d, ROOM.h)); for (const o of back) { const g = objGroups.get(o.id); if (g) box.expandByObject(g); }
+  flyTo(box, 1.05, 0); toast(back.length + ' things are out of the lockbox');
+}
+function gridReach() { // the floor grid fades out past the walls: far enough to take in anything standing outside
+  let r = 110; for (const o of state.objects) { const e = Math.max(-o.x, o.x - ROOM.w, -o.y, o.y - ROOM.d) + Math.max(o.w || 0, o.d || 0) / 2 + 36; if (e > r) r = e; }
+  r = Math.min(r, 1200); gridU.uReach.value = r; gFloor.scale.set((ROOM.w + 2 * r + 20) / (ROOM.w + 240), (ROOM.d + 2 * r + 20) / (ROOM.d + 240), 1);
 }
 function trunkUnpack(i, at) { // i: one bundle, or -1 for everything; at: put it here instead of where it was
   const out = i < 0 ? state.trunk.splice(0) : state.trunk.splice(i, 1), back = [];
   for (const b of out) { if (at && b.items.length) { const cx = b.items.reduce((a, o) => a + o.x, 0) / b.items.length, cy = b.items.reduce((a, o) => a + o.y, 0) / b.items.length; for (const o of b.items) { o.x = snapStep(o.x - cx + at.x); o.y = snapStep(o.y - cy + at.y); } }
     for (const o of b.items) { if (!BUILD[o.type]) continue; if (state.objects.some(x => x.id === o.id)) o.id = uid('o'); state.objects.push(o); back.push(o); } }
-  if (!back.length) return; syncAllObjects(); applyVisibility(); state.sel = { kind: 'object', id: back[0].id }; commit(); renderAll(); trunkUI(); toast(at ? back[0].name + ' is out of the trunk' : back.length === 1 ? back[0].name + ' is back where it was' : back.length + ' things are back where they were');
+  if (!back.length) return; syncAllObjects(); applyVisibility(); state.sel = { kind: 'object', id: back[0].id }; commit(); renderAll(); trunkUI(); toast(at ? back[0].name + ' is out of the lockbox' : back.length === 1 ? back[0].name + ' is back where it was' : back.length + ' things are back where they were');
 }
 // The Deck and the Trunk are two panels: the Deck holds every kind of thing you can add, the Trunk holds what you put away.
 // Both are made by cardPanel() and show the same card (trTile); each keeps its own view settings.
@@ -2878,7 +3263,7 @@ function cardPanel(kind) {
   if (cardP[kind]) return cardP[kind];
   const deck = kind === 'deck', P = document.createElement('div'); P.id = deck ? 'dkPanel' : 'trPanel'; P.className = 'cardp elev-sm'; P.dataset.kind = kind; P.style.display = 'none';
   const pf = deck ? dkPref : trPref;
-  P.innerHTML = `<div class="cph"><i class="ph ${deck ? 'ph-cards' : 'ph-package'}"></i><b title="${deck ? 'Every kind of thing you can add. Click a card to add it, or drag it into the room.' : 'What you put away. Click a card to put it back, or drag it into the room.'}">${deck ? 'Deck' : 'Trunk'}</b><span class="spacer"></span><button class="hbtn cclose" title="Close"><i class="ph ph-x"></i></button></div>
+  P.innerHTML = `<div class="cph"><i class="ph ${deck ? 'ph-cards' : 'ph-lock-key'}"></i><b>${deck ? 'Laydown' : 'Lockbox'}</b><span class="spacer"></span><button class="hbtn cclose" title="Close"><i class="ph ph-x"></i></button></div>
     ${deck ? '<div class="cpbar"><input class="input cfind" placeholder="Find a card" autocomplete="off"></div>' : ''}
     <div class="trv"><label>View <select class="input cview"><option value="grid">Grid</option><option value="list">List</option></select></label><label class="csizel">Size <input type="range" class="csize" min="48" max="150" step="2"></label>
       <span class="cshow">Show ${TR_INFO.filter(([k]) => cardShowKeys(kind).includes(k)).map(([k, t]) => `<label><input type="checkbox" data-ti="${k}">${t}</label>`).join('')}</span></div><div class="clist"></div>
@@ -2897,14 +3282,11 @@ function cardPanel(kind) {
     const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; });
   return P;
 }
-const cardIsOpen = kind => !!cardP[kind] && cardP[kind].style.display !== 'none';
-function cardClose(kind) { if (cardP[kind]) cardP[kind].style.display = 'none'; }
-function cardOpen(kind) {
-  const P = cardPanel(kind), other = kind === 'deck' ? 'trunk' : 'deck'; cardClose(other);
-  document.querySelectorAll('.tpop, #hudPanel').forEach(x => { x.style.display = 'none'; x.classList && x.classList.remove('open'); });
-  const btn = $(kind === 'deck' ? '#bDeck' : '#bTrunk'), r = btn ? btn.getBoundingClientRect() : { bottom: 54, left: 300 };
-  P.style.display = ''; P.style.top = (r.bottom + 8) + 'px'; P.style.left = Math.max(8, Math.min(window.innerWidth - P.offsetWidth - 8, r.left - 16)) + 'px'; trunkUI();
-}
+// the Laydown (deck) and the Lockbox (trunk) live as cells in the right-hand dock
+const CELL_OF = { deck: 'laydown', trunk: 'lockbox' };
+const cardIsOpen = kind => cellOn(CELL_OF[kind]);
+function cardClose(kind) { cellShow(CELL_OF[kind], false); }
+function cardOpen(kind) { cardPanel(kind); cellShow(CELL_OF[kind], true); trunkUI(); }
 let cardShow = null; // which lines the card being drawn shows: the drawing panel's own choice
 function cardViewSync(P, pf) {
   const L = P.querySelector('.clist'); L.classList.toggle('list', pf.view === 'list'); L.style.setProperty('--ts', pf.size + 'px');
@@ -2912,7 +3294,8 @@ function cardViewSync(P, pf) {
   P.querySelectorAll('[data-ti]').forEach(c => { c.checked = !!pf.show[c.dataset.ti]; }); cardShow = pf.show; return L;
 }
 function trunkUI() {
-  const b = $('#bTrunk'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', n > 0); }
+  const b = $('#bTrunk'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', trunkIsOpen()); }
+  const pd = $('#lbPD'); if (pd) { const dump = !!state.trunk.length && !lbOut; pd.innerHTML = `<i class="ph ${dump ? 'ph-tray-arrow-up' : 'ph-tray-arrow-down'}"></i>${dump ? 'Dump' : 'Pack'}`; pd.dataset.pd = dump ? 'dump' : 'pack'; pd.title = dump ? 'Dump: take everything out of the lockbox and lay it out in groups beside it, outside the Shell' : 'Pack: put everything outside the Shell into the lockbox'; }
   const bd = $('#bDeck'); if (bd) bd.classList.toggle('on', cardIsOpen('deck'));
   if (cardIsOpen('deck')) { const P = cardP.deck, L = cardViewSync(P, dkPref);
     const term = (P.querySelector('.cfind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
@@ -2922,8 +3305,8 @@ function trunkUI() {
     L.querySelectorAll('[data-mi]').forEach(t => { if (!deckPics.has('m:' + t.dataset.mi)) { if (deckIO) deckIO.observe(t); else { deckQ.push(t); deckPump(); } } }); }
   if (cardIsOpen('trunk')) { const P = cardP.trunk, L = cardViewSync(P, trPref), o = sel(), n = o ? members(o).length : 0;
     L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); } return trTile(t, i, pic); }).join('')
-      : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Trunk button, or select something and press Store">Empty</p>';
-    P.querySelector('.call').disabled = !state.trunk.length; const st = P.querySelector('.cstash'); st.disabled = !o || o.locked; st.querySelector('span').textContent = o ? o.name + (n > 1 ? ' +' + (n - 1) : '') : 'Store'; st.title = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) + ' in the trunk' : 'Select something to store it'; }
+      : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Lockbox button, or select something and press Store">Empty</p>';
+    P.querySelector('.call').disabled = !state.trunk.length; const st = P.querySelector('.cstash'); st.disabled = !o || o.locked; st.querySelector('span').textContent = o ? o.name + (n > 1 ? ' +' + (n - 1) : '') : 'Store'; st.title = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) + ' in the lockbox' : 'Select something to store it'; }
   cardShow = null;
 }
 function trunkOpen(mark) { trunkMark = Number.isInteger(mark) ? mark : -1; cardOpen('trunk'); }
@@ -2960,10 +3343,11 @@ function trTile(t, i, pic, deck) { // one card: a stored bundle, or a kind of th
   if (deck) { const ic = f.icon || ''; return `<button class="mtile" draggable="true" data-li="${i}" title="${esc(t.name)} · click to add one at the centre of the view, or drag it into the room"><div class="pic" style="background-image:url(${pic})">${ic ? `<i class="ph ${ic} ico"></i>` : ''}</div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`; }
   const ic = f.icon || (LIB.find(l => l.type === f.type && (!l.svc || l.svc === f.svc)) || {}).icon || (f.type === 'model' ? 'ph-cube' : ''); return `<button class="mtile${i === trunkMark ? ' hl' : ''}" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})">${ic ? `<i class="ph ${ic} ico"></i>` : ''}</div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
 }
-function trunkFocus() { // frame the chest itself
-  const box = new THREE.Box3().setFromObject(trunkG), c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
+function trunkFocus() { flyTo(new THREE.Box3().setFromObject(trunkG), 1.6, 0.3); trunkOpen(); } // frame the chest itself
+function flyTo(box, k, pad) { // swing the free camera round to frame a box, from the current side and a little above
+  const c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
   if (state.view !== 'persp') setView('persp'); const dir = persp.position.clone().sub(controls.target).normalize(); dir.y = Math.max(dir.y, 0.45); dir.normalize();
-  tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * 1.6 + 0.3)), q0: controls.target.clone(), q1: c }; trunkOpen();
+  tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * k + pad)), q0: controls.target.clone(), q1: c };
 }
 let bpKit = null;
 function bpThumb(items) { // a small blueprint of what is stored: blue fill, white edges, seen from its front and a little above. Plain rasterised, never traced.
@@ -2992,8 +3376,8 @@ const trunkIsOpen = () => cardIsOpen('trunk');
 function trunkFrame() { // lid: wide open while something is held over it or the list is open, ajar when it holds something, shut when empty
   trunkG.visible = !trunkPref.hidden && state.view !== 'front' && state.view !== 'side';
   trunkHot = !!(drag && drag.kind === 'move' && overTrunk(drag.o)); const b = $('#bTrunk'); if (b) b.classList.toggle('hot', trunkHot && onTrunkButton());
-  const want = trunkHot || trunkIsOpen() ? -1.25 : trunkCount() ? -0.3 : 0; trunkLid.rotation.x += (want - trunkLid.rotation.x) * 0.2;
-  if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the trunk' : trunkHot ? 'Drop to store' : trunkCount() ? 'Trunk · ' + trunkCount() : 'Trunk', trunkHot ? 'acc' : 'clr');
+  const want = trunkHot || trunkGulp || trunkIsOpen() ? -1.25 : trunkCount() ? -0.3 : 0; trunkLid.rotation.x += (want - trunkLid.rotation.x) * 0.2;
+  if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the lockbox' : trunkHot ? 'Drop to store' : trunkCount() ? 'Lockbox · ' + trunkCount() : 'Lockbox', trunkHot ? 'acc' : 'clr');
 }
 function initTheme() { // every control in the app drawn in the app's own colours: scrollbars like the sliders, dark checks, themed dropdowns
   if (document.getElementById('m00vTheme')) return; const css = document.createElement('style'); css.id = 'm00vTheme';
@@ -3037,9 +3421,9 @@ function initTheme() { // every control in the app drawn in the app's own colour
     .cardp .cpsub { font-size: 11px; opacity: .5; } .cardp .cpbar { display: flex; gap: 6px; margin: 0 0 8px; } .cardp .cpbar .input { flex: 1; min-width: 0; }
     .cardp .cshow { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; } .cardp .cfoot { display: flex; gap: 6px; margin-top: 10px; }
     #dkPanel { width: 440px; } #dkPanel .clist { max-height: 62vh; }
-    #lightRows .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn { width: auto; padding: 0 4px; }
-    #lightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i { opacity: .7; }
-    #lightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
+    #lightRows .lhead, #styLights .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn, #styLights .lhead .hbtn { width: auto; padding: 0 4px; }
+    #lightRows .lrow, #styLightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i, #styLightRows .lrow > i { opacity: .7; }
+    #lightRows .lrow .chk, #styLightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span, #styLightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color], #styLightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
     #vList .vrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-top: 4px; } #vList .vrow .input { padding: 3px 6px; font-size: 12px; }
     #studyBox { border-left: 2px solid color-mix(in srgb, var(--color-accent, #9184d9) 40%, transparent); padding-left: 8px; margin-left: 6px; } #studyBox .btnrow .btn.on, .hbtn.on { color: var(--color-accent-300, #d2cefd); background: color-mix(in srgb, var(--color-accent, #9184d9) 18%, transparent); }
     #dofBox .lhead { display: flex; align-items: center; }
@@ -3070,10 +3454,10 @@ function initTrunk() {
     .cardp .trv select, .cardp .trv input[type=range] { font: inherit; } .cardp .trv input[type=range] { width: 84px; }
     #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
     #trMenu button { all: unset; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: inherit; } #trMenu button:hover { background: rgba(255,255,255,.08); }`; document.head.appendChild(css);
-  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Trunk: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-package"></i><span class="cnt" style="display:none"></span></button>');
+  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Lockbox: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-lock-key"></i><span class="cnt" style="display:none"></span></button>');
   const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
   b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
-    m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show the chest beside the room' : 'Hide the chest beside the room'}</button><button data-m="home">Put the chest back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
+    m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show the lockbox beside the room' : 'Hide the lockbox beside the room'}</button><button data-m="home">Put the lockbox back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
     m.style.top = (e.clientY + 6) + 'px'; m.style.left = Math.min(e.clientX, window.innerWidth - 220) + 'px'; document.body.appendChild(m);
     const off = ev => { if (!m.contains(ev.target)) { m.remove(); window.removeEventListener('pointerdown', off, true); } }; setTimeout(() => window.addEventListener('pointerdown', off, true), 0);
     m.addEventListener('click', ev => { const k = ev.target.dataset.m; if (k === 'vis') { trunkPref.hidden = !trunkPref.hidden; trunkSave(); } else if (k === 'home') { trunkPref.hidden = false; trunkPlace(ROOM.w + 44, 104); trunkSave(); } else if (k === 'open') { trunkIsOpen() ? trunkClose() : trunkOpen(); } m.remove(); window.removeEventListener('pointerdown', off, true); }); });
@@ -3126,6 +3510,106 @@ $('#tRay').addEventListener('click', async () => {
   } catch (e) { console.warn('Ray tracing unavailable:', e); rt.tag.style.display = 'none'; toast('Ray tracing could not start here: ' + (e && e.message || e)); }
 });
 { const after = stage.onAfterRender; stage.onAfterRender = () => { if (after) after(); rayFrame(); }; }
+
+// ---------- ray marching: the room as signed distance shapes ----------
+// Every visible piece becomes a box, cylinder or ball the size of its bounds, turned the way it is turned. Each thing's pieces are fenced by one box,
+// so a ray only looks among the pieces of things it comes near. The section cuts slice the shapes, so cut faces come out solid instead of hollow.
+// Sun or key light with soft shadows, ambient occlusion, and glass that tints and reflects what is behind it. It is an approximation: a model
+// loaded from a file becomes one box. Drawn at half size while the view moves, full size once it is still.
+const mar = { on: false, built: -1, n: 0, g: 0, P: null, G: null, rt: null, quad: null, blit: null, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), tag: null, sig: '', full: '', still: 0, pass: false };
+function marchBuild() {
+  const P = [], Gs = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), M = new THREE.Matrix4(), F = new THREE.Matrix4(), T = new THREE.Matrix4(), c = new THREE.Vector3(), sz = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), corner = new THREE.Vector3();
+  const shown = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+  const tops = shdTops(); for (const t of tops) t.updateMatrixWorld(true);
+  for (const top of tops) for (const unit of (top === trunkG ? [top] : top.children)) {
+    const start = P.length / 20, lo = new THREE.Vector3(1e9, 1e9, 1e9), hi = new THREE.Vector3(-1e9, -1e9, -1e9), shell = top === shellRoot ? 1 : 0;
+    unit.traverse(m => { if (!m.isMesh || m.userData.shLayer || m.userData.styleLine || !m.geometry || !shown(m)) return;
+      const mat = m.userData.shIn || m.userData.styleOrig || m.material; if (Array.isArray(mat) || mat.colorWrite === false || (mat.transparent && mat.opacity < 0.04)) return;
+      const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox; if (bb.isEmpty()) return;
+      bb.getCenter(c); bb.getSize(sz); M.copy(m.matrixWorld).multiply(T.makeTranslation(c.x, c.y, c.z)); M.decompose(v, q, s);
+      const h = [Math.max(sz.x * Math.abs(s.x) / 2, 0.002), Math.max(sz.y * Math.abs(s.y) / 2, 0.002), Math.max(sz.z * Math.abs(s.z) / 2, 0.002)];
+      F.compose(v, q, one); const e = F.clone().invert().elements; // world to the piece's own frame, without its scale: that is in the half sizes
+      const type = /Cylinder|Cone|Lathe|Capsule/.test(g.type) ? 1 : /Sphere/.test(g.type) ? 2 : 0, col = mat.color || new THREE.Color(0.8, 0.8, 0.8), glass = mat.transparent && mat.opacity < 0.6 ? 1 : 0;
+      P.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14], h[0], h[1], h[2], type, col.r, col.g, col.b, glass);
+      for (let i = 0; i < 8; i++) { corner.set(i & 1 ? h[0] : -h[0], i & 2 ? h[1] : -h[1], i & 4 ? h[2] : -h[2]).applyMatrix4(F); lo.min(corner); hi.max(corner); } });
+    const n = P.length / 20 - start; if (!n) continue;
+    Gs.push(lo.x - 0.01, lo.y - 0.01, lo.z - 0.01, start, hi.x + 0.01, hi.y + 0.01, hi.z + 0.01, shell ? -n : n); // a shell part's count is negative: shadows go through walls and ceiling
+  }
+  const tex = (a, w) => { const rows = Math.max(1, a.length / (w * 4)), d = new Float32Array(w * 4 * rows); d.set(a); const t = new THREE.DataTexture(d, w, rows, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  if (mar.P) mar.P.dispose(); if (mar.G) mar.G.dispose(); mar.P = tex(P, 5); mar.G = tex(Gs, 2); mar.n = P.length / 20; mar.g = Gs.length / 8; mar.built = sceneRev;
+}
+function marchInit() {
+  mar.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, // compiled as WebGL2 GLSL by three, so texelFetch is there
+   
+    uniforms: { P: { value: null }, G: { value: null }, nG: { value: 0 }, camW: { value: new THREE.Matrix4() }, projI: { value: new THREE.Matrix4() }, sunD: { value: new THREE.Vector3(0, 1, 0) }, sunC: { value: new THREE.Vector3(1, 1, 1) },
+      skyC: { value: new THREE.Vector3(0.3, 0.32, 0.36) }, gndC: { value: new THREE.Vector3(0.18, 0.18, 0.2) }, bgA: { value: new THREE.Vector3() }, bgB: { value: new THREE.Vector3() }, cut: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, expo: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D P; uniform sampler2D G; uniform int nG; uniform mat4 camW; uniform mat4 projI; uniform vec3 sunD; uniform vec3 sunC; uniform vec3 skyC; uniform vec3 gndC; uniform vec3 bgA; uniform vec3 bgB; uniform vec4 cut[3]; uniform float expo;
+      varying vec2 vUv; int hitId;
+      float sdBox(vec3 p, vec3 b, float r) { vec3 q = abs(p) - (b - r); return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
+      float sdCyl(vec3 p, vec3 b) { vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(max(b.x, b.z), b.y); return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)); }
+      float sdEll(vec3 p, vec3 r) { float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-6); }
+      float prim(int k, vec3 p) { vec4 a = texelFetch(P, ivec2(0, k), 0), b = texelFetch(P, ivec2(1, k), 0), c = texelFetch(P, ivec2(2, k), 0), h = texelFetch(P, ivec2(3, k), 0);
+        vec3 q = vec3(dot(a.xyz, p) + a.w, dot(b.xyz, p) + b.w, dot(c.xyz, p) + c.w);
+        return h.w < 0.5 ? sdBox(q, h.xyz, min(0.006, min(h.x, min(h.y, h.z)) * 0.5)) : h.w < 1.5 ? sdCyl(q, h.xyz) : sdEll(q, h.xyz); }
+      // mode 0: everything; 1: not glass; 2: not glass and not the shell (for shadows)
+      float map(vec3 p, int mode) { float d = 1e9; hitId = -2;
+        for (int g = 0; g < 4096; g++) { if (g >= nG) break; vec4 lo = texelFetch(G, ivec2(0, g), 0), hi = texelFetch(G, ivec2(1, g), 0);
+          if (mode == 2 && hi.w < 0.0) continue; float bd = length(max(max(lo.xyz - p, p - hi.xyz), 0.0)); if (bd > d) continue;
+          int s = int(lo.w), n = int(abs(hi.w));
+          for (int i = 0; i < 8192; i++) { if (i >= n) break; int k = s + i; if (mode > 0 && texelFetch(P, ivec2(4, k), 0).w > 0.5) continue; float pd = prim(k, p); if (pd < d) { d = pd; hitId = k; } } }
+        for (int i = 0; i < 3; i++) d = max(d, -(dot(cut[i].xyz, p) + cut[i].w));
+        float gd = p.y + 0.0005; if (gd < d) { d = gd; hitId = -1; } return d; }
+      vec3 nrm(vec3 p, int mode) { const vec2 e = vec2(0.0007, -0.0007); return normalize(e.xyy * map(p + e.xyy, mode) + e.yyx * map(p + e.yyx, mode) + e.yxy * map(p + e.yxy, mode) + e.xxx * map(p + e.xxx, mode)); }
+      float march(vec3 ro, vec3 rd, int mode, out int id) { float t = 0.0; id = -2;
+        for (int i = 0; i < 140; i++) { float d = map(ro + rd * t, mode); if (d < 0.0004 * (1.0 + t)) { id = hitId; return t; } t += d; if (t > 60.0) break; } return -1.0; }
+      float shadow(vec3 ro, vec3 rd) { float r = 1.0, t = 0.01; for (int i = 0; i < 40; i++) { float h = map(ro + rd * t, 2); r = min(r, 10.0 * h / t); t += clamp(h, 0.01, 0.4); if (r < 0.002 || t > 12.0) break; } return clamp(r, 0.0, 1.0); }
+      float ao(vec3 p, vec3 n) { float o = 0.0, s = 1.0; for (int i = 1; i <= 5; i++) { float h = 0.012 * float(i * i); o += (h - map(p + n * h, 1)) * s; s *= 0.6; } return clamp(1.0 - 3.0 * o, 0.0, 1.0); }
+      vec3 shade(vec3 p, vec3 rd, int id, vec3 n) { vec3 base = id < 0 ? gndC : texelFetch(P, ivec2(4, id), 0).rgb;
+        float dif = max(dot(n, sunD), 0.0), sh = dif > 0.0 ? shadow(p + n * 0.002, sunD) : 0.0, oc = ao(p, n);
+        vec3 hv = normalize(sunD - rd); float sp = pow(max(dot(n, hv), 0.0), 48.0) * 0.25;
+        return base * (sunC * dif * sh + skyC * (0.55 + 0.45 * n.y) * oc + gndC * 0.2 * oc) + sunC * sp * sh; }
+      void main() { vec2 ndc = vUv * 2.0 - 1.0; vec4 a = projI * vec4(ndc, -1.0, 1.0), b = projI * vec4(ndc, 1.0, 1.0); a /= a.w; b /= b.w;
+        vec3 ro = (camW * vec4(a.xyz, 1.0)).xyz, rd = normalize((camW * vec4(b.xyz, 1.0)).xyz - ro), bg = mix(bgB, bgA, vUv.y), col = bg;
+        int id; float t = march(ro, rd, 0, id);
+        if (t >= 0.0) { vec3 p = ro + rd * t, n = nrm(p, 0);
+          if (id >= 0 && texelFetch(P, ivec2(4, id), 0).w > 0.5) { // glass: what is behind it, tinted, with the sky in it at a glancing angle
+            vec3 tint = texelFetch(P, ivec2(4, id), 0).rgb; float fr = 0.04 + 0.96 * pow(1.0 - abs(dot(n, rd)), 5.0); int id2; vec3 behind = bg;
+            float t2 = march(p + rd * 0.004, rd, 1, id2); if (t2 >= 0.0) { vec3 p2 = p + rd * (0.004 + t2); behind = shade(p2, rd, id2, nrm(p2, 1)); }
+            col = mix(behind * mix(vec3(1.0), tint, 0.3), skyC * 2.0, fr); }
+          else col = shade(p, rd, id, n);
+          col = mix(col, bg, smoothstep(25.0, 60.0, t)); }
+        col *= expo; col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+        gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0); }` }));
+  mar.quad.frustumCulled = false;
+  mar.blit = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main() { gl_FragColor = texture2D(t, vUv); }' }));
+  mar.blit.frustumCulled = false;
+}
+function marchFrame() {
+  if (!mar.on) return;
+  if (!mar.quad) marchInit(); if (mar.built !== sceneRev) marchBuild();
+  const c = cam(); c.updateMatrixWorld(); const L = sun.visible && sun.intensity > 0 ? sun : key, u = mar.quad.material.uniforms;
+  u.P.value = mar.P; u.G.value = mar.G; u.nG.value = mar.g; u.camW.value.copy(c.matrixWorld); u.projI.value.copy(c.projectionMatrixInverse);
+  u.sunD.value.copy(L.position).sub(L.target.position).normalize(); u.sunC.value.set(L.color.r, L.color.g, L.color.b).multiplyScalar(Math.min(3, 0.9 * L.intensity));
+  const bg = scene.background && scene.background.isColor ? scene.background : new THREE.Color(0x0f1020); u.bgA.value.set(bg.r, bg.g, bg.b).multiplyScalar(1.15); u.bgB.value.set(bg.r, bg.g, bg.b).multiplyScalar(0.8);
+  CLIP.forEach((p, i) => u.cut.value[i].set(p.normal.x, p.normal.y, p.normal.z, Math.min(p.constant, 1e5))); u.expo.value = R.toneMappingExposure;
+  const sig = c.matrixWorld.elements.map(x => x.toFixed(4)).join() + c.projectionMatrix.elements[0].toFixed(4) + '|' + sceneRev + '|' + CLIP.map(p => p.constant.toFixed(4)).join() + u.sunD.value.toArray().join(), now = performance.now();
+  if (sig !== mar.sig) { mar.sig = sig; mar.still = now + 250; }
+  const moving = now < mar.still, size = R.getDrawingBufferSize(new THREE.Vector2()), k = moving ? 0.5 : 1, w = Math.max(2, Math.round(size.x * k)), h = Math.max(2, Math.round(size.y * k));
+  if (!(sig === mar.full && !moving)) { // still and already drawn at full size: just show it again
+    if (!mar.rt || mar.rt.width !== w || mar.rt.height !== h) { if (mar.rt) mar.rt.dispose(); mar.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }); }
+    R.setRenderTarget(mar.rt); R.render(mar.quad, mar.cam); R.setRenderTarget(null); mar.full = moving ? '' : sig; }
+  const ac = R.autoClear; R.autoClear = false; mar.blit.material.uniforms.t.value = mar.rt.texture; R.render(mar.blit, mar.cam); R.autoClear = ac;
+  mar.tag.textContent = 'Ray marching · ' + mar.n + ' shapes' + (moving ? '' : ' · sharp');
+}
+function marchSet(on) {
+  mar.on = !!on; if (!mar.tag) { mar.tag = document.createElement('div'); mar.tag.style.cssText = 'position:absolute;right:12px;top:36px;padding:3px 10px;border-radius:999px;font-size:11px;background:rgba(20,20,26,.72);color:#fff;pointer-events:none'; $('#stagewrap').appendChild(mar.tag); }
+  mar.tag.style.display = mar.on ? '' : 'none'; mar.sig = mar.full = ''; $('#tRay').classList.toggle('on', mar.on || !!rt.on);
+}
+function rayTraceToggle() { mar.pass = true; try { $('#tRay').click(); } finally { mar.pass = false; } } // the path tracer's own switch, past the March intercept
+function rayWant(on, mode) { if (mode === 'march') { if (rt.on) rayTraceToggle(); marchSet(on); } else { marchSet(false); if (!!on !== !!rt.on) rayTraceToggle(); } }
+{ const after = stage.onAfterRender; stage.onAfterRender = () => { if (after) after(); marchFrame(); }; }
 toggle('#tTex', 'texOn', () => { syncAllObjects(); for (const id of Object.keys(state.shellMats)) applyNodeMat(id); renderInspector(); toast(state.texOn ? 'Textures on' : 'Textures off: colours and finishes only'); });
 $('#tFrame').addEventListener('click', () => { focusSet(true); frameSelection(); });
 $('#bUndo').addEventListener('click', undo); $('#bRedo').addEventListener('click', redo);
@@ -3143,8 +3627,12 @@ $('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
   });
   $('#lightRows').addEventListener('change', e => { if (e.target.dataset.lo) commit(); });
   $('#lightRows').addEventListener('click', e => { const ad = e.target.closest('[data-addl]'); if (ad) { const L = LIB.find(x => x.type === 'light' && x.kind === ad.dataset.addl); addFromLib(L, null); lightListUI(); return; }
-    if (e.target.closest('[data-sunset]')) { sunOpen = !sunOpen; const sb = $('#studyBox'); if (sb) sb.style.display = sunOpen ? '' : 'none'; lightListUI(); return; }
     const go = e.target.closest('[data-gol]'); if (go) { state.sel = { kind: 'object', id: go.dataset.gol }; renderAll(); frameSelection(); } });
+  // Style lights panel: event delegation wired up once the DOM exists
+  document.addEventListener('input', e => { if (!e.target.closest('#styLightRows')) return;
+    const l = e.target.dataset.l, f = e.target.dataset.f; if (!l || !state.lights[l]) return;
+    state.lights[l][f] = f === 'on' ? e.target.checked : f === 'k' ? parseFloat(e.target.value) : e.target.value; applyLights();
+  });
   lightListUI();
 }
 $('#unitSeg').addEventListener('change', e => { state.units = e.target.value; renderAll(); updCut(); });
@@ -3153,10 +3641,76 @@ $('#snapStep').addEventListener('change', e => state.snap = +e.target.value);
 $('#angStep').addEventListener('change', e => state.ang = +e.target.value);
 $('#gridWalls').addEventListener('change', e => state.gridWalls = e.target.checked);
 $('#clearDims').addEventListener('change', e => state.clearDims = e.target.checked);
-function updCut() { const v = +$('#cutH').value; CUT.constant = v >= 130 ? 1e6 : v * K; $('#cutHv').textContent = v >= 130 ? '· off' : '· ' + fmt(v); }
+function updCut() { // each cut keeps one side of a plane: below a height, or to one side across (X) or along (Y) the room; Flip keeps the other side
+  let C; try { C = ui.cut; } catch (e) { return; } if (!C) return;
+  const { x, y, z } = C;
+  CUT.normal.set(0, z.f ? 1 : -1, 0); CUT.constant = !z.on ? 1e6 : (z.f ? -1 : 1) * z.v * K;
+  CUTX.normal.set(x.f ? 1 : -1, 0, 0); CUTX.constant = !x.on ? 1e6 : (x.f ? -1 : 1) * (x.v - CX) * K;
+  CUTY.normal.set(0, 0, y.f ? -1 : 1); CUTY.constant = !y.on ? 1e6 : (y.f ? -1 : 1) * (y.v - CY) * K;
+  sceneRev++; if (updCut.ui) updCut.ui();
+}
 $('#cutH').addEventListener('input', updCut);
 $('#bImport').addEventListener('click', () => $('#file').click());
 $('#file').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; });
+// ---------- spike: photos -> MapAnything point cloud + SAM 3 objects, from the model server ----------
+// ponytail: throwaway spike; per-view objects are merged on the server by label + box overlap only
+function scanColor(by) {
+  if (!scan || scan.inner.isMesh) return; const ca = scan.inner.geometry.attributes.color; if (!ca) return;
+  const c = ca.array, n = scan.count, S = scan.seg, F = scan.conf; if (by !== 'object' || !scan.hl) scan.colorBy = by;
+  const hue = id => { const h = (id * 0.618034) % 1, k = t => Math.max(0, Math.min(1, Math.abs(((h * 6 + t) % 6) - 3) - 1)); return [k(0), k(4), k(2)]; };
+  for (let i = 0; i < n; i++) {
+    let r, g, b; const o = i * 3;
+    if (by === 'confidence' && F) { const t = F[i] / 255; r = (1 - t) ** 2; g = t * t; b = 0.02; }
+    else if (by === 'object' && S) { const id = S[i]; if (!id || (scan.hl && id !== scan.hl)) { const m = scan.hl ? 0.06 : 0.03; r = g = b = m; if (scan.hl && scan.rgb) { r = scan.rgb[o] * 0.15; g = scan.rgb[o + 1] * 0.15; b = scan.rgb[o + 2] * 0.15; } } else [r, g, b] = hue(id); }
+    else { r = scan.rgb[o]; g = scan.rgb[o + 1]; b = scan.rgb[o + 2]; }
+    c[o] = r; c[o + 1] = g; c[o + 2] = b;
+  }
+  ca.needsUpdate = true;
+}
+function scanSegSizes() { // each object's extent along the room's axes, in inches, as the scan sits now (2nd to 98th percentile)
+  const S = scan.seg, pos = scan.inner.geometry.attributes.position, mw = scan.inner.matrixWorld, v = new THREE.Vector3(), acc = new Map();
+  scan.obj.updateMatrixWorld(true);
+  for (const s of scan.segs) acc.set(s.id, { x: [], y: [], z: [], every: Math.max(1, Math.floor(s.points / 4000)), k: 0 });
+  for (let i = 0; i < S.length; i++) { const a = acc.get(S[i]); if (!a || (a.k++ % a.every)) continue; const p = toP(v.fromBufferAttribute(pos, i).applyMatrix4(mw)); a.x.push(p.x); a.y.push(p.y); a.z.push(p.z); }
+  const ext = l => { if (l.length < 10) return 0; l.sort((p, q) => p - q); return l[Math.floor(l.length * 0.98)] - l[Math.floor(l.length * 0.02)]; };
+  const out = new Map(); for (const [id, a] of acc) out.set(id, [ext(a.x), ext(a.y), ext(a.z)]); return out;
+}
+function scanSegHTML() {
+  if (!scan || !scan.segs) return '';
+  const r = scan.recon || {}, sz = scan.segs.length ? scanSegSizes() : new Map(), f = n => n ? n.toFixed(1) : '–';
+  const rows = scan.segs.slice().sort((p, q) => q.points - p.points).map(s => { const [w, d, h] = sz.get(s.id) || [];
+    return `<tr data-a="sSeg:${s.id}" style="cursor:pointer${scan.hl === s.id ? ';background:var(--accent-soft,rgba(120,140,255,.18))' : ''}" title="Show only this; click again for all"><td>${esc(s.label)}</td><td class="mono">${Math.round(s.score * 100)}%</td><td class="mono">${f(w)} × ${f(d)} × ${f(h)}</td><td class="mono" style="opacity:.6">${s.views.map(v => v + 1).join(',')}</td></tr>`; }).join('');
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-shapes"></i>Objects in the photos</div>
+    <dl class="readout"><dt>Photos</dt><dd>${(r.cameras || []).length}</dd><dt>Time</dt><dd>${r.seconds ?? '–'} s (shape ${r.geometrySeconds ?? '–'} s)</dd><dt>Found</dt><dd>${scan.segs.length} objects</dd></dl>
+    ${r.segError ? `<p class="note" style="color:var(--warn,#d98a3a)">No objects: ${esc(r.segError)}</p>` : ''}
+    <div class="seg" style="margin:6px 0">${['photo', 'object', 'confidence'].map(k => `<label class="seg-opt"><input type="radio" name="scanColor" value="${k}"${scan.colorBy === k ? ' checked' : ''}>${k[0].toUpperCase() + k.slice(1)}</label>`).join('')}</div>
+    ${rows ? `<table class="mono" style="width:100%;font-size:11px;border-collapse:collapse"><tr style="opacity:.6"><td>Thing</td><td>Sure</td><td>W × D × H in</td><td>Photo</td></tr>${rows}</table>` : ''}
+    <p class="note">Sizes are along the room's axes as the scan sits now: line the scan up with the room first, then compare against the measured pieces. The model gives metres, so Scale should stay near 1.</p></div>`;
+}
+INS.addEventListener('change', e => { if (e.target.name === 'scanColor') { scan.hl = 0; scanColor(e.target.value); renderInspector(); } });
+async function scanFromPhotos(files) {
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name)); if (!files.length) return;
+  if (files.length > 64) { toast('64 photos at most; using the first 64'); files = files.slice(0, 64); }
+  const fd = new FormData(); for (const f of files) fd.append('images', f, f.name);
+  const pr = ($('#reconPrompts')?.value || '').trim(); if (pr) fd.append('prompts', pr);
+  const b = $('#bPhotos'); if (b) b.disabled = true; toast(`Reconstructing ${files.length} photo${files.length > 1 ? 's' : ''} on the model server… (the first run loads the models)`);
+  try {
+    const r = await fetch(SHACK_URL + '/reconstruct', { method: 'POST', body: fd }); if (!r.ok) throw new Error((await r.text()).slice(0, 300));
+    const j = await r.json(), pr2 = await fetch(SHACK_URL + j.ply); if (!pr2.ok) throw new Error('point cloud ' + pr2.status);
+    const d = parsePLY(await pr2.arrayBuffer()); d.yUp = true; d.segs = j.segments; d.recon = j;
+    pendingScanXf = null; makeScan(d, `${files.length} photos · MapAnything${j.segError ? '' : ' + SAM 3'}`);
+    alignScan(); // auto-fit the cloud to the room shell
+    if (j.segError) toast('Point cloud only. ' + j.segError);
+  } catch (e) { console.error(e); toast('Reconstruction failed: ' + e.message + (/Failed to fetch/.test(e.message) ? ' (is the model server running? Start it with server/run.sh)' : '')); }
+  if (b) b.disabled = false;
+}
+{ const row = $('#bLoadScan').parentElement;
+  row.insertAdjacentHTML('beforeend', '<button class="btn btn-secondary" id="bPhotos" title="Photos of a place -> a point cloud in metres, split into labelled objects, on the model server"><i class="ph ph-images"></i>From photos…</button><input type="file" id="photoIn" accept="image/*,.heic,.heif" multiple hidden>');
+  row.insertAdjacentHTML('afterend', '<label class="field" style="display:block;margin-top:6px"><span style="opacity:.7;font-size:11px">Look for (comma separated; empty = a general list)</span><input class="input" id="reconPrompts" placeholder="microwave, outlet, cabinet…" style="width:100%"></label>');
+  $('#bPhotos').addEventListener('click', () => $('#photoIn').click());
+  $('#photoIn').addEventListener('change', e => { scanFromPhotos(e.target.files); e.target.value = ''; }); }
+// ponytail: hook for loading a pre-computed reconstruction from DevTools or another script
+window.__loadRecon = async (plyUrl, meta) => { const d = parsePLY(await (await fetch(plyUrl)).arrayBuffer()); d.yUp = true; d.segs = meta.segments; d.recon = meta; pendingScanXf = null; makeScan(d, `${(meta.cameras||[]).length} photos · MapAnything${meta.segError ? '' : ' + SAM 3'}`); alignScan(); };
 $('#bLoadScan').addEventListener('click', async () => {
   const b = $('#bLoadScan'); b.disabled = true; toast('Loading the Scaniverse scan (6.9 MB)…');
   try { const r = await fetch(window.__resources?.scanPly || 'uploads/RENO/Scaniverse 2026-11-29 053051.ply'); if (!r.ok) throw new Error(r.status); makeScan(parsePLY(await r.arrayBuffer()), 'Scaniverse 2026-11-29 053051.ply'); }
@@ -3338,11 +3892,11 @@ function skClick(e) {
 }
 function skFinish() { // turn the clicked run of points into wall pieces, one per straight length, in one group
   const pts = sk.pts; sk.pts = []; if (pts.length < 2) return;
-  const T = 4.5, n0 = state.objects.filter(o => o.type === 'wall').length; let made = 0, first = null;
+  const T = +ui.wallT || 4.5, WH = +ui.wallH || 96, n0 = state.objects.filter(o => o.type === 'wall').length; let made = 0, first = null;
   const runs = new Set(state.objects.map(o => o.group).filter(g => g && g.startsWith('Traced walls'))), grp = 'Traced walls' + (runs.size ? ' ' + (runs.size + 1) : '');
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 0.5) continue;
-    const o = { id: uid('o'), type: 'wall', name: 'Wall ' + (n0 + ++made), group: grp, x: +((a.x + b.x) / 2).toFixed(2), y: +((a.y + b.y) / 2).toFixed(2), z: 0, rot: +(((Math.atan2(b.y - a.y, b.x - a.x) / D2R) % 360 + 360) % 360).toFixed(2), w: +(len + T).toFixed(2), d: T, h: 96 };
+    const o = { id: uid('o'), type: 'wall', name: 'Wall ' + (n0 + ++made), group: grp, x: +((a.x + b.x) / 2).toFixed(2), y: +((a.y + b.y) / 2).toFixed(2), z: 0, rot: +(((Math.atan2(b.y - a.y, b.x - a.x) / D2R) % 360 + 360) % 360).toFixed(2), w: +(len + T).toFixed(2), d: T, h: WH };
     state.objects.push(o); syncObj(o); first = first || o;
   }
   sk.made.push(...pts); if (sk.made.length > 200) sk.made.splice(0, sk.made.length - 200);
@@ -3390,7 +3944,7 @@ function skToolText(t) {
 }
 function sketchPanel() {
   const x = sk.xf, W = sk.px[0] * x.s, H = sk.px[1] * x.s;
-  return `<div class="sec"><div class="sec-h"><i class="ph ph-camera"></i>${x.mode === 'photo' ? 'Photo' : 'Pad'} to trace</div>${x.mode === 'photo' ? '<p class="note">A photo traces true only where it was shot square-on to the floor or a wall. Set the scale from one line you measured in the picture.</p>' : ''}
+  return `<div class="sec"><div class="sec-h"><i class="ph ph-binoculars"></i>Scout · ${x.mode === 'photo' ? 'Shoot' : 'Sketch'}</div>${x.mode === 'photo' ? '<p class="note">A shoot traces true only where it was taken square-on to the floor or a wall. Set the scale from one line you measured in the picture.</p>' : ''}
     <div class="card-title" style="font-size:14px;overflow-wrap:anywhere">${esc(x.name || 'Sketch')}</div>
     <dl class="readout"><dt>Scale</dt><dd${x.scaled ? '' : ' style="color:var(--color-accent-300)"'}>${x.scaled ? 'set' : 'not set yet'}</dd><dt>Page size</dt><dd>${x.scaled ? fmt(W) + ' × ' + fmt(H) : 'unknown'}</dd></dl>
     <div class="btnrow"><button class="btn btn-primary" data-a="kScale"><i class="ph ph-ruler"></i>Set scale</button></div>
@@ -3420,7 +3974,7 @@ function sketchAct(a) {
   return true;
 }
 function initSketch() {
-  $('#tools').insertAdjacentHTML('beforeend', '<button class="tb" id="bSketch" title="Sketch: bring in a photo of a hand drawing, set its scale from one measured line, and trace walls and blocks over it"><i class="ph ph-pencil-simple"></i><span class="tl">Sketch</span></button>');
+  $('#tools').insertAdjacentHTML('beforeend', '<button class="tb" id="bSketch" title="Scout: bring in a sketch or a shoot of the room, set its scale from one measured line, and trace walls and blocks over it"><i class="ph ph-binoculars"></i><span class="tl">Scout</span></button>');
   $('#bSketch').addEventListener('click', e => { e.stopPropagation(); if (!sk.img) pickSketchFile(); else { state.hidden.sketch = false; applyVisibility(); state.sel = { kind: 'sketch', id: 'sketch' }; renderAll(); } });
   try { const d = JSON.parse(localStorage.getItem(LS_SKETCH) || 'null'); if (d && d.img && d.xf) setSketch(d.img, d.xf); } catch (e) {}
 }
@@ -3765,9 +4319,9 @@ function detailPanel() { // typed notes: budget, specs, general, todo, measure
   const o = state.sel?.kind === 'object' && sel(); if (!o) return '';
   migrateNotes(o);
   const ns = o._notes;
-  let h = '<div class="sec"><div class="sec-h"><i class="ph ph-note-pencil"></i>Notes <span class="cnt-badge">' + ns.length + '</span><span class="spacer"></span><select class="input note-add" data-k="addNote" style="width:auto;font-size:11px;padding:1px 4px"><option value="">+ Add…</option>' + NOTE_TYPES.map(t => '<option value="' + t.id + '">' + t.name + '</option>').join('') + '</select></div>';
+  let h = '<div class="sec"><div class="sec-h"><i class="ph ph-note-pencil"></i>Notes <span class="cnt-badge">' + ns.length + '</span></div><select class="input note-add" data-k="addNote" style="width:auto;align-self:flex-start;font-size:11px;padding:1px 4px"><option value="">+ Add…</option>' + NOTE_TYPES.map(t => '<option value="' + t.id + '">' + t.name + '</option>').join('') + '</select>';
   h += ns.map((n, i) => noteHtml(n, i)).join('');
-  if (!ns.length) h += '<p class="note" style="opacity:.5;font-size:11px;margin:4px 0">No notes yet — add one above</p>';
+
   return h + '</div>';
 }
 // the highlight itself: the pointed-at and selected things are drawn into a mask, then outlined, haloed or spotlit on top of the picture
@@ -4223,7 +4777,7 @@ try {
 try { const F = 'reno-layout-editor:seed-flue-brick'; if (!localStorage.getItem(F)) { if (!state.shellMats.flue_brick) { state.shellMats.flue_brick = clone(DEFAULT_SHELL_MATS.flue_brick); applyAllNodeMats(); } localStorage.setItem(F, '1'); } } catch (e) {}
 try { const F = 'reno-layout-editor:seed-lightwell-name'; if (!localStorage.getItem(F)) { let ch = false; for (const o of state.objects) if (/big window/i.test(o.name || '')) { o.name = o.name.replace(/Big window/, 'Lightwell window').replace(/big window/, 'lightwell window'); ch = true; } if (ch) { commit(); renderAll(); } localStorage.setItem(F, '1'); } } catch (e) {}
 loadRealTextures();
-try { initTrunk(); } catch (e) { console.warn('Trunk unavailable:', e && e.message); }
+try { initTrunk(); } catch (e) { console.warn('Lockbox unavailable:', e && e.message); }
 try { initStudy(); } catch (e) { console.warn('Light study unavailable:', e && e.message); }
 try { initStyles(); } catch (e) { console.warn('Render styles unavailable:', e && e.message); }
 try { modelBrowser = initModelBrowser(); } catch (e) { console.warn('Model browser unavailable:', e && e.message); }
@@ -4250,8 +4804,11 @@ function uiPop(id, title) {
 function uiPopToggle(d, btn) {
   if (d.style.display !== 'none') { d.style.display = 'none'; return; }
   document.querySelectorAll('.tpop, #hudPanel').forEach(q => { if (q !== d) q.style.display = 'none'; });
-  const r = btn.getBoundingClientRect(); d.style.display = ''; d.style.top = (r.bottom + 8) + 'px'; d.style.left = Math.max(8, Math.min(window.innerWidth - d.offsetWidth - 8, r.left - 8)) + 'px';
+  d.style.display = ''; if (d.dataset.moved) return; const r = btn.getBoundingClientRect(); d.style.top = (r.bottom + 8) + 'px'; d.style.left = Math.max(8, Math.min(window.innerWidth - d.offsetWidth - 8, r.left - 8)) + 'px';
 }
+document.addEventListener('pointerdown', e => { const h = e.target.closest && e.target.closest('.tpop .tph'); if (!h || e.button !== 0 || e.target.closest('button')) return; const d = h.closest('.tpop'), r = d.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top; e.preventDefault();
+  const mv = ev => { d.dataset.moved = 1; d.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - ox)) + 'px'; d.style.top = Math.max(0, Math.min(innerHeight - 30, ev.clientY - oy)) + 'px'; };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); });
 const UI_DEF = { lw: 264, rw: 288, th: 46, lz: 1, rz: 1, tz: 1, fL: false, fR: false, fT: false, secs: {} };
 const ui = { ...UI_DEF, secs: {} }; try { Object.assign(ui, JSON.parse(localStorage.getItem('reno-layout-editor:ui') || '{}')); } catch (e) {}
 const uiSave = () => { try { localStorage.setItem('reno-layout-editor:ui', JSON.stringify(ui)); } catch (e) {} };
@@ -4273,7 +4830,7 @@ function uiDecorate(root) {
   // written instructions are not shown in place: they become what you read when you point at the section's ? (or anywhere on it with Peek on)
   root.querySelectorAll('.sec, .pbody').forEach(box => { const txt = [...box.querySelectorAll(NOTE_Q)].filter(p => p.closest('.sec, .pbody') === box).map(p => p.textContent.trim()).join(' ');
     const h = box.matches('.sec') ? box.querySelector(':scope > .sec-h') : box.closest('.tpop')?.querySelector('.tph b'); let m = h && h.querySelector('.shint');
-    if (txt) { box.dataset.hint = txt; if (h && !m) h.insertAdjacentHTML('beforeend', '<i class="ph ph-question shint"></i>'); } else { delete box.dataset.hint; if (m) m.remove(); } });
+    if (m) m.remove(); if (txt) { box.dataset.hint = txt; if (h) h.dataset.tt = txt; } else { if (h && box.dataset.hint && h.dataset.tt === box.dataset.hint) delete h.dataset.tt; delete box.dataset.hint; } });
 }
 function uiObserve(el) { new MutationObserver(() => uiDecorate(el)).observe(el, { childList: true, subtree: true }); uiDecorate(el); }
 function initFrame() {
@@ -4294,7 +4851,7 @@ function initFrame() {
     .uih button:hover { opacity: 1; } #hL button, #hR button { width: 14px; height: 30px; top: 50%; left: -3px; transform: translateY(-50%); } #hT button { width: 30px; height: 14px; left: 50%; top: -3px; transform: translateX(-50%); }
     .sec-h { cursor: pointer; } .sec-h .sfold { font-size: 10px; margin-left: -2px; transition: transform .12s; } .sec.sfolded > :not(.sec-h) { display: none !important; } .sec.sfolded .sfold { transform: rotate(-90deg); }
     .tpop { position: fixed; z-index: 30; width: 320px; max-width: 92vw; max-height: 78vh; overflow: auto; padding: 10px 2px 6px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
-    .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 12px 4px; } .tpop .tph b { flex: 1; } .tpop .sec { padding-left: 12px; padding-right: 12px; }`;
+    .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 12px 4px; cursor: move; user-select: none; } .tpop .tph b { flex: 1; } .tpop .sec { padding-left: 12px; padding-right: 12px; } .tpop { resize: both; min-width: 200px; min-height: 80px; }`;
   document.head.appendChild(css);
   // wrap each pane's contents so it can be scaled on its own
   for (const id of ['top', 'left', 'right']) { const el = document.getElementById(id), zm = document.createElement('div'); zm.className = 'zm'; while (el.firstChild) zm.appendChild(el.firstChild); el.appendChild(zm); }
@@ -4314,7 +4871,7 @@ function initFrame() {
     el.addEventListener('dblclick', e => { if (e.target.closest('button')) return; ui[sz] = UI_DEF[sz]; ui[zk] = 1; ui[fk] = false; uiApply(); uiSave(); });
     el.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.button !== 0) return; e.preventDefault(); if (ui[fk]) { ui[fk] = false; uiApply(); }
       const d0 = { x: e.clientX, y: e.clientY, s: ui[sz], z: ui[zk], keep: e.shiftKey }; el.classList.add('drag'); el.setPointerCapture(e.pointerId);
-      const mv = ev => { const s = Math.round(Math.max(min, Math.min(max, d0.s + (ev.clientX - d0.x) * sx + (ev.clientY - d0.y) * sy))); ui[sz] = s; if (!d0.keep && !ev.shiftKey) ui[zk] = +Math.max(0.55, Math.min(1.6, d0.z * s / d0.s)).toFixed(3); uiApply(); };
+      const mv = ev => { const s = Math.round(Math.max(min, Math.min(max, d0.s + (ev.clientX - d0.x) * (id === 'hR' && document.body.classList.contains('rleft') ? -sx : sx) + (ev.clientY - d0.y) * sy))); ui[sz] = s; if (!d0.keep && !ev.shiftKey) ui[zk] = +Math.max(0.55, Math.min(1.6, d0.z * s / d0.s)).toFixed(3); uiApply(); };
       const up = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); uiSave(); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); });
   }
@@ -4333,11 +4890,16 @@ try { initFrame(); } catch (e) { console.warn('Frame controls unavailable:', e);
 const HINTS = [
   ['#bLayouts', 'Save / Load', 'Ctrl S', 'Keep this layout under a name in this browser, or bring a saved one back.'],
   ['#bExport', 'Share', '', 'Send the room out as a 3D model, a picture, a plan or a layout file.'],
-  ['#bSketch', 'Shoot', '', 'Bring in a picture to trace over: a drawing on a pad, or a photo. The arrow picks which. Set its scale from one line you measured.'],
-  ['#bScan', 'Scan', '', 'Load a point cloud or mesh of the room, or import a layout file. Files can also be dropped onto the view.'],
+  ['#bSketch', 'Sketch', '', 'Bring in a drawing on paper to trace over. It lies flat at floor level; set its scale from one line you measured.'],
+  ['#bScout', 'Scout', '', 'Bring in a picture of the room to trace over. Set its scale from one line you measured. The arrow shows the one in use.'],
+  ['#bSurvey', 'Survey', '', 'Bring in a scan of the room (a point cloud or mesh) or a layout file. Files can also be dropped onto the view. The arrow has the kitchen scan and the scan settings.'],
+  ['#bSite', 'Site', '', 'The room itself: its specs, and Orders, the rules over everything in it.'],
+  ['#bDetails', 'Details', '', 'The card for what is selected: its size, controls, material and notes.'],
   ['#bUndo', 'Undo', 'Ctrl Z', ''], ['#bRedo', 'Redo', 'Ctrl Shift Z', ''],
-  ['#bDeck', 'Deck', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models. The trunk is the other tab of the same panel.'],
-  ['#bTrunk', 'Trunk', '', 'Storage for things you want out of the room for now, shown as the same cards as the deck. Click a card to put it back; drag a thing onto the chest to put it away. Walls, doors, windows and hookup points stay in the room.'],
+  ['#bShack', 'Shack', '', 'The site office. Hire a model on a Channel, give the Lead a Job, and it runs a Crew of Hands: it hires them, gives each a Job, calls them and fires them. Click a Hand to read or call it yourself.'],
+  ['#bStaging', 'Staging', '', 'Everything in the room, stage by stage. The arrows on a stage fold or unfold every stage under it.'],
+  ['#bDeck', 'Laydown', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models.'],
+  ['#bTrunk', 'Lockbox', '', 'Storage for things you want out of the room for now. Click a card to put it back; drag a thing onto the lockbox or this button to put it away. Pack puts everything outside the Shell in; Dump lays it all out beside the lockbox. Click the lockbox in the room to take out the last thing put in; press and hold it to dump. Walls and hookup points stay in the room.'],
   ['#tools [data-tool="select"]', 'Select / Move', 'V', 'Click a thing to select it. Drag to move it, Shift-drag to raise or lower it, drag the ring to turn it. Alt-drag moves without snapping. Arrows nudge, Shift-arrows by a foot. R turns 90°, [ and ] turn by the step. Ctrl D duplicates, Del deletes. Hold Tab and click to pick one piece of a thing.'],
   ['#bHud', 'Peek', '', 'Point at anything, in the room or on the screen, to see what it is and how to use it. Right-click or the arrow sets what shows and how things are highlighted.'],
   ['#tools [data-tool="measure"]', 'Measure', 'M', 'Click two points; corners snap. Shift locks an axis. Esc cancels. The arrow has the grid and the units.'],
@@ -4350,134 +4912,257 @@ const HINTS = [
   ['#bFixed', 'Fixed', '5', 'A three-quarter view with no perspective. Drag to roll it.'],
   ['#bFlat', 'Flat', '2 3 4', 'Straight-on views with no perspective. The arrow picks the face: above, front, back, either side or underneath.'],
   ['#bHide', 'Hide', 'H', 'Hide what is selected, or show it again. The arrow chooses how much of the room shows.'],
-  ['#tCut', 'Cut', '', 'Walls between you and the room fold away. The arrow sets a section cut height.'],
-  ['#bStyle', 'Style', '', 'How the room is drawn: realistic, blueprint, architectural or technical.'],
-  ['#tTex', 'Texture', '', 'Textures on or off, everywhere.'],
-  ['#bLight', 'Light', '', 'Every light in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
-  ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only.'],
-  ['#bComm', 'Comm', '', 'Chat with a local LLM. Pick a model from the router, load it, and talk. Models run on your GPU via llama-server.'],
+  ['#tCut', 'Cut', '', 'Walls between you and the room fold away. The arrow cuts the room across (X), along (Y) or at a height (Z); Flip keeps the other side. With March on, cut faces come out solid.'],
+  ['#bStyle', 'Style', '', 'Click to cycle through style presets. The arrow opens the Style panel: lights, shader, textures, and custom presets.'],
+  ['#bFixtures', 'Fixtures', '', 'Physical lights in the room: switch, colour, strength. Add bulbs and spots and move them like anything else.'],
+  ['#bSun', 'Sun', '', 'Daylight study: place, date, time, north, and looking from inside. Compare layouts under window light.'],
+  ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only. The arrow picks Trace (path tracer) or March (signed distance).'],
   ['#bRefresh', 'Refresh', '', 'Reload the editor. Use this after code changes to pick up the new version without leaving the page.'],
 ];
-/* Comm chat message styles */
-const commCSS = document.createElement('style'); commCSS.textContent = `
+/* Shack: talk bubbles and the crew list */
+const shackCSS = document.createElement('style'); shackCSS.textContent = `
   .cm { padding: 4px 6px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
   .cm-u { background: color-mix(in srgb, var(--color-accent) 18%, transparent); text-align: right; margin-left: 20%; }
   .cm-a { background: color-mix(in srgb, var(--color-text) 8%, transparent); margin-right: 20%; }
-  #commMsgs:empty::before { content: 'Pick a model, load it, and start chatting.'; opacity: .4; font-size: 11px; display: block; text-align: center; padding: 24px 0; }
-`; document.head.appendChild(commCSS);
+  .cm-c { border-left: 2px solid color-mix(in srgb, var(--color-accent) 50%, transparent); font-size: 11px; opacity: .85; margin-right: 10%; border-radius: 0; }
+  .shk { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; font-size: 12px; }
+  .shk .shrow { display: flex; gap: 4px; align-items: center; font-size: 11px; } .shk .shrow .input { padding: 3px 6px; font-size: 12px; }
+  .shk .shrow .btn { flex: 1; justify-content: center; padding: 3px 6px; font-size: 11px; }
+  #shCrew .tr { height: 24px; cursor: pointer; } #shCrew .tr .meta { max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+  #shMsgs { flex: 1; min-height: 60px; overflow-y: auto; padding: 2px; line-height: 1.4; }
+  #shMsgs:empty::before { content: 'Hire a model, then give the Lead a Job or call it.'; opacity: .4; font-size: 11px; display: block; text-align: center; padding: 20px 0; }
+`; document.head.appendChild(shackCSS);
 
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
-// ---------- Comm: local LLM chat ----------
-let COMM_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
-const comm = { models: [], active: null, msgs: [], busy: false, el: null, abort: null, serverUp: false, polling: null };
-async function commFetchModels() {
-  try { const r = await fetch(COMM_URL + '/comm/models'); const j = await r.json(); comm.models = j.models || []; } catch { comm.models = []; }
+// ---------- Shack: the site office. A model on the local server is hired here, and a Lead with a Job runs a Crew of Hands ----------
+// Every thread (the Lead, each Hand) is its own talk with the hired model. The Lead manages the crew by writing HIRE, CALL and FIRE lines.
+let SHACK_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
+const shack = { models: [], active: null, serverUp: false, el: null, busy: false, stop: false, abort: null, polling: null, lead: { name: ui.leadName || 'Lead', job: '', msgs: [] }, hands: [], view: '@lead' }; // view: '@lead' or a Hand's name
+const shThread = nm => nm === '@lead' ? shack.lead : shack.hands.find(h => h.name === nm);
+const shPost = async (path, body) => { const r = await fetch(SHACK_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error((await r.text()).slice(0, 200)); return r; };
+const shReady = () => !!shack.active || (toast('Hire a model first'), false);
+async function shackCheck() { try { shack.serverUp = (await (await fetch(SHACK_URL + '/health')).json()).server === 'm00v'; } catch { shack.serverUp = false; } shStatus(); }
+async function shackRoll() { // Roll: check the channel and list the models again
+  await shackCheck(); try { shack.models = (await (await fetch(SHACK_URL + '/comm/models')).json()).models || []; } catch { shack.models = []; }
+  if (!shack.active) shack.active = shack.models.find(m => m.status === 'loaded')?.id || null; shSelect();
 }
-async function commCheckServer() {
-  try { const r = await fetch(COMM_URL + '/health'); const j = await r.json(); comm.serverUp = j.server === 'm00v'; } catch { comm.serverUp = false; }
-  commRenderStatus();
+function shackChannel(port) { const p = parseInt(port, 10); if (!p || p < 1 || p > 65535) return; SHACK_URL = SHACK_URL.replace(/:\d+$/, ':' + p); shack.active = null; shackRoll(); }
+async function shackHire(id) { // the server answers before the model is on the GPU, so keep rolling until it has arrived
+  if (!id) return; if (shack.active && shack.active !== id) await shackFire();
+  try { await shPost('/comm/load', { model: id }); shack.active = id; } catch (e) { toast('Could not hire ' + id + ': ' + e.message); }
+  for (let i = 0; i < 90; i++) { await shackRoll(); if (shack.models.find(m => m.id === id)?.status !== 'loading') break; await new Promise(r => setTimeout(r, 2000)); }
 }
-function commRenderStatus() {
-  const dot = comm.el?.querySelector('#commStatusDot'); if (!dot) return;
-  dot.style.background = comm.serverUp ? '#4ade80' : '#f87171';
-  dot.title = comm.serverUp ? 'Server running' : 'Server not responding';
+async function shackFire() { if (!shack.active) return; try { await shPost('/comm/unload', { model: shack.active }); } catch (e) {} shack.active = null; await shackRoll(); }
+const shScene = () => { // what the crew knows of the room: every thing, where it stands and how big it is
+  const r = Math.round, n = state.objects.length;
+  return `The room is ${r(ROOM.w)} by ${r(ROOM.d)} inches, ${r(ROOM.h)} high. Positions are the centre of each thing in inches from one corner of the floor: x along the ${r(ROOM.w)}-inch side, y along the ${r(ROOM.d)}-inch side; size is width × depth × height; rot is its turn in degrees. Anything outside 0 to ${r(ROOM.w)} or 0 to ${r(ROOM.d)} is outside the room. ${n} things:\n`
+    + state.objects.slice(0, 60).map(o => `- ${o.name} (${o.type}) at x ${r(o.x)}, y ${r(o.y)}${o.z ? ', up ' + r(o.z) : ''}; ${r(o.w || 0)} × ${r(o.d || 0)} × ${r(o.h || 0)}${o.rot ? ', rot ' + r(o.rot) : ''}`).join('\n') + (n > 60 ? '\n…' : '');
+};
+function leadBrief() {
+  const crew = shack.hands.length ? shack.hands.map(h => `${h.name} (job: ${h.job})`).join('; ') : 'nobody yet';
+  return `You are ${shack.lead.name}, the Lead on a job site in MØØV, a 3D room editor. ${shScene()}
+Your Job: ${shack.lead.job || 'none given yet. Ask what it is.'}
+You run a Crew of Hands. Each Hand is a helper that knows only what you tell it. To manage them, write commands on lines of their own:
+HIRE name: the job you give them
+CALL name: what you tell or ask them
+FIRE name
+Names are one word. For example:
+HIRE Ada: list the windows and where daylight falls
+CALL Ada: which wall gets the most light?
+Their answers come back to you. Your crew now: ${crew}.
+HIRE only someone new; CALL anyone already on the crew. Split the Job into jobs for Hands where that helps. When the Job is done, write DONE: and a short report. Be brief.`;
 }
-function commSetPort(port) {
-  const p = parseInt(port, 10); if (!p || p < 1 || p > 65535) return;
-  const h = typeof location !== 'undefined' ? location.hostname : '127.0.0.1';
-  const proto = typeof location !== 'undefined' ? location.protocol : 'http:';
-  COMM_URL = proto + '//' + h + ':' + p;
-  commCheckServer().then(() => commFetchModels().then(() => commRenderSelect()));
-}
-async function commLoad(id) {
-  try { await fetch(COMM_URL + '/comm/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }); comm.active = id; } catch (e) { toast('Model load failed: ' + e.message); }
-}
-async function commUnload() {
-  if (!comm.active) return;
-  try { await fetch(COMM_URL + '/comm/unload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: comm.active }) }); } catch {}
-  comm.active = null;
-}
-function commSystemPrompt() {
-  const n = state.objects.length, names = state.objects.slice(0, 12).map(o => o.name).join(', ');
-  return `You are Comm, a compact assistant embedded in MØØV, a 3D room editor. The scene has ${n} object${n === 1 ? '' : 's'}${n ? ': ' + names + (n > 12 ? '…' : '') : ''}. Be concise.`;
-}
-async function commSend(text) {
-  if (!text.trim() || comm.busy) return;
-  if (!comm.active) { toast('Load a model first'); return; }
-  comm.msgs.push({ role: 'user', content: text });
-  commRenderMsgs();
-  comm.busy = true; commRenderInput();
-  const body = { model: comm.active, messages: [{ role: 'system', content: commSystemPrompt() }, ...comm.msgs.slice(-20)], stream: true, max_tokens: 400 };
-  let reply = '';
+const handBrief = h => `You are ${h.name}, a Hand on a crew in MØØV, a 3D room editor. ${shScene()} The Lead gave you this job: ${h.job}. Do it and report back plainly and briefly.`;
+async function shackAsk(t) { // one turn of a thread: its talk so far goes to the hired model, and the answer streams in. Thinking is off: thinking models otherwise spend every token thinking and say nothing
+  const m = { role: 'assistant', content: '' }, ctrl = new AbortController(); shack.abort = ctrl;
   try {
-    const ctrl = new AbortController(); comm.abort = ctrl;
-    const r = await fetch(COMM_URL + '/comm/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
-    const reader = r.body.getReader(), dec = new TextDecoder();
-    comm.msgs.push({ role: 'assistant', content: '' });
-    const idx = comm.msgs.length - 1;
-    while (true) {
-      const { done, value } = await reader.read(); if (done) break;
-      const chunk = dec.decode(value, { stream: true });
-      for (const line of chunk.split('\n')) {
-        if (!line.startsWith('data: ')) continue;
-        const payload = line.slice(6).trim(); if (payload === '[DONE]') break;
-        try { const j = JSON.parse(payload); const d = j.choices?.[0]?.delta?.content; if (d) { reply += d; comm.msgs[idx].content = reply; commRenderMsgs(); } } catch {}
-      }
+    const r = await fetch(SHACK_URL + '/comm/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+      body: JSON.stringify({ model: shack.active, stream: true, max_tokens: 800, chat_template_kwargs: { enable_thinking: false }, messages: [{ role: 'system', content: t === shack.lead ? leadBrief() : handBrief(t) }, ...t.msgs.slice(-20).map(({ role, content }) => ({ role, content }))] }) });
+    if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+    t.msgs.push(m); const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); // a line can arrive split across two chunks
+      for (const ln of lines) { if (!ln.startsWith('data: ')) continue; const p = ln.slice(6).trim(); if (p === '[DONE]') continue; let j; try { j = JSON.parse(p); } catch (e) { continue; }
+        if (j.error) throw new Error(typeof j.error === 'string' ? j.error : JSON.stringify(j.error));
+        const d = j.choices?.[0]?.delta?.content; if (d) { m.content += d; if (shack.view === t.name) shMsgs(); } } }
+  } finally { if (!m.content) { const i = t.msgs.indexOf(m); if (i >= 0) t.msgs.splice(i, 1); } shack.abort = null; }
+  return m.content;
+}
+const CMD = /^[ \t>*-]*(HIRE|CALL|FIRE)\s+([\w.-]+)\s*:?[ \t]*(.*)$/i;
+function leadOrders(say) { // the first block of HIRE / CALL / FIRE lines, and the message cut after it: small models go on to make up the Hands' answers themselves
+  const ls = say.split('\n'), a = ls.findIndex(l => CMD.test(l)); if (a < 0) return { cmds: [], say };
+  let b = a; while (b < ls.length && (CMD.test(ls[b]) || !ls[b].trim())) b++;
+  return { cmds: ls.slice(a, b).filter(l => CMD.test(l)).map(l => l.match(CMD)), say: ls.slice(0, b).join('\n').trimEnd() };
+}
+async function leadRun() { // the Lead talks; each HIRE, CALL and FIRE it writes is carried out, and what the Hands say goes back to it. No orders (a question, or DONE) ends the run.
+  for (let round = 0; round < 6 && !shack.stop; round++) { // ponytail: six rounds a go keeps a confused model from looping; raise it if real jobs need more
+    const said = await shackAsk(shack.lead), { cmds, say } = leadOrders(said); if (!cmds.length) return;
+    if (say !== said) { shack.lead.msgs[shack.lead.msgs.length - 1].content = say; if (shack.view === '@lead') shMsgs(); }
+    const notes = [];
+    for (const [, verb, name, text] of cmds) { if (shack.stop) return;
+      const V = verb.toUpperCase(); let h = shack.hands.find(x => x.name.toLowerCase() === name.toLowerCase());
+      if (V === 'FIRE') { if (h) { shack.hands.splice(shack.hands.indexOf(h), 1); if (shack.view === h.name) shack.view = '@lead'; } notes.push(h ? name + ' is fired.' : 'There is no ' + name + ' on the crew.'); shCrew(); continue; }
+      if (V === 'HIRE') { if (h) { notes.push(h.name + ' is already on the crew. CALL them instead.'); continue; } shack.hands.push(h = { name, job: text, msgs: [] }); h.msgs.push({ role: 'user', content: 'Your job: ' + text, tag: shack.lead.name }); }
+      else if (!h) { notes.push('There is no ' + name + ' on the crew. HIRE them first.'); continue; }
+      else h.msgs.push({ role: 'user', content: text, tag: shack.lead.name });
+      shCrew(); if (shack.view === h.name) shMsgs(); notes.push(`${h.name} says: ${(await shackAsk(h)) || '(nothing)'}`);
     }
-    if (!reply) { comm.msgs.pop(); comm.msgs.pop(); }
-  } catch (e) { if (e.name !== 'AbortError') toast('Chat error: ' + e.message); if (!reply && comm.msgs.length) { comm.msgs.pop(); comm.msgs.pop(); } }
-  comm.busy = false; comm.abort = null; commRenderInput();
+    shack.lead.msgs.push({ role: 'user', content: notes.join('\n\n'), tag: 'Crew' }); if (shack.view === '@lead') shMsgs();
+  }
 }
-function commRenderMsgs() {
-  const box = comm.el?.querySelector('#commMsgs'); if (!box) return;
-  box.innerHTML = comm.msgs.map(m => `<div class="cm cm-${m.role === 'user' ? 'u' : 'a'}">${esc(m.content)}</div>`).join('');
-  box.scrollTop = box.scrollHeight;
+async function shackGo(fn) { // one run at a time; while it runs, the send button stops it
+  shack.busy = true; shack.stop = false; shInput();
+  try { await fn(); } catch (e) { if (e.name !== 'AbortError') toast('Shack: ' + e.message); }
+  shack.busy = false; shInput(); shCrew(); shMsgs();
 }
-function commRenderInput() {
-  const inp = comm.el?.querySelector('#commIn'), btn = comm.el?.querySelector('#commSendBtn');
-  if (inp) inp.disabled = comm.busy;
-  if (btn) btn.innerHTML = comm.busy ? '<i class="ph ph-stop-circle"></i>' : '<i class="ph ph-paper-plane-tilt"></i>';
+function shackSend(text) { text = text.trim(); if (!text || shack.busy || !shReady()) return; const t = shThread(shack.view) || shack.lead; t.msgs.push({ role: 'user', content: text }); shMsgs(); shackGo(() => t === shack.lead ? leadRun() : shackAsk(t)); }
+function shackJob(text) { // a new Job starts a fresh crew
+  text = text.trim(); if (!text || shack.busy || !shReady()) return;
+  Object.assign(shack.lead, { job: text, msgs: [{ role: 'user', content: 'Here is the Job: ' + text }] }); shack.hands = []; shack.view = '@lead'; shCrew(); shMsgs(); shackGo(leadRun);
 }
-function commRenderSelect() {
-  const sel = comm.el?.querySelector('#commModelSel'); if (!sel) return;
-  sel.innerHTML = '<option value="">— pick model —</option>' + comm.models.map(m =>
-    `<option value="${esc(m.id)}"${m.id === comm.active ? ' selected' : ''}>${esc(m.id)}${m.preset ? ' ★' : ''}${m.vision ? ' 👁' : ''}</option>`
-  ).join('');
+const shq = s => shack.el?.querySelector(s);
+function shStatus() { const d = shq('#shDot'); if (d) { d.style.background = shack.serverUp ? '#4ade80' : '#f87171'; d.title = shack.serverUp ? 'The model server answers on this channel' : 'Nothing answers on this channel'; } }
+function shSelect() { shCrew(); const s = shq('#shModel'); if (s) s.innerHTML = '<option value="">— pick a model —</option>' + shack.models.map(m => `<option value="${esc(m.id)}"${m.id === shack.active ? ' selected' : ''}>${esc(m.id)}${m.status === 'loaded' ? ' · hired' : m.status === 'loading' ? ' · on the way' : ''}${m.preset ? ' ★' : ''}${m.vision ? ' 👁' : ''}</option>`).join(''); }
+function shCrew() {
+  const c = shq('#shCrew'); if (!c) return;
+  const r = (t, icon, pad, fire) => { const k = t === shack.lead ? '@lead' : t.name; return `<div class="tr${shack.view === k ? ' sel' : ''}" data-th="${esc(k)}" style="padding-left:${pad}px" title="${esc(t.job || 'No job yet')}${t === shack.lead ? ' · double-click to rename' : ''}"><i class="ph ${icon}"></i><span class="nm">${esc(t.name)}</span><span class="meta">${esc(t === shack.lead ? shack.active || 'no model hired' : t.job || 'no job')}</span>${fire ? `<button class="x" data-fire="${esc(t.name)}" title="Fire ${esc(t.name)}"><i class="ph ph-x"></i></button>` : ''}</div>`; };
+  c.innerHTML = r(shack.lead, 'ph-clipboard-text', 4, false) + shack.hands.map(h => r(h, 'ph-hand', 22, true)).join('');
 }
-function commPanel() {
-  const d = document.createElement('div'); d.className = 'pbody'; d.innerHTML = `
-    <div class="field" style="display:flex;gap:4px;align-items:center;font-size:11px">
-      <span id="commStatusDot" style="width:8px;height:8px;border-radius:50%;background:#f87171;flex:none" title="Checking…"></span>
-      <label style="flex:none;opacity:.6">Port</label>
-      <input id="commPort" type="number" min="1" max="65535" value="8777" style="width:56px;flex:none" class="input">
-      <select id="commModelSel" style="flex:1;min-width:0"></select>
-      <button class="hbtn" id="commLoadBtn" title="Load selected model"><i class="ph ph-play"></i></button>
-      <button class="hbtn" id="commUnloadBtn" title="Unload current model"><i class="ph ph-eject"></i></button>
-      <button class="hbtn" id="commRefreshBtn" title="Refresh model list"><i class="ph ph-arrows-clockwise"></i></button>
-    </div>
-    <div id="commMsgs" style="min-height:120px;max-height:300px;overflow-y:auto;padding:4px;font-size:12px;line-height:1.4"></div>
-    <div style="display:flex;gap:4px;margin-top:4px">
-      <input id="commIn" type="text" placeholder="Message…" style="flex:1;min-width:0">
-      <button class="hbtn" id="commSendBtn"><i class="ph ph-paper-plane-tilt"></i></button>
-    </div>`;
-  d.querySelector('#commLoadBtn').addEventListener('click', async () => {
-    const id = d.querySelector('#commModelSel').value; if (!id) return;
-    if (comm.active && comm.active !== id) await commUnload();
-    await commLoad(id); await commFetchModels(); commRenderSelect();
-  });
-  d.querySelector('#commUnloadBtn').addEventListener('click', async () => { await commUnload(); await commFetchModels(); commRenderSelect(); });
-  d.querySelector('#commRefreshBtn').addEventListener('click', async () => { await commFetchModels(); commRenderSelect(); });
-  d.querySelector('#commSendBtn').addEventListener('click', () => {
-    if (comm.busy) { if (comm.abort) comm.abort.abort(); return; }
-    const inp = d.querySelector('#commIn'); commSend(inp.value); inp.value = '';
-  });
-  d.querySelector('#commIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); d.querySelector('#commSendBtn').click(); } });
-  d.querySelector('#commPort').addEventListener('change', e => commSetPort(e.target.value));
-  comm.el = d;
-  commCheckServer().then(() => commFetchModels().then(() => { commRenderSelect(); const loaded = comm.models.find(m => m.status === 'loaded'); if (loaded) comm.active = loaded.id; }));
-  if (comm.polling) clearInterval(comm.polling);
-  comm.polling = setInterval(commCheckServer, 15000);
+function shMsgs() {
+  const b = shq('#shMsgs'), t = shThread(shack.view) || shack.lead; if (!b) return;
+  b.innerHTML = t.msgs.map(m => m.tag ? `<div class="cm cm-c"><b>${m.tag}</b> ${esc(m.content)}</div>` : `<div class="cm cm-${m.role === 'user' ? 'u' : 'a'}">${esc(m.content)}</div>`).join(''); b.scrollTop = b.scrollHeight;
+  const i = shq('#shIn'); if (i) i.placeholder = 'Call ' + t.name + '…';
+}
+function shInput() { const i = shq('#shIn'), b = shq('#shSend'); if (i) i.disabled = shack.busy; if (b) b.innerHTML = `<i class="ph ${shack.busy ? 'ph-stop-circle' : 'ph-paper-plane-tilt'}"></i>`; }
+function shackPanel() {
+  const d = document.createElement('div'); d.className = 'shk'; d.innerHTML = `
+    <div class="shrow"><span id="shDot" style="width:8px;height:8px;border-radius:50%;background:#f87171;flex:none"></span>
+      <label for="shPort" style="flex:none;opacity:.6">Channel</label><input id="shPort" class="input" type="number" min="1" max="65535" value="${SHACK_URL.split(':').pop()}" style="width:62px;flex:none" title="Channel: the port the model server listens on">
+      <select id="shModel" class="input" style="flex:1;min-width:0"></select></div>
+    <div class="shrow"><button class="btn btn-secondary" id="shHire" title="Hire: load the picked model onto the GPU"><i class="ph ph-user-plus"></i>Hire</button><button class="btn btn-secondary" id="shFire" title="Fire: unload the hired model and free the GPU"><i class="ph ph-user-minus"></i>Fire</button><button class="btn btn-secondary" id="shRoll" title="Roll: check the channel and list the models again"><i class="ph ph-arrows-clockwise"></i>Roll</button></div>
+    <div class="shrow"><i class="ph ph-clipboard-text" style="opacity:.6"></i><input id="shJob" class="input" placeholder="Job for the Lead" style="flex:1;min-width:0" title="Give the Lead a Job: it starts a fresh crew and goes to work"><button class="hbtn" id="shJobGo" title="Give the Lead this Job"><i class="ph ph-play"></i></button></div>
+    <div id="shCrew"></div>
+    <div id="shMsgs"></div>
+    <div class="shrow"><input id="shIn" class="input" placeholder="Call Lead…" style="flex:1;min-width:0"><button class="hbtn" id="shSend" title="Send, or stop the crew while it works"><i class="ph ph-paper-plane-tilt"></i></button></div>`;
+  shack.el = d; const q = s => d.querySelector(s);
+  q('#shHire').addEventListener('click', () => shackHire(q('#shModel').value));
+  q('#shFire').addEventListener('click', shackFire);
+  q('#shRoll').addEventListener('click', shackRoll);
+  q('#shPort').addEventListener('change', e => shackChannel(e.target.value));
+  q('#shJobGo').addEventListener('click', () => shackJob(q('#shJob').value));
+  q('#shJob').addEventListener('keydown', e => { if (e.key === 'Enter') shackJob(q('#shJob').value); });
+  q('#shSend').addEventListener('click', () => { if (shack.busy) { shack.stop = true; shack.abort?.abort(); return; } shackSend(q('#shIn').value); q('#shIn').value = ''; });
+  q('#shIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); q('#shSend').click(); } });
+  q('#shCrew').addEventListener('click', e => {
+    const f = e.target.closest('[data-fire]'); if (f) { if (!shack.busy) { shack.hands = shack.hands.filter(h => h.name !== f.dataset.fire); if (shack.view === f.dataset.fire) shack.view = '@lead'; shCrew(); shMsgs(); } return; }
+    const r = e.target.closest('[data-th]'); if (r && shack.view !== r.dataset.th) { shack.view = r.dataset.th; shCrew(); shMsgs(); } });
+  q('#shCrew').addEventListener('dblclick', e => { const r = e.target.closest('[data-th="@lead"]'); if (!r) return; const nm = r.querySelector('.nm'), inp = document.createElement('input'); inp.className = 'input'; inp.value = shack.lead.name; inp.style.cssText = 'flex:1;min-width:0;padding:1px 4px;font-size:12px'; nm.replaceWith(inp); inp.focus(); inp.select();
+    const done = ok => { if (ok) { shack.lead.name = inp.value.trim() || 'Lead'; ui.leadName = shack.lead.name; uiSave(); } shCrew(); }; inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { inp.onblur = null; done(false); } ev.stopPropagation(); }); inp.onblur = () => done(true); });
+  shCrew(); shMsgs(); shackRoll();
+  clearInterval(shack.polling); shack.polling = setInterval(shackCheck, 15000);
   return d;
+}
+
+// ---------- the dock: icons along the top of the right-hand panel, each showing or hiding its cell; drag a cell's bottom edge to size it ----------
+// Drag an icon along the bar to reorder the cells. Each cell docks and undocks from the button on its heading; dragging its name undocks it,
+// and dropping a loose cell back on the panel docks it there. The panel itself undocks from the end of the bar and docks to whichever edge it is dropped on.
+const CELLS = [['shack', 'Shack', 'ph-hard-hat', 'bShack'], ['staging', 'Staging', 'ph-tree-structure', 'bStaging'], ['laydown', 'Laydown', 'ph-cards', 'bDeck'], ['lockbox', 'Lockbox', 'ph-lock-key', 'bTrunk'], ['site', 'Site', 'ph-map-trifold', 'bSite'], ['details', 'Details', 'ph-info', 'bDetails']];
+function cellOn(name) { const c = document.getElementById('cell-' + name); return !!c && !c.hidden; }
+function cellShow(name, on) { const c = document.getElementById('cell-' + name); if (!c) return; c.hidden = !on; ui.cells[name].on = on; uiSave(); document.getElementById(CELLS.find(x => x[0] === name)[3])?.classList.toggle('on', on); if (on && c.classList.contains('float')) cellFront(c); }
+const dockOrder = () => { const o = (ui.cellOrder || []).filter(n => CELLS.some(c => c[0] === n)); for (const [n] of CELLS) if (!o.includes(n)) o.push(n); return o; };
+function dockLayout() { // the icons and the docked cells, in order
+  const dock = document.getElementById('dock'), bar = dock.querySelector('.dkbar'), end = bar.querySelector('.dkend');
+  for (const n of dockOrder()) { bar.insertBefore(document.getElementById(CELLS.find(c => c[0] === n)[3]), end); const c = document.getElementById('cell-' + n); if (!c.classList.contains('float')) dock.appendChild(c); }
+}
+let cellZ = 35; const cellFront = c => { c.style.zIndex = ++cellZ; };
+function cellFloat(name, on, at) { // undock a cell to a window of its own, or dock it back
+  const c = document.getElementById('cell-' + name), u = ui.cells[name]; u.fl = on; c.classList.toggle('float', on);
+  c.querySelector('.cdock i').className = 'ph ' + (on ? 'ph-arrow-square-in' : 'ph-arrow-square-out'); c.querySelector('.cdock').dataset.tt = on ? 'Dock it back in the panel' : 'Undock it to a window of its own';
+  if (on) { const r = c.getBoundingClientRect(); u.f = at || u.f || { x: Math.max(8, r.left - 340), y: Math.max(56, r.top), w: Math.max(260, r.width), h: Math.min(innerHeight - 80, Math.max(220, r.height)) };
+    u.f.x = Math.max(0, Math.min(innerWidth - 120, u.f.x)); u.f.y = Math.max(0, Math.min(innerHeight - 120, u.f.y)); u.f.h = Math.min(u.f.h, innerHeight - u.f.y - 8); // kept on screen
+    Object.assign(c.style, { left: u.f.x + 'px', top: u.f.y + 'px', width: u.f.w + 'px', height: u.f.h + 'px' }); document.body.appendChild(c); cellFront(c); if (!c.dataset.obs) { c.dataset.obs = 1; uiObserve(c); } }
+  else { for (const k of ['left', 'top', 'width', 'height', 'zIndex']) c.style[k] = ''; dockLayout(); }
+  uiSave();
+}
+function initDock(bodies) {
+  ui.cells = Object.assign({ shack: { on: true, h: 380 }, staging: { on: true, h: 320 }, laydown: { on: false, h: 360 }, lockbox: { on: false, h: 300 }, site: { on: false, h: 220 }, details: { on: true, h: 460 } }, ui.cells);
+  for (const [n] of CELLS) ui.cells[n] = Object.assign({ on: false, h: 300 }, ui.cells[n]);
+  const css = document.createElement('style'); css.textContent = `
+    body, body.foldL { --lw: 0px !important; } #left, #hL { display: none !important; }
+    #dock .dkbar { position: sticky; top: 0; z-index: 3; display: flex; gap: 2px; padding: 6px 10px; background: var(--color-bg); box-shadow: 0 1px 0 var(--color-neutral-800); cursor: grab; }
+    #dock .dkbar .tb { width: 30px; padding: 0; justify-content: center; cursor: pointer; } #dock .dkbar .tl { display: none; } #dock .dkbar .tb.dragging { opacity: .5; } #dock .dkend { flex: 1; }
+    .cell { display: flex; flex-direction: column; box-shadow: 0 1px 0 var(--color-neutral-800); } .cell[hidden] { display: none !important; }
+    .cell .cellh { display: flex; align-items: center; gap: 6px; padding: 10px 14px 4px; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 58%, transparent); cursor: grab; user-select: none; }
+    .cell .cellh .btn { text-transform: none; letter-spacing: 0; font-size: 11px; padding: 2px 8px; height: auto; gap: 4px; }
+    .cell .cellh .hbtn { border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; } .cell .cellh .hbtn:hover { background: color-mix(in srgb, var(--color-text) 9%, transparent); }
+    .cell .cb { display: flex; flex-direction: column; overflow: auto; padding: 2px 12px 6px; box-sizing: border-box; }
+    .cell .cgrip { height: 7px; flex: none; cursor: row-resize; } .cell .cgrip:hover, .cell .cgrip.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+    .cell.float { position: fixed; z-index: 35; background: var(--color-bg); border: 1px solid var(--color-border, #3a3b46); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: hidden; min-width: 220px; min-height: 120px; }
+    .cell.float .cb { height: auto !important; flex: 1; min-height: 0; } .cell.float .cgrip { display: none; } .cell.float p.note:not(.keep):not([id]) { display: none !important; }
+    .cell .cardp { position: static; width: auto; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; display: block !important; } .cell .cardp .cph { display: none; } .cell .cardp .clist { max-height: none; overflow: visible; }
+    #cell-details #inspector { padding: 0; } #site .sec { padding-left: 0; padding-right: 0; }
+    body.rleft { grid-template-columns: var(--rw) minmax(0, 1fr) 0px !important; grid-template-areas: "top top top" "right stage left" "status status status" !important; } body.rleft #right { box-shadow: 1px 0 0 var(--color-neutral-800); }
+    body.rleft #hR { right: auto; left: calc(var(--rw) - 4px); }
+    body.rfloat { --rw: 0px !important; } body.rfloat #hR { display: none; } body.rfloat #right { position: fixed; z-index: 34; border: 1px solid var(--color-border, #3a3b46); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: auto; min-width: 220px; min-height: 160px; }
+    #dockHint { position: fixed; top: var(--th); bottom: 26px; width: 10px; z-index: 33; background: color-mix(in srgb, var(--color-accent) 45%, transparent); display: none; pointer-events: none; }`;
+  document.head.appendChild(css);
+  const dock = document.createElement('div'); dock.id = 'dock'; const bar = document.createElement('div'); bar.className = 'dkbar'; dock.appendChild(bar);
+  bar.insertAdjacentHTML('beforeend', '<span class="dkend"></span><button class="tb icon" id="bSide" data-nm="Undock the panel" data-hint="Lift the whole panel off its edge. Drag it by the bar; drop it on the left or right edge of the window to dock it there."><i class="ph ph-sidebar-simple"></i></button>');
+  for (const [name, label, icon, bid] of CELLS) {
+    let b = document.getElementById(bid); if (!b) { b = document.createElement('button'); b.className = 'tb icon'; b.id = bid; b.innerHTML = `<i class="ph ${icon}"></i>`; b.addEventListener('click', () => cellShow(name, !cellOn(name))); }
+    b.style.display = ''; b.dataset.cell = name; bar.appendChild(b);
+    const c = document.createElement('div'); c.className = 'cell'; c.id = 'cell-' + name; c.hidden = !ui.cells[name].on;
+    c.innerHTML = `<div class="cellh"><i class="ph ${icon}"></i><span class="cname" data-tt="Drag to undock">${label}</span><span class="spacer"></span><button class="hbtn cdock"><i class="ph ph-arrow-square-out"></i></button></div><div class="cb" style="height:${ui.cells[name].h}px"></div><div class="cgrip" title="Drag to make it taller or shorter"></div>`;
+    const cb = c.querySelector('.cb'), g = c.querySelector('.cgrip'); if (bodies[name]) cb.appendChild(bodies[name]); dock.appendChild(c); b.classList.toggle('on', !c.hidden);
+    c.querySelector('.cdock').addEventListener('click', e => { e.stopPropagation(); cellFloat(name, !c.classList.contains('float')); });
+    g.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); const y0 = e.clientY, h0 = parseFloat(cb.style.height); g.classList.add('drag'); g.setPointerCapture(e.pointerId);
+      const mv = ev => { cb.style.height = Math.round(Math.max(60, Math.min(1400, h0 + (ev.clientY - y0) / (ui.rz || 1)))) + 'px'; };
+      const up = () => { g.classList.remove('drag'); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); ui.cells[name].h = parseFloat(cb.style.height); uiSave(); };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); });
+    // the heading: pulled, a docked cell comes loose; a loose one moves, and docks again where it is dropped on the panel
+    c.querySelector('.cellh').addEventListener('pointerdown', e => { if (e.button !== 0 || e.target.closest('button, input, select')) return; const d0 = { x: e.clientX, y: e.clientY, live: false, dx: 0, dy: 0 };
+      if (c.classList.contains('float')) cellFront(c);
+      const mv = ev => { if (!d0.live) { if (Math.hypot(ev.clientX - d0.x, ev.clientY - d0.y) < 6) return; d0.live = true;
+          if (!c.classList.contains('float')) { const r = c.getBoundingClientRect(); cellFloat(name, true, { x: r.left, y: r.top, w: Math.max(260, r.width), h: Math.min(innerHeight - 80, Math.max(220, r.height)) }); }
+          const r = c.getBoundingClientRect(); d0.dx = d0.x - r.left; d0.dy = d0.y - r.top; }
+        const u = ui.cells[name]; u.f.x = Math.max(0, Math.min(innerWidth - 80, ev.clientX - d0.dx)); u.f.y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - d0.dy)); c.style.left = u.f.x + 'px'; c.style.top = u.f.y + 'px'; };
+      const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (!d0.live) return;
+        const rr = document.getElementById('right').getBoundingClientRect(); // dropped on the panel: dock it before the first cell below the pointer
+        if (ev.clientX > rr.left && ev.clientX < rr.right && ev.clientY > rr.top && ev.clientY < rr.bottom) {
+          const o = dockOrder().filter(n => n !== name), below = o.find(n => { const x = document.getElementById('cell-' + n); if (x.hidden || x.classList.contains('float')) return false; const r = x.getBoundingClientRect(); return r.top + r.height / 2 > ev.clientY; });
+          o.splice(below ? o.indexOf(below) : o.length, 0, name); ui.cellOrder = o; cellFloat(name, false); return; }
+        uiSave(); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); });
+    new ResizeObserver(() => { if (!c.classList.contains('float') || c.hidden) return; const u = ui.cells[name]; if (!u.f) return; u.f.w = c.offsetWidth; u.f.h = c.offsetHeight; uiSave(); }).observe(c);
+  }
+  // the icons reorder by dragging along the bar; a click still shows or hides the cell
+  let iconDrag = null;
+  bar.addEventListener('pointerdown', e => { const b = e.target.closest('[data-cell]'); if (e.button !== 0) return;
+    if (b) { iconDrag = { b, x: e.clientX, live: false }; return; }
+    if (e.target.closest('button')) return; sideDrag(e); });
+  addEventListener('pointermove', e => { if (!iconDrag) return; if (!iconDrag.live && Math.abs(e.clientX - iconDrag.x) < 6) return; iconDrag.live = true; iconDrag.b.classList.add('dragging');
+    const o = dockOrder(), me = iconDrag.b.dataset.cell, over = [...bar.querySelectorAll('[data-cell]')].find(x => { const r = x.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
+    if (over && over !== iconDrag.b) { o.splice(o.indexOf(me), 1); o.splice(o.indexOf(over.dataset.cell) + (over.getBoundingClientRect().left > iconDrag.b.getBoundingClientRect().left ? 1 : 0), 0, me); ui.cellOrder = o; dockLayout(); } });
+  addEventListener('pointerup', () => { if (!iconDrag) return; const d = iconDrag; iconDrag = null; d.b.classList.remove('dragging'); if (d.live) { uiSave(); const eat = ev => { ev.stopPropagation(); ev.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true }); setTimeout(() => removeEventListener('click', eat, true)); } }); // only the click that ends the drag
+  const rz = document.querySelector('#right > .zm') || document.getElementById('right'); rz.insertBefore(dock, rz.firstChild);
+  dockLayout();
+  for (const [n] of CELLS) if (ui.cells[n].fl) cellFloat(n, true);
+  // the whole panel
+  document.body.insertAdjacentHTML('beforeend', '<div id="dockHint"></div>');
+  const R_ = document.getElementById('right');
+  const sidePlace = () => { const f = ui.rf; document.body.classList.toggle('rfloat', !!ui.rfl); document.body.classList.toggle('rleft', !ui.rfl && ui.side === 'left');
+    if (ui.rfl) Object.assign(R_.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' }); else for (const k of ['left', 'top', 'width', 'height']) R_.style[k] = '';
+    document.getElementById('bSide').querySelector('i').className = 'ph ' + (ui.rfl ? 'ph-arrow-square-in' : 'ph-sidebar-simple'); document.getElementById('bSide').dataset.nm = ui.rfl ? 'Dock the panel' : 'Undock the panel'; };
+  const sideFloat = on => { if (on) { const r = R_.getBoundingClientRect(); ui.rf = ui.rf || { x: Math.max(8, r.left - 40), y: r.top + 20, w: r.width, h: Math.min(r.height - 40, innerHeight - 120) }; } ui.rfl = on; sidePlace(); uiSave(); };
+  document.getElementById('bSide').addEventListener('click', e => { e.stopPropagation(); sideFloat(!ui.rfl); });
+  const hint = document.getElementById('dockHint');
+  function sideDrag(e) { // drag the panel by its bar; near an edge, it docks there
+    const d0 = { x: e.clientX, y: e.clientY, live: false }; const edge = x => x < 70 ? 'left' : x > innerWidth - 70 ? 'right' : '';
+    const mv = ev => { if (!d0.live) { if (Math.hypot(ev.clientX - d0.x, ev.clientY - d0.y) < 6) return; d0.live = true; if (!ui.rfl) { const r = R_.getBoundingClientRect(); ui.rf = { x: r.left, y: r.top, w: r.width, h: r.height }; sideFloat(true); } d0.ox = d0.x - ui.rf.x; d0.oy = d0.y - ui.rf.y; }
+      ui.rf.x = ev.clientX - d0.ox; ui.rf.y = Math.max(0, ev.clientY - d0.oy); sidePlace(); const s = edge(ev.clientX); hint.style.display = s ? 'block' : 'none'; if (s) { hint.style.left = s === 'left' ? '0' : ''; hint.style.right = s === 'right' ? '0' : ''; } };
+    const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); hint.style.display = 'none'; if (!d0.live) return; const s = edge(ev.clientX); if (s) { ui.side = s; ui.rfl = false; ui.rf.w = R_.offsetWidth; ui.rf.h = R_.offsetHeight; sidePlace(); } uiSave(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); }
+  new ResizeObserver(() => { if (ui.rfl && ui.rf) { ui.rf.w = R_.offsetWidth; ui.rf.h = R_.offsetHeight; uiSave(); } }).observe(R_);
+  sidePlace();
 }
 
 function initBar() {
@@ -4492,6 +5177,11 @@ function initBar() {
     #top .tb.tooling { box-shadow: 0 0 0 2px var(--color-accent); } .bgl { font-size: 8.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .42; writing-mode: vertical-rl; transform: rotate(180deg); margin-right: 3px; user-select: none; }
     #top .brand > span { display: none; } #top .brand { margin-right: var(--space-2); }
     .tpop .pbody { padding: 2px 12px 8px; display: flex; flex-direction: column; gap: var(--space-2); } .tpop .prow { display: flex; align-items: center; gap: 8px; }
+    #stylePop .tb .tl { display: none; } #stylePop .tb { width: 30px; height: 28px; padding: 0; justify-content: center; flex: none; }
+    .lyr { margin-top: 3px; border-radius: 6px; } .lyr.off > .prow > span { opacity: .45; text-decoration: line-through; } .lyr .hbtn.on { color: var(--color-accent-300); }
+    .lopts { display: grid; gap: 4px; margin: 4px 0 8px 28px; padding-left: 8px; border-left: 1px solid var(--color-neutral-800); }
+    .lopt { display: grid; grid-template-columns: 92px minmax(0, 1fr) 32px; align-items: center; gap: 6px; font-size: 11.5px; } .lopt > span:first-child { opacity: .75; }
+    .lopt input[type=color] { width: 36px; height: 20px; padding: 0; border: 0; background: none; } .lopt input[type=checkbox] { justify-self: start; } .lopt .lov { font-size: 10.5px; opacity: .7; text-align: right; } .lopt .btn { justify-self: start; font-size: 11px; padding: 2px 8px; height: auto; }
     .tpop .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tpop .btn.on { border-color: var(--color-accent); color: var(--color-accent-300); }
     #right p.note:not(.keep):not([id]), .tpop p.note:not(.keep):not([id]), #right p.hint[style*="opacity:.7"], .tpop p.hint[style*="opacity:.7"] { display: none !important; }
     .shint { margin-left: 6px; opacity: .45; font-size: 12px; cursor: help; } .shint:hover { opacity: 1; }
@@ -4514,7 +5204,15 @@ function initBar() {
   const gridRow = html('<div class="prow"></div>'); gridRow.append(q('#tGrid'), html('<span>Grid on the floor <kbd style="opacity:.6">G</kbd></span>'));
   const measPop = pop('measPop', 'Measure', [gridRow, q('#gridWalls') && q('#gridWalls').closest('label'), fieldOf('#unitSeg'), q('#clearDims') && q('#clearDims').closest('label')]);
   const snapPop = pop('snapPop', 'Snap', [q('#snapStep') && q('#snapStep').closest('.kv')]);
-  const cutPop = pop('cutPop', 'Cut', [fieldOf('#cutH')]);
+  // Cut: across (X), along (Y) and at a height (Z), each on its own; Flip keeps the other side
+  ui.cut = Object.assign({ x: { on: false, v: Math.round(ROOM.w / 2), f: false }, y: { on: false, v: Math.round(ROOM.d / 2), f: false }, z: { on: false, v: 60, f: false } }, ui.cut);
+  const cutRow = (a, name, max) => `<div class="field" data-cax="${a}"><div class="prow"><label class="chk" style="flex:1"><input type="checkbox" data-c="on">${name} <span class="mono" data-c="lab" style="opacity:.7"></span></label><label class="chk" title="Keep the other side"><input type="checkbox" data-c="f">Flip</label></div><input type="range" data-c="v" min="0" max="${max}" step="1"></div>`;
+  const cutBox = html(`<div>${cutRow('x', 'Across · X', ROOM.w)}${cutRow('y', 'Along · Y', ROOM.d)}${cutRow('z', 'Height · Z', ROOM.h)}</div>`);
+  const cutPop = pop('cutPop', 'Cut', [cutBox]); { const old = fieldOf('#cutH'); if (old) old.remove(); }
+  updCut.ui = () => cutBox.querySelectorAll('[data-cax]').forEach(f => { const c = ui.cut[f.dataset.cax]; f.querySelector('[data-c="on"]').checked = c.on; f.querySelector('[data-c="f"]').checked = c.f; f.querySelector('[data-c="v"]').value = c.v;
+    f.querySelector('[data-c="lab"]').textContent = c.on ? '· ' + (c.f ? 'from ' : 'to ') + fmt(c.v) : '· off'; f.querySelector('[data-c="v"]').style.opacity = c.on ? '' : '.45'; });
+  cutBox.addEventListener('input', e => { const f = e.target.closest('[data-cax]'); if (!f) return; const c = ui.cut[f.dataset.cax], k = e.target.dataset.c; if (k === 'on' || k === 'f') c[k] = e.target.checked; else if (k === 'v') { c.v = +e.target.value; c.on = true; } uiSave(); updCut(); });
+  updCut();
   const lens = html('<div class="field"><label for="lens">Lens <span id="lensV" class="mono"></span></label><input type="range" id="lens" min="18" max="80" step="1"><p class="note">A low number is a long lens: flatter, closer. A high number is a wide lens: more of the room, more stretch at the edges.</p></div>');
   const dof = html(`<div class="field" id="dofBox" data-hint="Depth of field is worked out by the ray tracer: turn on Ray to see it. Focus on what is centred follows the point the camera turns round; on the selection follows what is picked.">
       <div class="lhead"><label class="chk"><input type="checkbox" id="dofOn">Depth of field</label></div>
@@ -4552,55 +5250,134 @@ function initBar() {
   const flatPop = pop('flatPop', 'Flat', [faces]);
   const showSec = q('#viewMode') && q('#viewMode').closest('.sec');
   const hidePop = pop('hidePop', 'Hide', [html('<div class="field"><label>How much of the room shows</label></div>'), q('#viewMode')]); if (showSec) showSec.remove();
-  const stylePop = pop('stylePop', 'Style', [fieldOf('#styleSeg'),
-    html('<div class="field" style="margin-top:4px"><label>Render</label><div class="seg"><label class="seg-opt"><input type="radio" name="raym" checked>Trace</label><label class="seg-opt" title="Marching needs the point cloud pipeline, which is not built yet" style="opacity:.45"><input type="radio" name="raym" disabled>March</label></div></div>'),
-    q('#studyBox')]);
-  const lightPop = pop('lightPop', 'Light', [q('#lightRows')]);
-  // rayPop merged into stylePop
-  const commPop = pop('commPop', 'Comm', [commPanel()]);
+  // --- Style options: the preset (name, icon, + ++ lock −), then Ray, the style lights, and the layers (with Textures beside the add list) ---
+  presetsLoad(); { const f = fieldOf('#styleSeg'); if (f) f.remove(); }
+  const pHead = html(`<div class="field"><label data-tt="A preset is a look: ray, textures, the style lights and the layers, under a name and an icon. The Style button steps through them; Create new… in the list starts another. Lock one to keep it from being deleted.">Preset</label>
+    <div class="prow"><i class="ph" id="pIco" style="font-size:16px"></i><select class="input" id="presetSel" style="flex:1;min-width:0"></select><button class="btn btn-secondary" id="pNew" title="Create a new preset">+</button><button class="btn btn-secondary" id="pDup" title="Duplicate this preset">++</button><button class="btn btn-secondary" id="pLock"><i class="ph ph-lock-simple"></i></button><button class="btn btn-secondary" id="pDel" title="Delete this preset">−</button></div>
+    <div class="prow"><input class="input" id="pName" style="flex:1;min-width:0" placeholder="Name" title="Rename this preset"><select class="input" id="pIcon" style="width:auto" title="Its icon on the Style button">${PRESET_ICONS.map(i => `<option value="${i}">${i.slice(3).replace(/-/g, ' ')}</option>`).join('')}</select></div></div>`);
+  const rayField = html('<div class="field"><label data-tt="Trace: real bounced light, reflections and soft shadows, worked out by tracing rays; sharpens while the view is still. March: the room as signed distance shapes, marched on the graphics card, with solid section cuts, soft shadows and glass; each piece becomes a box, cylinder or ball, so it is an approximation.">Ray</label><div class="prow"><div class="seg" style="flex:1"><label class="seg-opt"><input type="radio" name="raym" value="trace" checked>Trace</label><label class="seg-opt"><input type="radio" name="raym" value="march">March</label></div></div></div>');
+  const styLights = html('<div class="field" id="styLights"><label data-tt="Lights that belong to this preset and are not things in the room. The ceiling lamp and placed lights are under Fixtures.">Lights</label><div id="styLightRows"></div></div>');
+  const groups = [['base', 'Base'], ['mat', 'Finish'], ['over', 'On top'], ['screen', 'Over the view'], ['bg', 'Behind']];
+  const shaderF = html(`<div class="field"><div class="prow"><label data-tt="Layers stack bottom to top. A base (Standard, Blueprint, Architectural, Technical, Sketchpad, Journal) is the finish underneath; with none, only the layers on top show. Toon and X-ray change the finish; Wireframe, Point cloud and Holograph draw over it; a Picture lies over the whole view with a blend; a Background fills behind. The sliders button opens a layer's options; the eye hides it.">Shader</label><span class="spacer"></span><select class="input" id="shAdd" style="width:150px"><option value="">+ Layer…</option>${groups.map(([g, n]) => `<optgroup label="${n}">${Object.entries(SHADERS).filter(([, v]) => v[1] === g).map(([k, [nm]]) => `<option value="${k}">${nm}</option>`).join('')}</optgroup>`).join('')}</select><span id="texSlot"></span></div><div id="shList"></div></div>`);
+  { const tb = q('#tTex'); if (tb) shaderF.querySelector('#texSlot').replaceWith(tb); }
+  const stylePop = pop('stylePop', 'Style', [pHead, styLights, shaderF]);
+  const rayPop = pop('rayPop', 'Ray', [rayField]);
+  stylePop.style.width = '340px';
+  { // the panel follows the preset; every change in it is kept in the preset
+    const P = () => presetNow(), keep = () => presetsSave();
+    const optHTML = l => (LOPT[l.t] || []).map(([k, lab, kind, , a, b, c]) => { const v = lv(l, k), at = `data-lo="${k}" data-kind="${kind}"`;
+      const ctl = kind === 'color' ? `<input type="color" ${at} value="${v}"><span></span>` : kind === 'range' ? `<input type="range" ${at} min="${a}" max="${b}" step="${c}" value="${v}"><span class="mono lov">${+(+v).toFixed(2)}</span>`
+        : kind === 'check' ? `<input type="checkbox" ${at}${v ? ' checked' : ''}><span></span>` : kind === 'sel' ? `<select class="input" ${at}>${a.map(([o, n]) => `<option value="${o}"${o === v ? ' selected' : ''}>${n}</option>`).join('')}</select><span></span>`
+        : `<button class="btn btn-secondary" data-lfile><i class="ph ph-image"></i>${l.src ? 'Change…' : 'Choose…'}</button><span></span>`;
+      return `<label class="lopt"><span>${lab}</span>${ctl}</label>`; }).join('');
+    pre.ui = () => { const p = P();
+      q('#presetSel').innerHTML = pre.list.map(x => `<option value="${x.id}">${esc(x.name)}${x.built || x.locked ? '  ▪' : ''}</option>`).join('') + '<option value="__new">Create new…</option>'; q('#presetSel').value = p.id;
+      if (document.activeElement !== q('#pName')) q('#pName').value = p.name; q('#pIcon').value = p.icon; q('#pIco').className = 'ph ' + p.icon;
+      const locked = !!(p.built || p.locked); q('#pDel').disabled = locked; q('#pLock').classList.toggle('on', locked); q('#pLock').querySelector('i').className = 'ph ' + (locked ? 'ph-lock-simple' : 'ph-lock-simple-open');
+      q('#pLock').dataset.tt = p.built ? 'Built in: always kept' : locked ? 'Locked: it cannot be deleted. Click to unlock.' : 'Lock it, so it cannot be deleted';
+      const m = rayField.querySelector(`[name="raym"][value="${p.mode || 'trace'}"]`); if (m) m.checked = true;
+      q('#shList').innerHTML = p.layers.length ? p.layers.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => { const S = SHADERS[l.t] || [l.t, 'over'], open = pre.open.has(l.id);
+        return `<div class="lyr${l.on === false ? ' off' : ''}" data-li="${i}"><div class="prow"><button class="hbtn" data-leye title="Show or hide this layer"><i class="ph ${l.on === false ? 'ph-eye-slash' : 'ph-eye'}"></i></button><i class="ph ${SH_ICON[S[1]]}" style="opacity:.6"></i><span style="flex:1">${esc(S[0])}</span>`
+          + `${LOPT[l.t] ? `<button class="hbtn${open ? ' on' : ''}" data-lopt title="Options"><i class="ph ph-sliders-horizontal"></i></button>` : ''}<button class="hbtn" data-lup title="Move it up the stack"><i class="ph ph-arrow-up"></i></button><button class="hbtn" data-ldel title="Take this layer off"><i class="ph ph-x"></i></button></div>`
+          + (open && LOPT[l.t] ? `<div class="lopts">${optHTML(l)}</div>` : '') + '</div>'; }).join('') : '<div class="prow" style="opacity:.5;margin-top:4px">No layers</div>'; };
+    const make = from => { const p = from ? JSON.parse(JSON.stringify(from)) : { icon: 'ph-palette', ray: false, mode: 'trace', tex: true, lights: { studio: { ...state.lights.studio }, sun: { ...state.lights.sun } }, layers: ['standard'] };
+      p.id = uid('ps'); p.name = from ? from.name + ' copy' : 'New preset'; delete p.built; delete p.locked; p.layers = p.layers.map(l => typeof l === 'string' ? l : { ...l, id: uid('ly') }); pre.list.push(p); presetApply(p); const n = q('#pName'); n.focus(); n.select(); };
+    q('#presetSel').addEventListener('change', e => { if (e.target.value === '__new') make(); else presetApply(pre.list.find(x => x.id === e.target.value)); });
+    q('#pNew').addEventListener('click', () => make()); q('#pDup').addEventListener('click', () => make(P()));
+    q('#pLock').addEventListener('click', () => { const p = P(); if (p.built) { toast('The built-in presets are always kept'); return; } p.locked = !p.locked; keep(); pre.ui(); toast(p.name + (p.locked ? ' is locked' : ' is unlocked')); });
+    q('#pDel').addEventListener('click', () => { const p = P(); if (p.built || p.locked) return; const i = pre.list.indexOf(p); pre.list.splice(i, 1); presetApply(pre.list[Math.max(0, i - 1)]); toast(p.name + ' is deleted'); });
+    q('#pName').addEventListener('input', e => { P().name = e.target.value.trim() || 'Preset'; keep(); const o = q('#presetSel').selectedOptions[0]; if (o) o.textContent = P().name + (P().locked ? '  ▪' : ''); });
+    q('#pIcon').addEventListener('change', e => { P().icon = e.target.value; keep(); q('#pIco').className = 'ph ' + P().icon; const bi = q('#bStyle i'); if (bi) bi.className = 'ph ' + P().icon; });
+    // Ray: the toggle runs the tracer the preset asks for; Trace or March picks which
+    q('#tRay').addEventListener('click', e => { if (mar.pass) return; const p = P(); if ((p.mode || 'trace') === 'march') { e.stopImmediatePropagation(); marchSet(!mar.on); p.ray = mar.on; } else p.ray = !rt.on; keep(); }, true);
+    rayField.addEventListener('change', e => { if (e.target.name !== 'raym') return; const p = P(), was = mar.on || !!rt.on; p.mode = e.target.value; keep(); if (was) rayWant(true, p.mode); });
+    q('#tTex').addEventListener('click', () => { P().tex = !state.texOn; keep(); }, true);
+    styLights.addEventListener('input', () => setTimeout(() => { P().lights = { studio: { ...state.lights.studio }, sun: { ...state.lights.sun } }; keep(); }));
+    q('#shAdd').addEventListener('change', e => { if (!e.target.value) return; const l = layerOf(e.target.value); P().layers.push(l); if (LOPT[l.t]) pre.open.add(l.id); e.target.value = ''; presetApply(P()); });
+    const layerAt = el => { const r = el.closest('[data-li]'); return r ? P().layers[+r.dataset.li] : null; };
+    q('#shList').addEventListener('click', e => { const r = e.target.closest('[data-li]'); if (!r) return; const L = P().layers, i = +r.dataset.li, l = L[i];
+      if (e.target.closest('[data-ldel]')) L.splice(i, 1);
+      else if (e.target.closest('[data-lup]')) { if (i >= L.length - 1) return; [L[i], L[i + 1]] = [L[i + 1], L[i]]; }
+      else if (e.target.closest('[data-leye]')) l.on = l.on === false;
+      else if (e.target.closest('[data-lopt]')) { if (pre.open.has(l.id)) pre.open.delete(l.id); else pre.open.add(l.id); pre.ui(); return; }
+      else if (e.target.closest('[data-lfile]')) { e.preventDefault(); const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+        f.onchange = () => { const file = f.files[0]; if (!file) return; const img = new Image(), url = URL.createObjectURL(file); img.onload = () => { // kept in the preset, so it is made no bigger than it needs to be
+          const s = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          l.src = cv.toDataURL('image/jpeg', 0.85); URL.revokeObjectURL(url); keep(); layerTune(l); pre.ui(); }; img.src = url; }; f.click(); return; }
+      else return;
+      presetApply(P()); });
+    const optSet = (e, final) => { const t = e.target, k = t.dataset.lo; if (!k) return; const l = layerAt(t); if (!l) return;
+      l[k] = t.dataset.kind === 'check' ? t.checked : t.dataset.kind === 'range' ? +t.value : t.value; const sp = t.nextElementSibling; if (sp && sp.classList.contains('lov')) sp.textContent = +(+t.value).toFixed(2);
+      if (REBUILD.has(k)) { if (final) { shaderUndo(); keep(); } return; } layerTune(l); if (final) keep(); };
+    q('#shList').addEventListener('input', e => optSet(e, false)); q('#shList').addEventListener('change', e => optSet(e, true));
+  }
+  const fixPop = pop('fixPop', 'Fixtures', [q('#lightRows')]);
+  const studyEl = q('#studyBox'); if (studyEl) studyEl.style.display = '';
+  const sunPop = pop('sunPop', 'Sun', [studyEl]);
   { const libSec = q('#lib') && q('#lib').closest('.sec'); if (libSec) { libSec.style.display = 'none'; document.body.appendChild(libSec); } }
   if (q('#bView')) q('#bView').remove(); if (q('#viewPop')) q('#viewPop').remove();
   { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
 
   // the buttons
-  const bDeck = mk('bDeck', 'ph-cards'); bDeck.addEventListener('click', e => { e.stopPropagation(); if (cardIsOpen('deck')) { cardClose('deck'); trunkUI(); } else deckOpen(); });
+  const bDeck = mk('bDeck', 'ph-cards');
+  bDeck.addEventListener('click', e => { e.stopPropagation(); if (cardIsOpen('deck')) { cardClose('deck'); trunkUI(); } else deckOpen(); });
+  // the dock: Shack, Staging, Laydown and Lockbox as cells in the right-hand panel; the Laydown and Lockbox icons are the Deck and Trunk buttons
+  { const treeSec = q('#tree') && q('#tree').closest('.sec'), siteEl = html('<div id="site"></div>');
+    siteEl.addEventListener('change', e => { if (e.target.dataset.site === 'knobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); renderInspector(); } });
+    initDock({ shack: shackPanel(), staging: q('#tree'), laydown: cardPanel('deck'), lockbox: cardPanel('trunk'), site: siteEl, details: q('#inspector') }); if (treeSec) treeSec.remove(); renderSite();
+    q('#cell-lockbox .cellh').insertAdjacentHTML('beforeend', '<button class="btn btn-secondary" id="lbPD"></button>');
+    q('#lbPD').addEventListener('click', e => { e.stopPropagation(); if (e.currentTarget.dataset.pd === 'dump') lockboxDump(); else lockboxPack(); });
+    trunkUI(); if (cellOn('laydown')) deckRefresh(); }
   const bDraw = mk('bDraw', 'ph-highlighter'); bDraw.dataset.tool = 'wall'; bDraw.addEventListener('click', () => { if (state.view !== 'plan') setView('plan'); }, true);
   const bFixed = mk('bFixed', 'ph-cube'); bFixed.dataset.view = 'iso';
   const bFlat = mk('bFlat', 'ph-square'); bFlat.addEventListener('click', e => { e.stopPropagation(); setView(lastFlat); });
   const bHide = mk('bHide', 'ph-eye-slash'); bHide.addEventListener('click', e => { e.stopPropagation(); if (state.sel && state.sel.kind !== 'measure') { state.hidden[state.sel.id] = !state.hidden[state.sel.id]; applyVisibility(); commit(); renderTree(); } else uiPopToggle(hidePop, bHide); });
-  const bStyle = mk('bStyle', 'ph-palette'), bLight = mk('bLight', 'ph-lightbulb');
-  for (const [b, d] of [[bStyle, stylePop], [bLight, lightPop]]) b.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(d, b); });
+  const bStyle = mk('bStyle', presetNow().icon || 'ph-palette'); bStyle.addEventListener('click', e => { e.stopPropagation(); cycleStyle(); });
+  const bFixtures = mk('bFixtures', 'ph-lightbulb'); bFixtures.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(fixPop, bFixtures); });
+  const bSun = mk('bSun', 'ph-sun-horizon'); bSun.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(sunPop, bSun); });
   const T = x => q('#tools [data-tool="' + x + '"]'), free = q('#views [data-view="persp"]');
-  ico(q('#bExport'), 'ph-share-network'); ico(q('#bSketch'), 'ph-camera'); ico(q('#bHud'), 'ph-eyes'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture'); ico(q('#tTex'), 'ph-checkerboard');
+  ico(q('#bExport'), 'ph-share-network'); ico(q('#bHud'), 'ph-broadcast'); ico(T('curtain'), 'ph-coat-hanger'); ico(free, 'ph-planet'); ico(q('#tFrame'), 'ph-crosshair'); ico(q('#tCut'), 'ph-knife'); ico(q('#bLayouts'), 'ph-floppy-disk'); ico(q('#bHook'), 'ph-plugs-connected'); ico(q('#tRay'), 'ph-aperture');
   const hudFlip = () => { const hp = document.getElementById('hudPanel'); if (hp && hp.style.display !== 'none') hp.style.display = 'none'; else { document.querySelectorAll('.tpop').forEach(d => { d.style.display = 'none'; }); hudOpen(); } };
-  const bComm = mk('bComm', 'ph-chats-teardrop'); bComm.addEventListener('click', e => { e.stopPropagation(); uiPopToggle(commPop, bComm); });
   const sel_ = T('select'), meas = T('measure'), cur = T('curtain');
   const G = (label, id, els) => { let g = document.getElementById(id); if (!g) { g = document.createElement('div'); g.id = id; } g.className = 'grp bg'; const lab = document.createElement('span'); lab.className = 'bgl'; lab.textContent = label; const row = document.createElement('div'); row.className = 'bgrow'; row.append(...els.filter(Boolean)); g.replaceChildren(lab, row); return g; };
   const sep = () => html('<div class="sep"></div>');
-  const shoot = html('<div class="btnrow"><button class="btn btn-secondary" data-sh="pad"><i class="ph ph-notepad"></i>Pad: a drawing on paper</button><button class="btn btn-secondary" data-sh="photo"><i class="ph ph-image"></i>Photo: a picture of the room</button><button class="btn btn-secondary" data-sh="show"><i class="ph ph-eye"></i>Show the one in use</button></div>');
-  const shootPop = pop('shootPop', 'Shoot', [shoot, html('<p class="note">Either one lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. A pad is drawn to scale already; a photo is true only where it was shot square-on. Lining a photo up with the room from any angle is still to come.</p>')]);
-  shoot.addEventListener('click', e => { const b = e.target.closest('[data-sh]'); if (!b) return; shootPop.style.display = 'none'; if (b.dataset.sh === 'show') { if (sk.img) q('#bSketch').click(); else toast('Nothing has been shot yet'); } else { skNextMode = b.dataset.sh; pickSketchFile(); } });
+  // Sketch (a drawing on paper) stays in Act; Scout (a picture of the room) and Survey (a scan) are tools
+  const pickPic = mode => { skNextMode = mode; if (sk.img && sk.xf && sk.xf.mode === mode) { state.hidden.sketch = false; applyVisibility(); state.sel = { kind: 'sketch', id: 'sketch' }; renderAll(); } else pickSketchFile(); };
+  { const o = q('#bSketch'), n = o.cloneNode(true); o.replaceWith(n); n.removeAttribute('title'); ico(n, 'ph-pencil-simple-line'); n.addEventListener('click', e => { e.stopPropagation(); pickPic('pad'); }); }
+  const bScout = mk('bScout', 'ph-binoculars'); bScout.addEventListener('click', e => { e.stopPropagation(); pickPic('photo'); });
+  const scoutPop = pop('scoutPop', 'Scout', [html('<div class="btnrow"><button class="btn btn-secondary" data-sc="new"><i class="ph ph-camera"></i>Bring in a picture</button><button class="btn btn-secondary" data-sc="show"><i class="ph ph-eye"></i>Show the one in use</button></div>'), html('<p class="note">The picture lies flat at floor level. Set its scale from one line you measured, then trace walls and blocks over it. It is true only where it was taken square-on.</p>')]);
+  scoutPop.addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; scoutPop.style.display = 'none'; if (b.dataset.sc === 'new') { skNextMode = 'photo'; pickSketchFile(); } else if (sk.img) { state.hidden.sketch = false; applyVisibility(); state.sel = { kind: 'sketch', id: 'sketch' }; renderAll(); } else toast('Nothing has been scouted yet'); });
+  const bSurvey = mk('bSurvey', 'ph-scan'); bSurvey.addEventListener('click', e => { e.stopPropagation(); q('#bImport').click(); }); if (q('#bScan')) q('#bScan').remove();
+  const scanPop = q('#scanPop');
+  const selPop = pop('selPop', 'Select', [html('<div class="pgrid" style="grid-template-columns:1fr 1fr"><button class="btn btn-secondary" data-so="lock"><i class="ph ph-lock"></i>Lock all</button><button class="btn btn-secondary" data-so="unlock"><i class="ph ph-lock-open"></i>Unlock all</button><button class="btn btn-secondary" data-so="show" style="grid-column:span 2"><i class="ph ph-eye"></i>Show everything hidden</button></div>')]);
+  selPop.addEventListener('click', e => { const b = e.target.closest('[data-so]'); if (!b) return; const k = b.dataset.so;
+    if (k === 'show') { for (const id of Object.keys(state.hidden)) if (id !== 'knobs' && state.hidden[id]) state.hidden[id] = false; applyVisibility(); } else for (const o of state.objects) o.locked = k === 'lock';
+    commit(); renderAll(); toast(k === 'show' ? 'Everything hidden is showing' : k === 'lock' ? 'Everything is locked' : 'Everything is unlocked'); });
+  const drawPop = pop('drawPop', 'Draw', [html(`<div class="kv c2"><div class="field"><label for="wallT">Wall thickness (in)</label><input class="input" type="number" id="wallT" min="1" max="24" step="0.5" value="${+ui.wallT || 4.5}"></div><div class="field"><label for="wallH">Wall height (in)</label><input class="input" type="number" id="wallH" min="12" max="240" step="1" value="${+ui.wallH || 96}"></div></div>`)]);
+  drawPop.addEventListener('change', e => { if (e.target.id === 'wallT') ui.wallT = Math.max(1, +e.target.value || 4.5); if (e.target.id === 'wallH') ui.wallH = Math.max(12, +e.target.value || 96); uiSave(); });
+  const hangPop = pop('hangPop', 'Hang', [html(`<div class="kv c2"><div class="field"><label for="curW">Width (in)</label><input class="input" type="number" id="curW" min="6" max="240" step="1" value="${+ui.curW || 36}"></div><div class="field"><label for="curP">Panels</label><select class="input" id="curP"><option value="closed">Closed</option><option value="tied">Tied back</option></select></div></div>`), html(`<label class="chk"><input type="checkbox" id="curRod"${ui.curRod ? ' checked' : ''}>On a tension rod</label>`)]);
+  q('#curP').value = ui.curP || 'closed';
+  hangPop.addEventListener('change', e => { const t = e.target; if (t.id === 'curW') ui.curW = Math.max(6, +t.value || 36); if (t.id === 'curP') ui.curP = t.value; if (t.id === 'curRod') ui.curRod = t.checked; uiSave(); });
+  const fixedPop = pop('fixedPop', 'Fixed', [html('<div class="pgrid" style="grid-template-columns:1fr 1fr">' + [[-1, -1, 'Back left'], [1, -1, 'Back right'], [-1, 1, 'Front left'], [1, 1, 'Front right']].map(([x, z, n]) => `<button class="btn btn-secondary" data-cx="${x}" data-cz="${z}">${n}</button>`).join('') + '</div>')]);
+  fixedPop.addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; isoDir = [+b.dataset.cx * 22, 17, +b.dataset.cz * 22]; setView('iso'); });
   const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
-  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), caret(q('#bSketch'), opens(shootPop), 'Shoot'), q('#bScan'), q('#bUndo'), q('#bRedo'), bRefresh];
-  const tool = [bComm, caret(bComm, opens(commPop), 'Comm'), bDeck, q('#bTrunk'), sel_, q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, cur, q('#bHook'), q('#bHookOpt'), bLight, caret(bLight, opens(lightPop), 'Light')];
-  const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut'), bStyle, caret(bStyle, opens(stylePop), 'Style'), q('#tTex'), q('#tRay')];
-  // See group eliminated — Style+Tex+Ray folded into Look, Light into Tool
+  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), q('#bUndo'), q('#bRedo'), bRefresh];
+  const tool = [sel_, caret(sel_, opens(selPop), 'Select'), q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, caret(bDraw, opens(drawPop), 'Draw'), cur, caret(cur, opens(hangPop), 'Hang'), q('#bHook'), q('#bHookOpt'), bFixtures, caret(bFixtures, opens(fixPop), 'Fixtures'), bScout, caret(bScout, opens(scoutPop), 'Scout'), bSurvey, scanPop && caret(bSurvey, opens(scanPop), 'Survey')];
+  const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, caret(bFixed, opens(fixedPop), 'Fixed'), bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut'), bStyle, caret(bStyle, opens(stylePop), 'Style'), bSun, caret(bSun, opens(sunPop), 'Sun'), q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }
   zm.replaceChildren(brand, G('Act', 'actG', act), sep(), G('Tool', 'tools', tool), sep(), G('Look', 'views', look), html('<div class="spacer"></div>'));
-  // the trunk and the deck are also one click from the hierarchy
-  { const hh = q('#tree') && q('#tree').closest('.sec').querySelector('.sec-h'); if (hh) { hh.insertAdjacentHTML('beforeend', '<span class="spacer"></span><button class="hbtn" data-go="bDeck" data-nm="Deck"><i class="ph ph-cards"></i></button><button class="hbtn" data-go="bTrunk" data-nm="Trunk"><i class="ph ph-package"></i></button>'); hh.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.stopPropagation(); document.getElementById(b.dataset.go).click(); } }); } }
   // a narrow window: each group folds to its name, and opens as a row under the bar
   const top = q('#top'), fit = () => { top.classList.remove('narrow'); zm.querySelectorAll('.bg.open').forEach(g => g.classList.remove('open')); if (zm.scrollWidth > zm.clientWidth + 2) top.classList.add('narrow'); };
   zm.addEventListener('click', e => { const lab = e.target.closest('.bgl'); if (!lab || !top.classList.contains('narrow')) return; e.stopPropagation(); const g = lab.parentElement, was = g.classList.contains('open'); zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open'));
     if (!was) { g.classList.add('open'); const r = lab.getBoundingClientRect(), z = ui.tz || 1, row = g.querySelector('.bgrow'); row.style.top = ((r.bottom + 6) / z) + 'px'; row.style.left = (Math.max(6, r.left) / z) + 'px'; const rr = row.getBoundingClientRect(); if (rr.right > innerWidth - 6) row.style.left = (Math.max(6, innerWidth - 6 - rr.width) / z) + 'px'; } });
   document.addEventListener('pointerdown', e => { if (top.classList.contains('narrow') && !e.target.closest('.bg, .tpop, #hudPanel, .cardp')) zm.querySelectorAll('.bg.open').forEach(x => x.classList.remove('open')); }, true);
   new ResizeObserver(fit).observe(top); barFit = fit;
-  hintsApply(); setView(state.view, true); setTool(state.tool); fit();
+  hintsApply(); setView(state.view, true); setTool(state.tool); fit(); presetApply(presetNow(), true);
   top.style.opacity = ''; // reveal — the HTML starts hidden to avoid flashing the old toolbar
 }
 function initTip() {
   const tip = document.createElement('div'); tip.id = 'uiTip'; document.body.appendChild(tip); let cur = null, tm = 0;
-  const ZONE = '#top, #left, #right, .tpop, #hudPanel, .uih, #status, #exportMenu';
+  const ZONE = '#top, #left, #right, .tpop, #hudPanel, .uih, #status, #exportMenu, .cell';
   const hide = () => { tip.style.display = 'none'; };
   const find = t => { if (!t || !t.closest || !t.closest(ZONE)) return null; return t.closest('[data-nm], [title], [data-tt], .shint') || (hl.on ? t.closest('.sec[data-hint], .pbody[data-hint]') : null); };
   const show = el => { if (!el.isConnected) return; if (el.title) { el.dataset.tt = el.title; if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
