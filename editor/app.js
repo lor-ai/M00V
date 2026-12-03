@@ -724,7 +724,6 @@ function modelThumb(tpl) {
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
 function initModelBrowser() {
-  
   const wrap = document.createElement('div'); wrap.className = 'dialog-backdrop'; wrap.id = 'mdlg';
   wrap.innerHTML = `<div class="dialog" role="dialog" aria-labelledby="mdlgT"><div class="dialog-title" id="mdlgT">Models</div><div class="dialog-body">
     <div class="seg" id="mTabs"><label class="seg-opt"><input type="radio" name="mtab" value="folders" checked>My folders</label><label class="seg-opt"><input type="radio" name="mtab" value="grabcad">GrabCAD</label></div>
@@ -2301,7 +2300,7 @@ function renderInspector(live) {
     const m = state.measures.find(m => m.id === S.id); if (!m) { state.sel = null; return renderInspector(); }
     h = `<div class="sec"><div class="sec-h"><i class="ph ph-ruler"></i>Measurement</div>
       <div class="field"><label for="i_mname">Name</label><input class="input" id="i_mname" data-k="mname" value="${esc(m.name)}"></div>
-      <dl class="readout"><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(mLen(m))}</dd><dt>Across (x)</dt><dd>${fmt(Math.abs(m.b.x - m.a.x))}</dd><dt>Along (y)</dt><dd>${fmt(Math.abs(m.b.y - m.a.y))}</dd><dt>Vertical</dt><dd>${fmt(Math.abs(m.b.z - m.a.z))}</dd>
+      <dl class="readout"><dt>Length</dt><dd class="acc">${fmt(mLen(m))}</dd><dt>Across (x)</dt><dd>${fmt(Math.abs(m.b.x - m.a.x))}</dd><dt>Along (y)</dt><dd>${fmt(Math.abs(m.b.y - m.a.y))}</dd><dt>Vertical</dt><dd>${fmt(Math.abs(m.b.z - m.a.z))}</dd>
       <dt>Start</dt><dd>${fmt(m.a.x)}, ${fmt(m.a.y)}, ${fmt(m.a.z)}</dd><dt>End</dt><dd>${fmt(m.b.x)}, ${fmt(m.b.y)}, ${fmt(m.b.z)}</dd></dl>
       <div class="btnrow"><button class="btn btn-secondary" data-a="mdel"><i class="ph ph-trash"></i>Delete</button><button class="btn btn-secondary" data-a="mclear">Clear all</button></div></div>`;
   } else if (S.kind === 'sketch' && sk.img) {
@@ -2982,7 +2981,6 @@ function bpNotes() {
 }
 
 function initStyles() {
-  
   const f = $('#lightSeg') && $('#lightSeg').closest('.field');
   if (f) { f.insertAdjacentHTML('beforebegin', '<div class="field"><label>Style</label><select class="input" id="styleSeg">' + STYLE_ORDER.map(k => `<option value="${k}">${STYLES[k]}</option>`).join('') + '</select></div>');
     $('#styleSeg').value = sty.name; $('#styleSeg').addEventListener('change', e => setStyle(e.target.value)); }
@@ -3363,7 +3361,6 @@ function trunkFrame() { // lid: wide open while something is held over it or the
   if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the lockbox' : trunkHot ? 'Drop to store' : trunkCount() ? 'Lockbox · ' + trunkCount() : 'Lockbox', trunkHot ? 'acc' : 'clr');
 }
 function initTheme() { // every control in the app drawn in the app's own colours: scrollbars like the sliders, dark checks, themed dropdowns
-  
   const fill = r => { const lo = +r.min || 0, hi = +r.max || 100, v = +r.value; r.style.setProperty('--p', ((v - lo) / ((hi - lo) || 1) * 100) + '%'); };
   document.addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); }, true);
   const all = () => document.querySelectorAll('input[type=range]').forEach(fill); all();
@@ -3372,7 +3369,6 @@ function initTheme() { // every control in the app drawn in the app's own colour
 try { initTheme(); document.querySelectorAll('button').forEach(bt => { if (bt.textContent.trim() === 'Close' && !bt.querySelector('i')) { bt.className = 'hbtn'; bt.title = 'Close'; bt.innerHTML = '<i class="ph ph-x"></i>'; } }); } catch (e) { console.warn('Theme unavailable:', e); }
 function initTrunk() {
   sceneRev++;
-  
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Lockbox: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-lock-key"></i><span class="cnt" style="display:none"></span></button>');
   const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
   b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
@@ -3601,7 +3597,7 @@ function scanSegHTML() {
     return `<tr data-a="sSeg:${s.id}" style="cursor:pointer${scan.hl === s.id ? ';background:var(--accent-soft,rgba(120,140,255,.18))' : ''}" title="Show only this; click again for all"><td>${esc(s.label)}</td><td class="mono">${Math.round(s.score * 100)}%</td><td class="mono">${f(w)} × ${f(d)} × ${f(h)}</td><td class="mono" style="opacity:.6">${s.views.map(v => v + 1).join(',')}</td></tr>`; }).join('');
   return `<div class="sec"><div class="sec-h"><i class="ph ph-shapes"></i>Objects in the photos</div>
     <dl class="readout"><dt>Photos</dt><dd>${(r.cameras || []).length}</dd><dt>Time</dt><dd>${r.seconds ?? '–'} s (shape ${r.geometrySeconds ?? '–'} s)</dd><dt>Found</dt><dd>${scan.segs.length} objects</dd></dl>
-    ${r.segError ? `<p class="note" style="color:var(--warn,#d98a3a)">No objects: ${esc(r.segError)}</p>` : ''}
+    ${r.segError ? `<p class="note warn">No objects: ${esc(r.segError)}</p>` : ''}
     <div class="seg" style="margin:6px 0">${['photo', 'object', 'confidence'].map(k => `<label class="seg-opt"><input type="radio" name="scanColor" value="${k}"${scan.colorBy === k ? ' checked' : ''}>${k[0].toUpperCase() + k.slice(1)}</label>`).join('')}</div>
     ${rows ? `<table class="mono" style="width:100%;font-size:11px;border-collapse:collapse"><tr style="opacity:.6"><td>Thing</td><td>Sure</td><td>W × D × H in</td><td>Photo</td></tr>${rows}</table>` : ''}
     <p class="note">Sizes are along the room's axes as the scan sits now: line the scan up with the room first, then compare against the measured pieces. The model gives metres, so Scale should stay near 1.</p></div>`;
@@ -3865,7 +3861,7 @@ function sketchPanel() {
   const x = sk.xf, W = sk.px[0] * x.s, H = sk.px[1] * x.s;
   return `<div class="sec"><div class="sec-h"><i class="ph ph-binoculars"></i>Scout · ${x.mode === 'photo' ? 'Shoot' : 'Sketch'}</div>${x.mode === 'photo' ? '<p class="note">A shoot traces true only where it was taken square-on to the floor or a wall. Set the scale from one line you measured in the picture.</p>' : ''}
     <div class="card-title" style="font-size:14px;overflow-wrap:anywhere">${esc(x.name || 'Sketch')}</div>
-    <dl class="readout"><dt>Scale</dt><dd${x.scaled ? '' : ' style="color:var(--color-accent-300)"'}>${x.scaled ? 'set' : 'not set yet'}</dd><dt>Page size</dt><dd>${x.scaled ? fmt(W) + ' × ' + fmt(H) : 'unknown'}</dd></dl>
+    <dl class="readout"><dt>Scale</dt><dd${x.scaled ? '' : ' class="acc"'}>${x.scaled ? 'set' : 'not set yet'}</dd><dt>Page size</dt><dd>${x.scaled ? fmt(W) + ' × ' + fmt(H) : 'unknown'}</dd></dl>
     <div class="btnrow"><button class="btn btn-primary" data-a="kScale"><i class="ph ph-ruler"></i>Set scale</button></div>
     <div class="btnrow"><button class="btn btn-secondary" data-a="kWall"><i class="ph ph-wall"></i>Trace walls</button><button class="btn btn-secondary" data-a="kBlock"><i class="ph ph-cube"></i>Trace block</button></div>
     <div class="kv c3">${num('kx', 'X in', x.x, 0.5)}${num('ky', 'Y in', x.y, 0.5)}${num('krot', 'Turn°', x.rot, 0.5)}</div>
@@ -3873,7 +3869,7 @@ function sketchPanel() {
     <div class="btnrow"><button class="btn btn-secondary" data-a="kTurn"><i class="ph ph-arrow-clockwise"></i>Turn 90°</button><button class="btn btn-secondary" data-a="kLock"><i class="ph ph-lock"></i>${x.locked ? 'Unlock' : 'Lock in place'}</button></div>
     ${x.exif ? `<dl class="readout"><dt>Photo taken</dt><dd>${esc((x.exif.date || 'no date') + (isFinite(x.exif.hour) ? ' ' + String(Math.floor(x.exif.hour)).padStart(2, '0') + ':' + String(Math.round((x.exif.hour % 1) * 60)).padStart(2, '0') : ''))}</dd><dt>Where</dt><dd>${isFinite(x.exif.lat) ? x.exif.lat.toFixed(3) + ', ' + x.exif.lon.toFixed(3) : 'not recorded'}</dd></dl><div class="btnrow"><button class="btn btn-secondary" data-a="kSun"><i class="ph ph-sun"></i>Put the sun where it was</button></div>` : ''}
     <div class="btnrow"><button class="btn btn-secondary" data-a="kNew"><i class="ph ph-image"></i>Replace picture</button><button class="btn btn-secondary" data-a="kDel"><i class="ph ph-trash"></i>Remove</button></div>
-    <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">Drag the page to slide it under the room. Lock it once it sits right, so clicks go to what you trace.</p></div>`;
+    <p class="hint aside">Drag the page to slide it under the room. Lock it once it sits right, so clicks go to what you trace.</p></div>`;
 }
 function sketchField(k, v) {
   const x = sk.xf; if (!x || !isFinite(v)) return;
@@ -4079,13 +4075,13 @@ function hookPanel() { // extra inspector sections: a summary when nothing is se
   const S = state.sel;
   if (S?.kind === 'hookup') { const r = hk.runs.find(q => q.id === S.id); if (!r) return '';
     return `<div class="sec"><div class="sec-h"><i class="ph ${HK_ICON[r.kind]}"></i>${HK[r.kind].name} run</div>
-      <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd style="color:var(--color-accent-300)">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>${r.path ? `<p class="hint" style="font-size:12px;margin:6px 0 0"><b>How to run it:</b> ${esc(r.path)}</p>` : ''}
-      ${r.flags.map(f => `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
-      <p class="hint" style="font-size:12px;opacity:.7;margin:8px 0 0">${r.pinned ? 'The route runs through your points.' : 'The route is worked out and redraws when anything moves.'} Drag a point to move it, Shift-drag to move it up or down, drag a + to add one, double-click a point to remove it. Sizes are rule-of-thumb figures for planning.</p>
+      <dl class="readout"><dt>From</dt><dd>${esc(r.from)}</dd><dt>To</dt><dd>${esc(r.to)}</dd><dt>Length</dt><dd class="acc">${fmt(r.len)}</dd><dt>Bends</dt><dd>${r.bends}</dd><dt>Size</dt><dd>${esc(r.size)}</dd>${r.detail ? `<dt>Basis</dt><dd>${esc(r.detail)}</dd>` : ''}</dl>${r.path ? `<p class="hint"><b>How to run it:</b> ${esc(r.path)}</p>` : ''}
+      ${r.flags.map(f => `<p class="hint warn"><i class="ph ph-warning"></i> ${esc(f)}</p>`).join('')}
+      <p class="hint aside">${r.pinned ? 'The route runs through your points.' : 'The route is worked out and redraws when anything moves.'} Drag a point to move it, Shift-drag to move it up or down, drag a + to add one, double-click a point to remove it. Sizes are rule-of-thumb figures for planning.</p>
       ${(() => { const ob = state.objects.find(q => q.id === r.objId); return ob && ((ob.hookTo && ob.hookTo[r.key]) || (r.kind === 'power' && ob.plugTo)) ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkNearest"><i class="ph ph-map-pin"></i>Back to the nearest point</button></div>' : ''; })()}
       ${r.pinned ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkUnpin"><i class="ph ph-arrow-counter-clockwise"></i>Back to the worked-out route</button></div>' : ''}</div>`; }
   if (S?.kind === 'object') { const o = sel(), ps = o && (PORTS[o.type] || []).filter(p => !p.src); if (!ps || !ps.length) return '';
-    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${ps.some(p => p.hose === 'hoseLen') ? num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1) : ''}${ps.some(p => p.hose === 'cordLen') ? num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1) : ''}</div>${ps.some(p => p.hose === 'cordLen') ? plugField(o, ps.some(p => p.strip)) : ''}${o.type === 'powerstrip' ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkSuggest"><i class="ph ph-magic-wand"></i>Find the best spot for it</button></div>' : ''}<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint" style="font-size:12px;opacity:.7;margin:6px 0 0">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
+    return `<div class="sec"><div class="sec-h"><i class="ph ph-plugs-connected"></i>Hookups</div>${ps.map(p => { const onNow = o.noHook ? !o.noHook.includes(p.k) : !p.opt || (o.hook || []).includes(p.k); return `<label class="chk"><input type="checkbox" data-k="hk_port_${p.k}"${onNow ? ' checked' : ''}>${HK[p.k].name}${p.note ? ' · ' + esc(p.note) : ''}</label>`; }).join('')}${ps.some(p => p.hose) ? `<label class="chk"><input type="checkbox" data-k="hk_built"${o.builtIn ? ' checked' : ''}>Built in (fixed pipework, not hoses)</label>${o.builtIn ? '' : `<div class="kv c2">${ps.some(p => p.hose === 'hoseLen') ? num('hk_len_hoseLen', 'Hose length', o.hoseLen > 0 ? o.hoseLen : HOSE_DEF.hoseLen, 1) : ''}${ps.some(p => p.hose === 'cordLen') ? num('hk_len_cordLen', 'Cord length', o.cordLen > 0 ? o.cordLen : HOSE_DEF.cordLen, 1) : ''}</div>${ps.some(p => p.hose === 'cordLen') ? plugField(o, ps.some(p => p.strip)) : ''}${o.type === 'powerstrip' ? '<div class="btnrow"><button class="btn btn-secondary" data-a="hkSuggest"><i class="ph ph-magic-wand"></i>Find the best spot for it</button></div>' : ''}<p class="hint aside">Lengths are guesses until you measure yours. A hose turns red where it no longer reaches.</p>`}` : ''}${hk.on ? '' : '<p class="hint aside">Turn on Hookups in the top bar to see the runs.</p>'}</div>`; }
   return '';
 }
 function hookOptsHTML() {
@@ -4097,8 +4093,8 @@ function hookOptsHTML() {
     <div class="field"><label for="i_hkflex">Cords and hoses run</label><select class="input" id="i_hkflex" data-k="hk_flex">${[['hug', 'Hugging edges, least in view'], ['walls', 'Along the walls and trim'], ['straight', 'Straight across (shortest)']].map(([v, t]) => `<option value="${v}"${hk.flex === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="field"><label for="i_hkspare">Spare length</label><select class="input" id="i_hkspare" data-k="hk_spare">${[['coilA', 'Coiled and strapped at the appliance'], ['coilS', 'Coiled and strapped at the outlet or tap'], ['none', 'Left loose']].map(([v, t]) => `<option value="${v}"${hk.spare === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
     <label class="chk"><input type="checkbox" data-k="hk_ties"${hk.ties ? ' checked' : ''}>Show where to fix them</label>
-    ${warn ? `<p class="hint" style="font-size:12px;margin:6px 0 0;color:var(--color-warning-300,#ffcf70)"><i class="ph ph-warning"></i> ${warn} run${warn === 1 ? ' has' : 's have'} a problem. They are dimmed in the list.</p>` : ''}
-    ${hk.notes.map(n => `<p class="hint" style="font-size:12px;margin:6px 0 0;opacity:.8">${esc(n)}</p>`).join('')}
+    ${warn ? `<p class="hint warn"><i class="ph ph-warning"></i> ${warn} run${warn === 1 ? ' has' : 's have'} a problem. They are dimmed in the list.</p>` : ''}
+    ${hk.notes.map(n => `<p class="hint soft">${esc(n)}</p>`).join('')}
     <div class="btnrow"><button class="btn btn-secondary" data-a="hkCsv"><i class="ph ph-table"></i>Schedule (CSV)</button><button class="btn btn-secondary" data-a="hkSeed"><i class="ph ph-plus"></i>Starter points</button></div></div>`;
 }
 function hookField(k, el) {
@@ -4313,7 +4309,6 @@ function hudOpen() {
   const r = $('#bHud').getBoundingClientRect(); hudPanel.style.display = ''; hudPanel.style.top = (r.bottom + 8) + 'px'; hudPanel.style.right = Math.max(8, window.innerWidth - r.right - 80) + 'px'; hudPanelUI();
 }
 function initHud() {
-  
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bHud" title="HUD: what shows when you point at something, and how things are highlighted. Right-click to turn the pointer info on or off."><i class="ph ph-info"></i></button>');
   const peekFlip = () => { hl.on = !hl.on; hlSave(); hudPanelUI(); $('#bHud').classList.toggle('on', hl.on); toast(hl.on ? 'Peek on: point at anything' : 'Peek off'); };
   $('#bHud').addEventListener('click', e => { e.stopPropagation(); peekFlip(); });
@@ -4734,7 +4729,7 @@ function uiApply() {
   if (barFit) barFit();
 }
 function uiSecKey(sec) { const h = sec.querySelector(':scope > .sec-h'); if (!h) return ''; if (sec.parentElement && sec.parentElement.id === 'inspector' && sec === sec.parentElement.firstElementChild) return 'card'; return h.textContent.split('·')[0].trim().toLowerCase(); }
-const NOTE_Q = 'p.note:not(.keep):not([id]), p.hint[style*="opacity:.7"]';
+const NOTE_Q = 'p.note:not(.keep):not([id]), p.hint.aside';
 function uiDecorate(root) {
   root.querySelectorAll('.sec').forEach(sec => { const h = sec.querySelector(':scope > .sec-h'); if (!h) return; const k = uiSecKey(sec);
     if (!h.querySelector('.sfold')) h.insertAdjacentHTML('afterbegin', '<i class="ph ph-caret-down sfold"></i>');
@@ -4746,7 +4741,6 @@ function uiDecorate(root) {
 }
 function uiObserve(el) { new MutationObserver(() => uiDecorate(el)).observe(el, { childList: true, subtree: true }); uiDecorate(el); }
 function initFrame() {
-  
   // wrap each pane's contents so it can be scaled on its own
   for (const id of ['top', 'left', 'right']) { const el = document.getElementById(id), zm = document.createElement('div'); zm.className = 'zm'; while (el.firstChild) zm.appendChild(el.firstChild); el.appendChild(zm); }
   // View (with snapping) and Scan open from the top bar
@@ -4967,7 +4961,6 @@ function cellFloat(name, on, at) { // undock a cell to a window of its own, or d
 function initDock(bodies) {
   ui.cells = Object.assign({ shack: { on: true, h: 380 }, staging: { on: true, h: 320 }, laydown: { on: false, h: 360 }, lockbox: { on: false, h: 300 }, site: { on: false, h: 220 }, details: { on: true, h: 460 } }, ui.cells);
   for (const [n] of CELLS) ui.cells[n] = Object.assign({ on: false, h: 300 }, ui.cells[n]);
-  
   const dock = document.createElement('div'); dock.id = 'dock'; const bar = document.createElement('div'); bar.className = 'dkbar'; dock.appendChild(bar);
   bar.insertAdjacentHTML('beforeend', '<span class="dkend"></span><button class="tb icon" id="bSide" data-nm="Undock the panel" data-hint="Lift the whole panel off its edge. Drag it by the bar; drop it on the left or right edge of the window to dock it there."><i class="ph ph-sidebar-simple"></i></button>');
   for (const [name, label, icon, bid] of CELLS) {
@@ -5028,9 +5021,28 @@ function initDock(bodies) {
   sidePlace();
 }
 
+// ---------- Theme: the interface's own --ui-* variables (editor/ui.css) set for everything, or for one part of it ----------
+// Kept as { scope selector: { variable: value } }; '' is everywhere. A part's values win over everywhere's, so a cell can look entirely its own.
+const THEME_KEY = 'm00v:theme';
+const THEME_SCOPES = [['', 'Everywhere'], ['#top', 'Top bar'], ['#status', 'Status bar'], ['#dock .dkbar', 'Dock bar'], ...CELLS.map(([n, l]) => ['#cell-' + n, l]), ['.tpop', 'Popups']];
+const THEME_VARS = [ // [variable, label, kind, min, max, step]
+  ['--color-accent', 'Accent', 'color'], ['--color-text', 'Text', 'color'], ['--ui-chrome-bg', 'Chrome', 'color'], ['--ui-panel-bg', 'Popups', 'color'],
+  ['--ui-gutter-bg', 'Gutter', 'color'], ['--ui-ctl-bg', 'Wells', 'color'], ['--ui-edge', 'Edges', 'color'],
+  ['--ui-ctl-h', 'Control height', 'px', 20, 40, 1], ['--ui-radius', 'Control corners', 'px', 0, 14, 1], ['--ui-cell-radius', 'Cell corners', 'px', 0, 20, 1],
+  ['--ui-panel-radius', 'Popup corners', 'px', 0, 24, 1], ['--ui-gap', 'Row gap', 'px', 0, 16, 1], ['--ui-pad', 'Padding', 'px', 4, 24, 1], ['--ui-cell-gap', 'Cell gap', 'px', 0, 16, 1],
+];
+let theme = {}; try { theme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}') || {}; } catch (e) {}
+function themeApply() { // only known scopes, variables and plain values reach the stylesheet, so an imported file cannot add rules of its own
+  const scopes = new Set(THEME_SCOPES.map(s => s[0])), vars = new Set(THEME_VARS.map(v => v[0])), plain = /^[#\w.\s%(),-]+$/;
+  let el = document.getElementById('m00vSkin'); if (!el) { el = document.createElement('style'); el.id = 'm00vSkin'; document.head.appendChild(el); }
+  el.textContent = Object.entries(theme).filter(([s, v]) => scopes.has(s) && v && typeof v === 'object').map(([s, v]) => {
+    const d = Object.entries(v).filter(([k, x]) => vars.has(k) && plain.test(String(x))).map(([k, x]) => `${k}: ${x};`).join(' ');
+    return d ? `${s || ':root'} { ${d} }` : ''; }).join('\n');
+}
+themeApply();
+
 function initBar() {
   const q = x => document.querySelector(x), zm = q('#top > .zm'), brand = zm.querySelector('.brand');
-  
   const mk = (id, icon) => { const b = document.createElement('button'); b.className = 'tb icon'; b.id = id; b.innerHTML = `<i class="ph ${icon}"></i>`; return b; };
   const ico = (el, icon) => { if (!el) return el; let i = el.querySelector('i'); if (!i) { el.textContent = ''; i = document.createElement('i'); el.appendChild(i); } i.className = 'ph ' + icon; el.classList.add('icon'); return el; };
   const caret = (btn, open, nm) => { const c = document.createElement('button'); c.className = 'tb icon cv'; c.innerHTML = '<i class="ph ph-caret-down"></i>'; c.dataset.nm = nm + ' options'; c.setAttribute('aria-label', nm + ' options'); c.addEventListener('click', e => { e.stopPropagation(); open(btn); }); return c; };
@@ -5038,6 +5050,33 @@ function initBar() {
   const fieldOf = x => { const el = q(x); return el && (el.closest('.field') || el.closest('label') || el); };
   const html = h => { const t = document.createElement('div'); t.innerHTML = h; return t.firstElementChild; };
   const opens = d => b => uiPopToggle(d, b);
+  { // the Theme panel: click the name
+    const sc = html(`<div class="field"><label>Applies to</label><select class="input" id="thScope">${THEME_SCOPES.map(([s, n]) => `<option value="${esc(s)}">${n}</option>`).join('')}</select></div>`);
+    const rows = html('<div class="field" id="thRows"></div>');
+    const foot = html('<div class="btnrow"><button class="btn btn-secondary" data-th="reset"><i class="ph ph-arrow-counter-clockwise"></i>Reset these</button><button class="btn btn-secondary" data-th="export"><i class="ph ph-export"></i>Export</button><button class="btn btn-secondary" data-th="import"><i class="ph ph-upload-simple"></i>Import…</button></div>');
+    const themePop = pop('themePop', 'Theme', [sc, rows, foot]);
+    const scope = () => sc.querySelector('select').value, cur = () => theme[scope()] || {};
+    const save = () => { try { localStorage.setItem(THEME_KEY, JSON.stringify(theme)); } catch (e) {} themeApply(); };
+    const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+    const hex = v => { probe.style.color = ''; probe.style.color = v; const c = getComputedStyle(probe).color, f = c.startsWith('color(') ? 255 : 1; // color-mix() comes back as color(srgb 0–1 …)
+      return '#' + (c.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(x => Math.round(Math.min(255, +x * f)).toString(16).padStart(2, '0')).join(''); };
+    const draw = () => { const el = (scope() && q(scope())) || document.documentElement, cs = getComputedStyle(el), o = cur();
+      rows.innerHTML = THEME_VARS.map(([k, lab, kind, a, b, st]) => { const v = cs.getPropertyValue(k).trim(), n = parseFloat(v) || 0, set = k in o;
+        const ctl = kind === 'color' ? `<input type="color" data-tv="${k}" value="${hex(v)}">` : `<span class="thc"><input type="range" data-tv="${k}" min="${a}" max="${b}" step="${st}" value="${n}"><span class="mono">${n}</span></span>`;
+        return `<div class="thr${set ? ' set' : ''}"><span>${lab}</span>${ctl}<button class="hbtn" data-tr="${k}" title="Back to the default"${set ? '' : ' disabled'}><i class="ph ph-arrow-counter-clockwise"></i></button></div>`; }).join(''); };
+    rows.addEventListener('input', e => { const k = e.target.dataset.tv; if (!k) return; const px = THEME_VARS.find(x => x[0] === k)[2] === 'px';
+      (theme[scope()] ||= {})[k] = px ? e.target.value + 'px' : e.target.value; if (px) e.target.nextElementSibling.textContent = e.target.value;
+      const r = e.target.closest('.thr'); r.classList.add('set'); r.querySelector('[data-tr]').disabled = false; save(); });
+    rows.addEventListener('click', e => { const b = e.target.closest('[data-tr]'); if (!b) return; delete cur()[b.dataset.tr]; save(); draw(); });
+    sc.addEventListener('change', draw);
+    foot.addEventListener('click', e => { const b = e.target.closest('[data-th]'); if (!b) return;
+      if (b.dataset.th === 'reset') { delete theme[scope()]; save(); draw(); }
+      else if (b.dataset.th === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(theme, null, 2)], { type: 'application/json' })); a.download = 'm00v-theme.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+      else { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json';
+        f.onchange = async () => { try { const t = JSON.parse(await f.files[0].text()); if (!t || typeof t !== 'object' || Array.isArray(t)) throw 0; theme = t; save(); draw(); toast('Theme loaded'); } catch (er) { toast('That file is not a theme'); } }; f.click(); } });
+    brand.style.cursor = 'pointer'; brand.title = 'M00V: Matter 0ut 0f View (those are zeros). Click for the theme.';
+    brand.addEventListener('click', e => { e.stopPropagation(); if (themePop.style.display === 'none') draw(); uiPopToggle(themePop, brand); });
+  }
 
   // the option panels, filled with the controls that already exist
   const gridRow = html('<div class="prow"></div>'); gridRow.append(q('#tGrid'), html('<span>Grid on the floor <kbd style="opacity:.6">G</kbd></span>'));
@@ -5094,7 +5133,7 @@ function initBar() {
   const pHead = html(`<div class="field"><label data-tt="A preset is a look: ray, textures, the style lights and the layers, under a name and an icon. The Style button steps through them; Create new… in the list starts another. Lock one to keep it from being deleted.">Preset</label>
     <div class="prow"><i class="ph" id="pIco" style="font-size:16px"></i><select class="input" id="presetSel" style="flex:1;min-width:0"></select><button class="btn btn-secondary" id="pNew" title="Create a new preset">+</button><button class="btn btn-secondary" id="pDup" title="Duplicate this preset">++</button><button class="btn btn-secondary" id="pLock"><i class="ph ph-lock-simple"></i></button><button class="btn btn-secondary" id="pDel" title="Delete this preset">−</button></div>
     <div class="prow"><input class="input" id="pName" style="flex:1;min-width:0" placeholder="Name" title="Rename this preset"><select class="input" id="pIcon" style="width:auto" title="Its icon on the Style button">${PRESET_ICONS.map(i => `<option value="${i}">${i.slice(3).replace(/-/g, ' ')}</option>`).join('')}</select></div></div>`);
-  const rayField = html('<div class="field"><label data-tt="Trace: real bounced light, reflections and soft shadows, worked out by tracing rays; sharpens while the view is still. March: the room as signed distance shapes, marched on the graphics card, with solid section cuts, soft shadows and glass; each piece becomes a box, cylinder or ball, so it is an approximation.">Ray</label><div class="prow"><div class="seg" style="flex:1"><label class="seg-opt"><input type="radio" name="raym" value="trace" checked>Trace</label><label class="seg-opt"><input type="radio" name="raym" value="march">March</label></div></div></div>');
+  const rayField = html('<div class="field"><label data-tt="Trace: real bounced light, reflections and soft shadows, worked out by tracing rays; sharpens while the view is still. March: the room as signed distance shapes, marched on the graphics card, with solid section cuts, soft shadows and glass; each piece becomes a box, cylinder or ball, so it is an approximation.">Method</label><div class="prow"><div class="seg" style="flex:1"><label class="seg-opt"><input type="radio" name="raym" value="trace" checked>Trace</label><label class="seg-opt"><input type="radio" name="raym" value="march">March</label></div></div></div>');
   const styLights = html('<div class="field" id="styLights"><label data-tt="Lights that belong to this preset and are not things in the room. The ceiling lamp and placed lights are under Fixtures.">Lights</label><div id="styLightRows"></div></div>');
   const groups = [['base', 'Base'], ['mat', 'Finish'], ['over', 'On top'], ['screen', 'Over the view'], ['bg', 'Behind']];
   const shaderF = html(`<div class="field"><div class="prow"><label data-tt="Layers stack bottom to top. A base (Standard, Blueprint, Architectural, Technical, Sketchpad, Journal) is the finish underneath; with none, only the layers on top show. Toon and X-ray change the finish; Wireframe, Point cloud and Holograph draw over it; a Picture lies over the whole view with a blend; a Background fills behind. The sliders button opens a layer's options; the eye hides it.">Shader</label><span class="spacer"></span><select class="input" id="shAdd" style="width:150px"><option value="">+ Layer…</option>${groups.map(([g, n]) => `<optgroup label="${n}">${Object.entries(SHADERS).filter(([, v]) => v[1] === g).map(([k, [nm]]) => `<option value="${k}">${nm}</option>`).join('')}</optgroup>`).join('')}</select><span id="texSlot"></span></div><div id="shList"></div></div>`);
@@ -5240,7 +5279,6 @@ try { initBar(); initTip(); } catch (e) { console.warn('Top bar unavailable:', e
 // Click a face for that Flat view, click a top corner for Fixed from that corner, drag the cube to roll the view (a Flat view becomes Fixed as it rolls).
 function initCube() {
   const wrap = document.getElementById('stagewrap'); if (!wrap) return;
-  
   const H = 22, F = [['plan', 'rotateX(90deg)'], ['under', 'rotateX(-90deg)'], ['front', ''], ['back', 'rotateY(180deg)'], ['side', 'rotateY(90deg)'], ['left', 'rotateY(-90deg)']];
   const el = document.createElement('div'); el.id = 'vcube'; el.dataset.nm = 'View cube'; el.dataset.hint = 'It turns with the camera. Click a face for that Flat view. Click a dot on a top corner for the Fixed view from that corner. Drag the cube to roll the view; a Flat view becomes Fixed as it rolls.';
   el.innerHTML = '<div class="ball"></div><div class="cube">' + F.map(([v, t]) => `<div class="f" data-view="${v}" style="transform:${t} translateZ(${H}px)"></div>`).join('')
