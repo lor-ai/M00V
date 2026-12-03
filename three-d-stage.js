@@ -280,6 +280,8 @@
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         if (this.onResize) this.onResize(w, h);
+        // resizing a WebGL canvas wipes it; draw now, before the browser paints, or the view blinks while a panel is dragged
+        if (this._loop && this.isConnected) this._loop();
       };
       fit();
       this._ro = new ResizeObserver(fit);
