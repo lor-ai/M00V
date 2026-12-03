@@ -724,15 +724,7 @@ function modelThumb(tpl) {
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
 function initModelBrowser() {
-  const css = document.createElement('style'); css.textContent = `
-    #mdlg .dialog { width: min(920px, 94vw); max-width: none; } #mdlg .dialog-body { display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
-    #mGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; overflow: auto; max-height: 52vh; padding: 2px; align-content: start; }
-    .mtile { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; border: 1px solid var(--color-border, #3a3b46); background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 11px; text-align: center; }
-    .mtile:hover { border-color: var(--color-accent, #8f7cf6); } .mtile .pic { aspect-ratio: 1; border-radius: 5px; background: #2a2b33 center / cover no-repeat; display: grid; place-items: center; opacity: .9; }
-    .mtile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mfold { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .mchip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px solid var(--color-border, #3a3b46); font-size: 12px; cursor: pointer; background: transparent; color: inherit; }
-    .mchip.on { border-color: var(--color-accent, #8f7cf6); } .mchip b { font-weight: 500; } .mchip i { opacity: .6; font-style: normal; padding: 0 5px; }
-    #mdlg.drag .dialog { outline: 2px dashed var(--color-accent, #8f7cf6); }`; document.head.appendChild(css);
+  
   const wrap = document.createElement('div'); wrap.className = 'dialog-backdrop'; wrap.id = 'mdlg';
   wrap.innerHTML = `<div class="dialog" role="dialog" aria-labelledby="mdlgT"><div class="dialog-title" id="mdlgT">Models</div><div class="dialog-body">
     <div class="seg" id="mTabs"><label class="seg-opt"><input type="radio" name="mtab" value="folders" checked>My folders</label><label class="seg-opt"><input type="radio" name="mtab" value="grabcad">GrabCAD</label></div>
@@ -2090,7 +2082,6 @@ const ICO = {
   boxOpen: SVG('<path d="M3 7h10v6.5H3z"/><path d="M3 7L1.4 4.2M13 7l1.6-2.8"/><path d="M6.5 9.5h3"/>'), // on the board
   boxShut: SVG('<path d="M2.8 6h10.4v7.5H2.8z"/><path d="M2 3.2h12V6H2z"/><path d="M6.5 8.6h3"/>'), // in the trunk
 };
-document.head.insertAdjacentHTML('beforeend', '<style>.tr .x svg{display:block;flex:none}.tr .x.off{color:var(--color-neutral-600)}.tr .car svg{width:11px;height:11px}</style>');
 function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind, trunk, box, fold } = {}) {
   return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}${trunk ? ' trk' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
     ${trunk ? '<span class="x trkmark" title="In the lockbox"><i class="ph ph-lock-key"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
@@ -2991,15 +2982,7 @@ function bpNotes() {
 }
 
 function initStyles() {
-  let hand = ''; try { hand = new URL('../vendor/fonts/architects-daughter-latin-400-normal.woff2', import.meta.url).href; } catch (e) {}
-  const css = document.createElement('style'); css.textContent = `@font-face { font-family: 'RenoHand'; src: url('${hand}') format('woff2'); font-display: swap; }
-    #bpNotes { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } #bpNotes svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .bpn { position: absolute; left: 0; top: 0; white-space: nowrap; color: #fff; font: 15px/18px 'RenoHand', 'Segoe Print', 'Bradley Hand', 'Chalkboard SE', 'Comic Sans MS', cursive; transform-origin: left center; text-shadow: 0 0 4px #143f7c; }
-    #labels.bp .ml.ann.dim { font-family: 'RenoHand', 'Segoe Print', 'Bradley Hand', cursive; font-size: 14px; }
-    .ml.ann { background: none; box-shadow: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; letter-spacing: .02em; pointer-events: none; }
-    #labels.bp .ml { color: #fff; background: rgba(20,63,124,.55); box-shadow: 0 0 0 1px rgba(255,255,255,.55); } #labels.bp .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #143f7c, 0 0 3px #143f7c; } #labels.bp .ml.ann.dim { box-shadow: 0 1px 0 0 #fff; }
-    #labels.pad .ml { color: #1d3c9c; background: rgba(251,241,169,.8); box-shadow: 0 0 0 1px rgba(29,60,156,.45); font-family: 'RenoHand', 'Segoe Print', cursive; font-size: 13px; } #labels.pad .ml.ann { background: none; box-shadow: none; }
-    #labels.tech .ml { color: #111; background: rgba(255,255,255,.8); box-shadow: 0 0 0 1px #111; } #labels.tech .ml.ann { background: none; box-shadow: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff; } #labels.tech .ml.ann.dim { box-shadow: 0 1px 0 0 #111; }`; document.head.appendChild(css);
+  
   const f = $('#lightSeg') && $('#lightSeg').closest('.field');
   if (f) { f.insertAdjacentHTML('beforebegin', '<div class="field"><label>Style</label><select class="input" id="styleSeg">' + STYLE_ORDER.map(k => `<option value="${k}">${STYLES[k]}</option>`).join('') + '</select></div>');
     $('#styleSeg').value = sty.name; $('#styleSeg').addEventListener('change', e => setStyle(e.target.value)); }
@@ -3380,57 +3363,7 @@ function trunkFrame() { // lid: wide open while something is held over it or the
   if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the lockbox' : trunkHot ? 'Drop to store' : trunkCount() ? 'Lockbox · ' + trunkCount() : 'Lockbox', trunkHot ? 'acc' : 'clr');
 }
 function initTheme() { // every control in the app drawn in the app's own colours: scrollbars like the sliders, dark checks, themed dropdowns
-  if (document.getElementById('m00vTheme')) return; const css = document.createElement('style'); css.id = 'm00vTheme';
-  const caret = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23a7a1db' d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E")`;
-  const tick = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%23161826' d='M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69 218.34 66.34a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E")`;
-  css.textContent = `
-    :root { color-scheme: dark; --m-line: color-mix(in srgb, var(--color-text, #e9e9ed) 16%, transparent); --m-well: color-mix(in srgb, var(--color-bg, #161826) 70%, black); }
-    /* scrollbars: a thin slider track with the accent thumb */
-    * { scrollbar-width: thin; scrollbar-color: var(--color-accent-700, #5d5294) transparent; }
-    ::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-track:vertical { background: linear-gradient(90deg, transparent 3px, var(--m-line) 3px, var(--m-line) 5px, transparent 5px); }
-    ::-webkit-scrollbar-track:horizontal { background: linear-gradient(0deg, transparent 3px, var(--m-line) 3px, var(--m-line) 5px, transparent 5px); }
-    ::-webkit-scrollbar-thumb { background: var(--color-accent-700, #5d5294); border-radius: 8px; border: 1px solid var(--color-bg, #161826); }
-    ::-webkit-scrollbar-thumb:hover { background: var(--color-accent, #9184d9); } ::-webkit-scrollbar-corner { background: transparent; }
-    /* sliders: same track and thumb everywhere */
-    input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 16px; cursor: pointer; --p: 50%; }
-    input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--color-accent, #9184d9) var(--p), var(--m-line) var(--p)); }
-    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-accent, #9184d9); border: 2px solid var(--color-bg, #161826); box-shadow: 0 0 0 1px var(--color-accent, #9184d9); }
-    input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: var(--m-line); } input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--color-accent, #9184d9); }
-    input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--color-accent, #9184d9); border: 2px solid var(--color-bg, #161826); }
-    /* checkboxes and radios: dark wells, accent when on */
-    input[type=checkbox], input[type=radio] { -webkit-appearance: none; appearance: none; flex: none; width: 14px; height: 14px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--color-text, #e9e9ed) 35%, transparent); background: var(--m-well); border-radius: 3px; cursor: pointer; display: inline-grid; place-content: center; vertical-align: -2px; transition: background .12s, border-color .12s; }
-    input[type=radio] { border-radius: 50%; }
-    input[type=checkbox]:hover, input[type=radio]:hover { border-color: var(--color-accent, #9184d9); }
-    input[type=checkbox]:checked { background: var(--color-accent, #9184d9) ${tick} center / 11px no-repeat; border-color: var(--color-accent, #9184d9); }
-    input[type=radio]:checked { border-color: var(--color-accent, #9184d9); box-shadow: inset 0 0 0 3px var(--m-well), inset 0 0 0 8px var(--color-accent, #9184d9); }
-    input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: .4; cursor: default; }
-    /* dropdowns */
-    select, select.input { -webkit-appearance: none; appearance: none; background: var(--color-surface, #232532) ${caret} right 6px center / 12px no-repeat; color: var(--color-text, #e9e9ed); border: 1px solid var(--m-line); border-radius: 6px; padding: 3px 22px 3px 8px; font: inherit; cursor: pointer; }
-    select:hover { border-color: color-mix(in srgb, var(--color-accent, #9184d9) 60%, transparent); } select:focus-visible { border-color: var(--color-accent, #9184d9); outline: none; }
-    select option, select optgroup { background: var(--color-surface, #232532); color: var(--color-text, #e9e9ed); }
-    /* colour wells and file pickers */
-    input[type=color] { -webkit-appearance: none; appearance: none; padding: 2px; border: 1px solid var(--m-line); border-radius: 6px; background: var(--m-well); cursor: pointer; min-height: 24px; }
-    input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: none; border-radius: 4px; } input[type=color]::-moz-color-swatch { border: none; border-radius: 4px; }
-    input[type=file]::file-selector-button { font: inherit; color: var(--color-text, #e9e9ed); background: var(--color-surface, #232532); border: 1px solid var(--m-line); border-radius: 6px; padding: 3px 10px; margin-right: 8px; cursor: pointer; }
-    /* small icon buttons anywhere (close, remove, header actions) */
-    .hbtn { all: unset; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; color: color-mix(in srgb, var(--color-text, #e9e9ed) 70%, transparent); }
-    .hbtn:hover { background: color-mix(in srgb, var(--color-accent, #9184d9) 16%, transparent); color: var(--color-accent-300, #d2cefd); } .hbtn:focus-visible { outline: 2px solid var(--color-accent, #9184d9); }
-    /* the card panels */
-    .cardp .cph { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; } .cardp .cph > i { font-size: 16px; color: var(--color-accent-300, #d2cefd); }
-    .cardp .cpsub { font-size: 11px; opacity: .5; } .cardp .cpbar { display: flex; gap: 6px; margin: 0 0 8px; } .cardp .cpbar .input { flex: 1; min-width: 0; }
-    .cardp .cshow { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; } .cardp .cfoot { display: flex; gap: 6px; margin-top: 10px; }
-    #dkPanel { width: 440px; } #dkPanel .clist { max-height: 62vh; }
-    #lightRows .lhead, #styLights .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn, #styLights .lhead .hbtn { width: auto; padding: 0 4px; }
-    #lightRows .lrow, #styLightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i, #styLightRows .lrow > i { opacity: .7; }
-    #lightRows .lrow .chk, #styLightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span, #styLightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color], #styLightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
-    #vList .vrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; gap: 4px; align-items: center; margin-top: 4px; } #vList .vrow .input { padding: 3px 6px; font-size: 12px; }
-    #studyBox { border-left: 2px solid color-mix(in srgb, var(--color-accent, #9184d9) 40%, transparent); padding-left: 8px; margin-left: 6px; } #studyBox .btnrow .btn.on, .hbtn.on { color: var(--color-accent-300, #d2cefd); background: color-mix(in srgb, var(--color-accent, #9184d9) 18%, transparent); }
-    #dofBox .lhead { display: flex; align-items: center; }
-    /* type icon on every card: a chip in the corner of the picture */
-    .mtile .pic .ico { position: absolute; top: 4px; left: 4px; right: auto; bottom: auto; width: 20px; height: 20px; display: grid; place-items: center; font-size: 13px; opacity: 1; border-radius: 5px; color: var(--color-accent-200, #e7e5fe); background: color-mix(in srgb, var(--color-bg, #161826) 72%, transparent); border: 1px solid color-mix(in srgb, var(--color-accent, #9184d9) 45%, transparent); text-shadow: none; }
-    .cardp .clist.list .mtile .pic .ico { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 18px; height: 18px; font-size: 12px; }
-  `; document.head.appendChild(css);
+  
   const fill = r => { const lo = +r.min || 0, hi = +r.max || 100, v = +r.value; r.style.setProperty('--p', ((v - lo) / ((hi - lo) || 1) * 100) + '%'); };
   document.addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); }, true);
   const all = () => document.querySelectorAll('input[type=range]').forEach(fill); all();
@@ -3439,21 +3372,7 @@ function initTheme() { // every control in the app drawn in the app's own colour
 try { initTheme(); document.querySelectorAll('button').forEach(bt => { if (bt.textContent.trim() === 'Close' && !bt.querySelector('i')) { bt.className = 'hbtn'; bt.title = 'Close'; bt.innerHTML = '<i class="ph ph-x"></i>'; } }); } catch (e) { console.warn('Theme unavailable:', e); }
 function initTrunk() {
   sceneRev++;
-  const css = document.createElement('style'); css.textContent = `#bTrunk { position: relative; } #bTrunk .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent, #8f7cf6); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
-    #bTrunk.hot { outline: 2px solid var(--color-accent, #8f7cf6); outline-offset: 2px; transform: scale(1.15); }
-    .cardp { position: fixed; z-index: 30; width: 372px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
-    .cardp .clist { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 76px), 1fr)); gap: 6px; max-height: 52vh; overflow: auto; }
-    .cardp .clist.list { grid-template-columns: 1fr; gap: 2px; } .cardp .mtile.hl { border-color: var(--color-accent, #8f7cf6); box-shadow: 0 0 0 2px var(--color-accent, #8f7cf6); }
-    .cardp .clist.list .mtile { flex-direction: row; align-items: center; text-align: left; padding: 3px 6px; gap: 8px; } .cardp .clist.list .pic { width: 34px; flex: none; }
-    .note-entry { border: 1px solid var(--color-border, #3a3b46); border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
-    .note-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 4px; } .note-h .hbtn { margin-left: auto; opacity: .5; } .note-h .hbtn:hover { opacity: 1; color: #f66; }
-    .cnt-badge { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center; font-size: 10px; border-radius: 8px; background: var(--color-accent, #8f7cf6); color: #fff; padding: 0 4px; vertical-align: middle; }
-    .note-add { border-radius: 4px; background: transparent; border: 1px solid var(--color-border, #3a3b46); color: inherit; cursor: pointer; }
-    .cardp .mtile .pic { background-color: #0f3466; position: relative; } .cardp .clist.list .cardp [data-tab] { flex: 1; justify-content: center; } .cardp .dhead { grid-column: 1 / -1; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; margin: 8px 0 0; } .cardp .clist.list .dhead { margin: 6px 0 2px; } .cardp [data-tab].on { border-color: var(--color-accent); color: var(--color-accent-300); } .cardp .mtile .inf { opacity: .62; font-size: 10px; } .cardp .mtile > div.tx { display: flex; flex-direction: column; min-width: 0; } .cardp .mtile > div.tx span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cardp .trv { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0 0 8px; font-size: 11px; } .cardp .trv label { display: inline-flex; gap: 4px; align-items: center; }
-    .cardp .trv select, .cardp .trv input[type=range] { font: inherit; } .cardp .trv input[type=range] { width: 84px; }
-    #trMenu { position: fixed; z-index: 40; padding: 4px; border-radius: 8px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); display: flex; flex-direction: column; min-width: 200px; }
-    #trMenu button { all: unset; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; color: inherit; } #trMenu button:hover { background: rgba(255,255,255,.08); }`; document.head.appendChild(css);
+  
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Lockbox: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-lock-key"></i><span class="cnt" style="display:none"></span></button>');
   const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
   b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
@@ -4394,14 +4313,7 @@ function hudOpen() {
   const r = $('#bHud').getBoundingClientRect(); hudPanel.style.display = ''; hudPanel.style.top = (r.bottom + 8) + 'px'; hudPanel.style.right = Math.max(8, window.innerWidth - r.right - 80) + 'px'; hudPanelUI();
 }
 function initHud() {
-  const css = document.createElement('style'); css.textContent = `
-    #hudTip { position: fixed; z-index: 35; pointer-events: none; display: none; max-width: 280px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--color-surface, #23242c) 94%, transparent); border: 1px solid var(--color-border, #3a3b46); font-size: 11.5px; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
-    #hudTip b { display: block; font-size: 12px; margin-bottom: 2px; } #hudTip div { display: flex; gap: 8px; } #hudTip span { opacity: .6; min-width: 62px; flex: none; }
-    #hudPanel { position: fixed; z-index: 30; width: 330px; max-width: 92vw; padding: 12px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
-    #hudPanel .hrow { display: flex; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel .hgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 8px; margin: 6px 0 4px 20px; font-size: 11.5px; }
-    #hudPanel .hgrid label { display: flex; gap: 4px; align-items: center; } #hudPanel .hsub { margin: 10px 0 4px; font-weight: 600; opacity: .8; }
-    #hudPanel .hpair { display: grid; grid-template-columns: 1fr 112px 34px; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel select { font: inherit; } #hudPanel input[type=color] { width: 32px; height: 22px; padding: 0; border: 0; background: none; }
-    .tr.trk .nm { font-style: italic; } .tr .x.trkmark, .tr .x.boxin { color: var(--color-accent-300, #b9aeff); }`; document.head.appendChild(css);
+  
   $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bHud" title="HUD: what shows when you point at something, and how things are highlighted. Right-click to turn the pointer info on or off."><i class="ph ph-info"></i></button>');
   const peekFlip = () => { hl.on = !hl.on; hlSave(); hudPanelUI(); $('#bHud').classList.toggle('on', hl.on); toast(hl.on ? 'Peek on: point at anything' : 'Peek off'); };
   $('#bHud').addEventListener('click', e => { e.stopPropagation(); peekFlip(); });
@@ -4834,25 +4746,7 @@ function uiDecorate(root) {
 }
 function uiObserve(el) { new MutationObserver(() => uiDecorate(el)).observe(el, { childList: true, subtree: true }); uiDecorate(el); }
 function initFrame() {
-  const css = document.createElement('style'); css.textContent = `
-    :root { --lw: 264px; --rw: 288px; --th: 46px; --lz: 1; --rz: 1; --tz: 1; }
-    body { grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw) !important; grid-template-rows: var(--th) minmax(0, 1fr) 26px !important; }
-    body.foldL { --lw: 16px !important; } body.foldR { --rw: 16px !important; } body.foldT { --th: 10px !important; }
-    #top { display: block !important; padding: 0 !important; overflow: hidden; }
-    #top > .zm { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); height: calc(var(--th) / var(--tz)); zoom: var(--tz); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-    #left > .zm { zoom: var(--lz); } #right > .zm { zoom: var(--rz); }
-    body.foldL #left > .zm, body.foldR #right > .zm, body.foldT #top > .zm { display: none; }
-    body.foldL #left, body.foldR #right, body.foldT #top { cursor: pointer; overflow: hidden; }
-    .uih { position: fixed; z-index: 16; } .uih:hover, .uih.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-    #hL { top: var(--th); bottom: 26px; left: calc(var(--lw) - 4px); width: 8px; cursor: col-resize; }
-    #hR { top: var(--th); bottom: 26px; right: calc(var(--rw) - 4px); width: 8px; cursor: col-resize; }
-    #hT { left: 0; right: 0; top: calc(var(--th) - 4px); height: 8px; cursor: row-resize; }
-    .uih button { position: absolute; display: grid; place-items: center; border: 1px solid var(--color-border, #3a3b46); background: var(--color-surface); color: var(--color-text); border-radius: 6px; padding: 0; cursor: pointer; opacity: .55; font-size: 11px; }
-    .uih button:hover { opacity: 1; } #hL button, #hR button { width: 14px; height: 30px; top: 50%; left: -3px; transform: translateY(-50%); } #hT button { width: 30px; height: 14px; left: 50%; top: -3px; transform: translateX(-50%); }
-    .sec-h { cursor: pointer; } .sec-h .sfold { font-size: 10px; margin-left: -2px; transition: transform .12s; } .sec.sfolded > :not(.sec-h) { display: none !important; } .sec.sfolded .sfold { transform: rotate(-90deg); }
-    .tpop { position: fixed; z-index: 30; width: 320px; max-width: 92vw; max-height: 78vh; overflow: auto; padding: 10px 2px 6px; border-radius: 12px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); color: inherit; font-size: 12px; }
-    .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 12px 4px; cursor: move; user-select: none; } .tpop .tph b { flex: 1; } .tpop .sec { padding-left: 12px; padding-right: 12px; } .tpop { resize: both; min-width: 200px; min-height: 80px; }`;
-  document.head.appendChild(css);
+  
   // wrap each pane's contents so it can be scaled on its own
   for (const id of ['top', 'left', 'right']) { const el = document.getElementById(id), zm = document.createElement('div'); zm.className = 'zm'; while (el.firstChild) zm.appendChild(el.firstChild); el.appendChild(zm); }
   // View (with snapping) and Scan open from the top bar
@@ -4919,19 +4813,6 @@ const HINTS = [
   ['#tRay', 'Ray', '', 'Real bounced light, reflections and soft shadows. Sharpens while the view is still. Free view only. The arrow picks Trace (path tracer) or March (signed distance).'],
   ['#bRefresh', 'Refresh', '', 'Reload the editor. Use this after code changes to pick up the new version without leaving the page.'],
 ];
-/* Shack: talk bubbles and the crew list */
-const shackCSS = document.createElement('style'); shackCSS.textContent = `
-  .cm { padding: 4px 6px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
-  .cm-u { background: color-mix(in srgb, var(--color-accent) 18%, transparent); text-align: right; margin-left: 20%; }
-  .cm-a { background: color-mix(in srgb, var(--color-text) 8%, transparent); margin-right: 20%; }
-  .cm-c { border-left: 2px solid color-mix(in srgb, var(--color-accent) 50%, transparent); font-size: 11px; opacity: .85; margin-right: 10%; border-radius: 0; }
-  .shk { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; font-size: 12px; }
-  .shk .shrow { display: flex; gap: 4px; align-items: center; font-size: 11px; } .shk .shrow .input { padding: 3px 6px; font-size: 12px; }
-  .shk .shrow .btn { flex: 1; justify-content: center; padding: 3px 6px; font-size: 11px; }
-  #shCrew .tr { height: 24px; cursor: pointer; } #shCrew .tr .meta { max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
-  #shMsgs { flex: 1; min-height: 60px; overflow-y: auto; padding: 2px; line-height: 1.4; }
-  #shMsgs:empty::before { content: 'Hire a model, then give the Lead a Job or call it.'; opacity: .4; font-size: 11px; display: block; text-align: center; padding: 20px 0; }
-`; document.head.appendChild(shackCSS);
 
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
 // ---------- Shack: the site office. A model on the local server is hired here, and a Lead with a Job runs a Crew of Hands ----------
@@ -5086,25 +4967,7 @@ function cellFloat(name, on, at) { // undock a cell to a window of its own, or d
 function initDock(bodies) {
   ui.cells = Object.assign({ shack: { on: true, h: 380 }, staging: { on: true, h: 320 }, laydown: { on: false, h: 360 }, lockbox: { on: false, h: 300 }, site: { on: false, h: 220 }, details: { on: true, h: 460 } }, ui.cells);
   for (const [n] of CELLS) ui.cells[n] = Object.assign({ on: false, h: 300 }, ui.cells[n]);
-  const css = document.createElement('style'); css.textContent = `
-    body, body.foldL { --lw: 0px !important; } #left, #hL { display: none !important; }
-    #dock .dkbar { position: sticky; top: 0; z-index: 3; display: flex; gap: 2px; padding: 6px 10px; background: var(--color-bg); box-shadow: 0 1px 0 var(--color-neutral-800); cursor: grab; }
-    #dock .dkbar .tb { width: 30px; padding: 0; justify-content: center; cursor: pointer; } #dock .dkbar .tl { display: none; } #dock .dkbar .tb.dragging { opacity: .5; } #dock .dkend { flex: 1; }
-    .cell { display: flex; flex-direction: column; box-shadow: 0 1px 0 var(--color-neutral-800); } .cell[hidden] { display: none !important; }
-    .cell .cellh { display: flex; align-items: center; gap: 6px; padding: 10px 14px 4px; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 58%, transparent); cursor: grab; user-select: none; }
-    .cell .cellh .btn { text-transform: none; letter-spacing: 0; font-size: 11px; padding: 2px 8px; height: auto; gap: 4px; }
-    .cell .cellh .hbtn { border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; } .cell .cellh .hbtn:hover { background: color-mix(in srgb, var(--color-text) 9%, transparent); }
-    .cell .cb { display: flex; flex-direction: column; overflow: auto; padding: 2px 12px 6px; box-sizing: border-box; }
-    .cell .cgrip { height: 7px; flex: none; cursor: row-resize; } .cell .cgrip:hover, .cell .cgrip.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
-    .cell.float { position: fixed; z-index: 35; background: var(--color-bg); border: 1px solid var(--color-border, #3a3b46); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: hidden; min-width: 220px; min-height: 120px; }
-    .cell.float .cb { height: auto !important; flex: 1; min-height: 0; } .cell.float .cgrip { display: none; } .cell.float p.note:not(.keep):not([id]) { display: none !important; }
-    .cell .cardp { position: static; width: auto; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; display: block !important; } .cell .cardp .cph { display: none; } .cell .cardp .clist { max-height: none; overflow: visible; }
-    #cell-details #inspector { padding: 0; } #site .sec { padding-left: 0; padding-right: 0; }
-    body.rleft { grid-template-columns: var(--rw) minmax(0, 1fr) 0px !important; grid-template-areas: "top top top" "right stage left" "status status status" !important; } body.rleft #right { box-shadow: 1px 0 0 var(--color-neutral-800); }
-    body.rleft #hR { right: auto; left: calc(var(--rw) - 4px); }
-    body.rfloat { --rw: 0px !important; } body.rfloat #hR { display: none; } body.rfloat #right { position: fixed; z-index: 34; border: 1px solid var(--color-border, #3a3b46); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: auto; min-width: 220px; min-height: 160px; }
-    #dockHint { position: fixed; top: var(--th); bottom: 26px; width: 10px; z-index: 33; background: color-mix(in srgb, var(--color-accent) 45%, transparent); display: none; pointer-events: none; }`;
-  document.head.appendChild(css);
+  
   const dock = document.createElement('div'); dock.id = 'dock'; const bar = document.createElement('div'); bar.className = 'dkbar'; dock.appendChild(bar);
   bar.insertAdjacentHTML('beforeend', '<span class="dkend"></span><button class="tb icon" id="bSide" data-nm="Undock the panel" data-hint="Lift the whole panel off its edge. Drag it by the bar; drop it on the left or right edge of the window to dock it there."><i class="ph ph-sidebar-simple"></i></button>');
   for (const [name, label, icon, bid] of CELLS) {
@@ -5167,31 +5030,7 @@ function initDock(bodies) {
 
 function initBar() {
   const q = x => document.querySelector(x), zm = q('#top > .zm'), brand = zm.querySelector('.brand');
-  const css = document.createElement('style'); css.textContent = `
-    #top .tb .tl { display: none; } #top .tb { width: 30px; padding: 0; justify-content: center; flex: none; }
-    #top .tb.cv { width: 13px; margin-left: -3px; opacity: .6; border-color: transparent !important; background: none !important; } #top .tb.cv i { font-size: 10px; } #top .tb.cv:hover { opacity: 1; }
-    .bg { gap: 2px; flex: none; } .bgrow { display: flex; align-items: center; gap: 2px; }
-    #top.narrow .bgrow { display: none; } #top.narrow .bgl { writing-mode: horizontal-tb; transform: none; font-size: 11px; opacity: .9; padding: 6px 10px; margin: 0; border-radius: 8px; cursor: pointer; border: 1px solid var(--color-border, #3a3b46); }
-    #top.narrow .bg.open .bgl { border-color: var(--color-accent); color: var(--color-accent-300); }
-    #top.narrow .bg.open .bgrow { display: flex; position: fixed; z-index: 45; padding: 6px; border-radius: 10px; background: var(--color-surface, #23242c); border: 1px solid var(--color-border, #3a3b46); box-shadow: 0 8px 26px rgba(0,0,0,.4); }
-    #top .tb.tooling { box-shadow: 0 0 0 2px var(--color-accent); } .bgl { font-size: 8.5px; letter-spacing: .1em; text-transform: uppercase; opacity: .42; writing-mode: vertical-rl; transform: rotate(180deg); margin-right: 3px; user-select: none; }
-    #top .brand > span { display: none; } #top .brand { margin-right: var(--space-2); }
-    .tpop .pbody { padding: 2px 12px 8px; display: flex; flex-direction: column; gap: var(--space-2); } .tpop .prow { display: flex; align-items: center; gap: 8px; }
-    #stylePop .tb .tl { display: none; } #stylePop .tb { width: 30px; height: 28px; padding: 0; justify-content: center; flex: none; }
-    .lyr { margin-top: 3px; border-radius: 6px; } .lyr.off > .prow > span { opacity: .45; text-decoration: line-through; } .lyr .hbtn.on { color: var(--color-accent-300); }
-    .lopts { display: grid; gap: 4px; margin: 4px 0 8px 28px; padding-left: 8px; border-left: 1px solid var(--color-neutral-800); }
-    .lopt { display: grid; grid-template-columns: 92px minmax(0, 1fr) 32px; align-items: center; gap: 6px; font-size: 11.5px; } .lopt > span:first-child { opacity: .75; }
-    .lopt input[type=color] { width: 36px; height: 20px; padding: 0; border: 0; background: none; } .lopt input[type=checkbox] { justify-self: start; } .lopt .lov { font-size: 10.5px; opacity: .7; text-align: right; } .lopt .btn { justify-self: start; font-size: 11px; padding: 2px 8px; height: auto; }
-    .tpop .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tpop .btn.on { border-color: var(--color-accent); color: var(--color-accent-300); }
-    #right p.note:not(.keep):not([id]), .tpop p.note:not(.keep):not([id]), #right p.hint[style*="opacity:.7"], .tpop p.hint[style*="opacity:.7"] { display: none !important; }
-    .shint { margin-left: 6px; opacity: .45; font-size: 12px; cursor: help; } .shint:hover { opacity: 1; }
-    .sec.sub { padding: 0 !important; gap: var(--space-2); } .sec.sub > .sec-h { font-size: 9.5px; opacity: .8; margin-top: 4px; }
-    .cardname { font-size: 15px; font-weight: 500; }
-    .sec-h .hbtn { border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 14px; opacity: .7; } .sec-h .hbtn:hover { opacity: 1; background: color-mix(in srgb, var(--color-text) 9%, transparent); }
-    body:not(.peek) #sTool { visibility: hidden; }
-    #uiTip { position: fixed; z-index: 60; display: none; pointer-events: none; max-width: 300px; padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, var(--color-surface, #23242c) 96%, transparent); border: 1px solid var(--color-border, #3a3b46); font-size: 11.5px; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
-    #uiTip b { font-size: 12px; } #uiTip kbd { margin-left: 8px; font: 10.5px ui-monospace, Menlo, monospace; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--color-border, #3a3b46); opacity: .8; } #uiTip p { margin: 4px 0 0; opacity: .82; } #uiTip b + p, #uiTip kbd + p { margin-top: 5px; } #uiTip p:first-child { margin: 0; }`;
-  document.head.appendChild(css);
+  
   const mk = (id, icon) => { const b = document.createElement('button'); b.className = 'tb icon'; b.id = id; b.innerHTML = `<i class="ph ${icon}"></i>`; return b; };
   const ico = (el, icon) => { if (!el) return el; let i = el.querySelector('i'); if (!i) { el.textContent = ''; i = document.createElement('i'); el.appendChild(i); } i.className = 'ph ' + icon; el.classList.add('icon'); return el; };
   const caret = (btn, open, nm) => { const c = document.createElement('button'); c.className = 'tb icon cv'; c.innerHTML = '<i class="ph ph-caret-down"></i>'; c.dataset.nm = nm + ' options'; c.setAttribute('aria-label', nm + ' options'); c.addEventListener('click', e => { e.stopPropagation(); open(btn); }); return c; };
@@ -5401,14 +5240,7 @@ try { initBar(); initTip(); } catch (e) { console.warn('Top bar unavailable:', e
 // Click a face for that Flat view, click a top corner for Fixed from that corner, drag the cube to roll the view (a Flat view becomes Fixed as it rolls).
 function initCube() {
   const wrap = document.getElementById('stagewrap'); if (!wrap) return;
-  const css = document.createElement('style'); css.textContent = `
-    #vcube { position: absolute; right: 18px; bottom: 18px; width: 84px; height: 84px; z-index: 6; cursor: grab; user-select: none; touch-action: none; } #vcube.drag { cursor: grabbing; }
-    #vcube .ball { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--color-text) 14%, transparent), color-mix(in srgb, var(--color-text) 4%, transparent)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text) 14%, transparent); }
-    #vcube .cube { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
-    #vcube .f { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text); background: color-mix(in srgb, var(--color-surface, #23242c) 88%, transparent); border: 1px solid color-mix(in srgb, var(--color-text) 30%, transparent); cursor: pointer; backface-visibility: hidden; }
-    #vcube .f:hover { background: color-mix(in srgb, var(--color-accent) 40%, var(--color-surface, #23242c)); } #vcube .f.on { border-color: var(--color-accent); color: var(--color-accent-300); }
-    #vcube .k { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--color-accent-300, #b9aeff); border: 1px solid var(--color-surface, #23242c); cursor: pointer; opacity: .75; } #vcube .k:hover { opacity: 1; transform-origin: center; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 45%, transparent); }`;
-  document.head.appendChild(css);
+  
   const H = 22, F = [['plan', 'rotateX(90deg)'], ['under', 'rotateX(-90deg)'], ['front', ''], ['back', 'rotateY(180deg)'], ['side', 'rotateY(90deg)'], ['left', 'rotateY(-90deg)']];
   const el = document.createElement('div'); el.id = 'vcube'; el.dataset.nm = 'View cube'; el.dataset.hint = 'It turns with the camera. Click a face for that Flat view. Click a dot on a top corner for the Fixed view from that corner. Drag the cube to roll the view; a Flat view becomes Fixed as it rolls.';
   el.innerHTML = '<div class="ball"></div><div class="cube">' + F.map(([v, t]) => `<div class="f" data-view="${v}" style="transform:${t} translateZ(${H}px)"></div>`).join('')
