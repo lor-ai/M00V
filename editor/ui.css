@@ -374,3 +374,7 @@ select, select.input { min-height: var(--ui-ctl-h); }
 .hint { font-size: var(--ui-fs-sm); margin: var(--ui-gap) 0 0; } .hint.aside { opacity: .7; } .hint.soft { opacity: .8; }
 .warn { color: var(--color-warning-300); } .note.warn { color: var(--warn); }
 .acc { color: var(--color-accent-300); }
+
+/* ---------- long lists: rows and cards off screen skip layout, so resizing the sidebar does not re-lay hundreds of them ---------- */
+.cardp .mtile { content-visibility: auto; contain-intrinsic-size: auto var(--ts, 76px) auto calc(var(--ts, 76px) + 34px); }
+#tree .tr { content-visibility: auto; contain-intrinsic-size: auto 26px; }

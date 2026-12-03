@@ -142,44 +142,8 @@ function splitShelf(o) {
   return [lower, upper];
 }
 const DEFAULT_OBJECTS = BASE_OBJECTS.flatMap(o => o.type === 'shelf' ? splitShelf(o) : o.type === 'hood_island' ? splitHoodIsland(o) : [o]);
-const LIB = [
-  { type: 'fridge', name: 'Fridge', icon: 'ph-snowflake', w: 27, d: 20, h: 71 },
-  { type: 'shelf', name: 'Garage shelf', icon: 'ph-rows', w: 36, d: 18, h: 72, tiers: 5 },
-  { type: 'water_heater', name: 'Water heater', icon: 'ph-thermometer-hot', w: 24, d: 24, h: 60 },
-  { type: 'sink_cabinet', name: 'Sink cabinet', icon: 'ph-drop', w: 51, d: 29.25, h: 37.8 },
-  { type: 'base_cabinet', name: 'Base cabinet', icon: 'ph-archive-box', w: 24, d: 24, h: 36 },
-  { type: 'box', name: 'Block', icon: 'ph-cube', w: 24, d: 24, h: 24 },
-  { type: 'wall', name: 'Wall', icon: 'ph-wall', w: 96, d: 4.5, h: 96 },
-  { type: 'service', svc: 'cold', name: 'Cold water supply', icon: 'ph-drop', w: 4, d: 4, h: 4, z0: 18 },
-  { type: 'service', svc: 'drain', name: 'Drain stack', icon: 'ph-pipe', w: 4, d: 4, h: 14, z0: 0 },
-  { type: 'service', svc: 'gas', name: 'Gas supply', icon: 'ph-flame', w: 4, d: 4, h: 4, z0: 8 },
-  { type: 'service', svc: 'power', name: 'Electrical panel', icon: 'ph-lightning', w: 14, d: 4, h: 20, z0: 54 },
-  { type: 'service', svc: 'power', outlet: true, name: 'Outlet', icon: 'ph-plug', w: 3, d: 1.5, h: 4.5, z0: 14 },
-  { type: 'service', svc: 'vent', name: 'Vent exit', icon: 'ph-fan', w: 7, d: 3, h: 7, z0: 84 },
-  { type: 'powerstrip', name: 'Power strip', icon: 'ph-plugs', w: 12, d: 2.2, h: 1.6 },
-  { type: 'powerstrip', name: 'Extension cord', icon: 'ph-plug', w: 3.2, d: 2.4, h: 1.6, sockets: 1, cordLen: 144 },
-  { type: 'clearance', name: 'Clearance zone', icon: 'ph-selection', w: 36, d: 36, h: 0.5 },
-  { type: 'person', name: 'Person 6′', icon: 'ph-person', w: 20, d: 12, h: 72 },
-  { type: 'island', name: 'Kitchen island', icon: 'ph-cooking-pot', w: 23.5, d: 20.5, h: 33.5, tiers: 2 },
-  { type: 'window', name: 'Sash window', icon: 'ph-frame-corners', w: 36, d: 3, h: 60, open: 0 },
-  { type: 'door', name: 'Door', icon: 'ph-door', w: 30, d: 1.75, h: 80, cols: 3, rows: 5, inS: 5, inB: 11, inT: 4, gap: 1, frosted: false },
-  { type: 'tankless', name: 'Rinnai RE160iN', icon: 'ph-fire', w: 14.05, d: 10.77, h: 27.28 },
-  { type: 'tankless_c', name: 'Rinnai RX160iN', icon: 'ph-fire', w: 18.5, d: 11.4, h: 30.11 },
-  { type: 'chair', name: 'Leather chair', icon: 'ph-armchair', w: 32, d: 33, h: 35.5 },
-  { type: 'footstool', name: 'Footstool', icon: 'ph-armchair', w: 19, d: 23, h: 17.5 },
-  { type: 'hood_island', name: 'Hood island', icon: 'ph-fan', w: 39.5, d: 23.5, h: 63.5, tiers: 1, frameH: 30, frameD: 17.5 },
-  { type: 'dishwasher', name: 'Portable dishwasher', icon: 'ph-archive-box', w: 21.5, d: 20.75, h: 17 },
-  { type: 'pendant', name: 'Pendant lamp', icon: 'ph-lamp', w: 36, d: 24, h: 16 },
-  { type: 'curtain', name: 'Curtain', icon: 'ph-columns', w: 36, d: 3, h: 84, left: 'closed', right: 'closed' },
-  { type: 'hood_frame', name: 'Hood frame', icon: 'ph-frame-corners', w: 39.5, d: 17.5, h: 30 },
-  { type: 'range_hood', name: 'Range hood', icon: 'ph-fan', w: 30, d: 19, h: 10 },
-  { type: 'light', kind: 'bulb', name: 'Bulb light', icon: 'ph-lightbulb', w: 3, d: 3, h: 4, z0: 96, lk: 1, lcolor: '#ffe9c8', lon: true },
-  { type: 'light', kind: 'spot', name: 'Spot light', icon: 'ph-flashlight', w: 4, d: 4, h: 5, z0: 100, lk: 1, lcolor: '#ffffff', lon: true, cone: 40 },
-  { type: 'light', kind: 'recessed', name: 'Recessed downlight', icon: 'ph-circle-half', w: 6, d: 6, h: 2, z0: 124, lk: 1, lcolor: '#fff3e0', lon: true, cone: 55 },
-  { type: 'light', kind: 'sconce', name: 'Wall sconce', icon: 'ph-lamp', w: 6, d: 4, h: 8, z0: 66, lk: 0.8, lcolor: '#ffe2b8', lon: true },
-  { type: 'light', kind: 'floor', name: 'Floor lamp', icon: 'ph-lamp-pendant', w: 14, d: 14, h: 62, z0: 0, lk: 1, lcolor: '#ffe2b8', lon: true },
-  { type: 'light', kind: 'strip', name: 'Light strip', icon: 'ph-line-segment', w: 36, d: 1, h: 0.6, z0: 84, lk: 0.6, lcolor: '#fff6ea', lon: true },
-];
+// The kitchen's own cards are data, not app: a save with no Deck yet starts with these. Every card in a save's Deck has its own id.
+const KITCHEN_DECK = await (await fetch(window.__resources?.deckJson || 'data/kitchen-deck.json')).json();
 const ICON = { fridge: 'ph-snowflake', shelf: 'ph-rows', water_heater: 'ph-thermometer-hot', sink_cabinet: 'ph-drop', base_cabinet: 'ph-archive-box', box: 'ph-cube', clearance: 'ph-selection', person: 'ph-person', island: 'ph-cooking-pot', hood_island: 'ph-fan', door: 'ph-door', window: 'ph-frame-corners', tankless: 'ph-fire', tankless_c: 'ph-fire', hood_frame: 'ph-frame-corners', range_hood: 'ph-fan', dishwasher: 'ph-archive-box', pendant: 'ph-lamp', light: 'ph-lightbulb', curtain: 'ph-columns', chair: 'ph-armchair', footstool: 'ph-armchair' };
 const FRONT_OFF = { sink_cabinet: 180 };
 
@@ -198,7 +162,7 @@ const PREV_GREY_WALL = { preset: 'paint', color: '#8d9094', gloss: 0.8, tex: 'pl
 const PREV_SHELL_MATS = { wainscot: { preset: 'paint', color: '#ebe7dc', tex: 'slats', gloss: 0.2, dirt: 0.12 }, floor: { preset: 'vinyl', color: '#ffffff', tex: 'checker', gloss: 0.35 } }; // second pass, superseded
 const OLD_SHELL_MATS = { grey: { preset: 'paint', color: '#8d9094', gloss: 0.8 }, trim: { preset: 'paint', color: '#e2ddcf', tex: 'chipped', scale: 10, dirt: 0.45, gloss: 0.35 }, wainscot: { preset: 'paint', color: '#e6e2d6', tex: 'slats', scale: 3.5, dirt: 0.35, gloss: 0.25 } };
 const state = {
-  objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, viewMode: 'all', trunk: [],
+  objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, viewMode: 'all', trunk: [], deck: [],
   tool: 'select', view: 'persp', sel: null, units: 'ftin', snap: 1, ang: 15,
   textures: {}, partSel: null, shellMats: JSON.parse(JSON.stringify(DEFAULT_SHELL_MATS)), texOn: true,
   lights: { studio: { on: true, k: 1, color: '#ffffff' }, lamp: { on: false, k: 1, color: '#ffe2b8' }, sun: { on: false, k: 1, color: '#fff1dc' } },
@@ -737,10 +701,9 @@ async function makeModelCard(m) { // m: the file's record { id, folder, name, si
   try { await mtx('readwrite', (files, index) => index.put(m, m.id)); } catch (e) {}
   cardShown(m);
 }
-const cardMaking = new Set(); let cardQ = Promise.resolve();
+const cardMaking = new Set();
 function cardsLater(recs) { // records with no card yet (just added, or added before cards existed): made one at a time when the app is idle
-  for (const m of recs) { if (m.pic || m.err || cardMaking.has(m.id)) continue; cardMaking.add(m.id);
-    cardQ = cardQ.then(() => new Promise(r => (window.requestIdleCallback || setTimeout)(r))).then(() => makeModelCard(m)).finally(() => cardMaking.delete(m.id)); }
+  for (const m of recs) { if (m.pic || m.err || cardMaking.has(m.id)) continue; cardMaking.add(m.id); atIdle(() => makeModelCard(m)).finally(() => cardMaking.delete(m.id)); }
 }
 function cardShown(m) { // put a fresh card's picture and size into any tile already on screen
   const d = deckModels.find(x => x.id === m.id); if (d) Object.assign(d, m);
@@ -1430,18 +1393,18 @@ function applyVisibility() {
 // ---------- history + autosave ----------
 const LS_AUTO = 'reno-layout-editor:autosave', LS_SAVES = 'reno-layout-editor:saves';
 let hist = [], hi = -1;
-const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk, views: state.views });
+const snapStr = () => JSON.stringify({ objects: state.objects, measures: state.measures, hidden: state.hidden, shellMats: state.shellMats, trunk: state.trunk, deck: state.deck, views: state.views }, (k, v) => k === 'pic' ? undefined : v); // pictures stay out of the undo history (see cardPics)
+const autosave = () => { try { localStorage.setItem(LS_AUTO, JSON.stringify(serialize())); } catch (e) { if (!commit.warned) { commit.warned = true; toast('Could not autosave: browser storage is full. Export the layout JSON to keep it.'); } } };
 function commit() {
   sceneRev++; gridReach();
   const s = snapStr(); if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 200) hist.shift(); hi = hist.length - 1;
-  try { localStorage.setItem(LS_AUTO, JSON.stringify(serialize())); } catch (e) { if (!commit.warned) { commit.warned = true; toast('Could not autosave: browser storage is full. Export the layout JSON to keep it.'); } }
-  updUndo();
+  autosave(); updUndo();
 }
 function restoreSnap(s) {
-  const d = JSON.parse(s); state.objects = d.objects; state.trunk = d.trunk || []; state.views = d.views || null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures; state.hidden = d.hidden; state.shellMats = d.shellMats || {}; applyAllNodeMats();
+  const d = JSON.parse(s); state.objects = d.objects; state.trunk = d.trunk || []; state.deck = d.deck || state.deck; picBack(); state.views = d.views || null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures; state.hidden = d.hidden; state.shellMats = d.shellMats || {}; applyAllNodeMats();
   if (state.sel?.kind === 'object' && !sel()) state.sel = null;
-  syncAllObjects(); rebuildMeasures(); applyVisibility(); renderAll();
+  syncAllObjects(); rebuildMeasures(); applyVisibility(); renderAll(); trunkUI();
 }
 function undo() { if (hi > 0) { hi--; restoreSnap(hist[hi]); toast('Undo'); updUndo(); } }
 function redo() { if (hi < hist.length - 1) { hi++; restoreSnap(hist[hi]); toast('Redo'); updUndo(); } }
@@ -1449,11 +1412,11 @@ function updUndo() { $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >
 
 function serialize(full) {
   return { ...(full && sk.img ? { sketchImg: sk.img, sketch: clone(sk.xf) } : {}), app: 'reno-layout-editor', version: 1, savedAt: new Date().toISOString(), room: 'kitchen',
-    objects: state.objects, trunk: state.trunk, views: state.views, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
+    objects: state.objects, trunk: state.trunk, deck: state.deck, views: state.views, measures: state.measures, hidden: state.hidden, viewMode: state.viewMode, textures: state.textures, shellMats: state.shellMats, scan: scan ? clone(scan.xf) : null };
 }
 function applyLayout(d, msg) {
   if (!d || !Array.isArray(d.objects)) { toast('That file is not a layout'); return; }
-  state.objects = d.objects.filter(o => BUILD[o.type]); state.trunk = Array.isArray(d.trunk) ? d.trunk : []; state.views = Array.isArray(d.views) ? d.views : null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures || []; state.hidden = d.hidden || {}; if (d.textures) state.textures = d.textures; state.shellMats = d.shellMats || {}; applyAllNodeMats(); state.partSel = null;
+  state.objects = d.objects.filter(o => BUILD[o.type]); state.trunk = Array.isArray(d.trunk) ? d.trunk : []; state.deck = Array.isArray(d.deck) ? d.deck : deckNew(KITCHEN_DECK); cardsIn(); lightListUI(); state.views = Array.isArray(d.views) ? d.views : null; if (cam_.viewsUI) cam_.viewsUI(); state.measures = d.measures || []; state.hidden = d.hidden || {}; if (d.textures) state.textures = d.textures; state.shellMats = d.shellMats || {}; applyAllNodeMats(); state.partSel = null;
   setViewMode(d.viewMode || 'all');
   if (d.scan && scan) { scan.xf = d.scan; applyScanXf(); }
   pendingScanXf = d.scan || null;
@@ -1579,9 +1542,9 @@ function lightListUI() {
   // Fixtures panel: physical placed lights only
   const box = $('#lightRows'), ae = document.activeElement; if (!box || ae && box.contains(ae) && ae.type === 'range') return;
   const placed = state.objects.filter(o => o.type === 'light');
-  box.innerHTML = '<div class="lhead"><label>Fixtures</label><span class="spacer"></span>' + LIB.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.kind}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
+  box.innerHTML = '<div class="lhead"><label>Fixtures</label><span class="spacer"></span>' + state.deck.filter(l => l.type === 'light').map(l => `<button class="hbtn" data-addl="${l.id}" title="Add a ${esc(l.name.toLowerCase())} at the centre of the view. Drag it into place; Shift-drag raises it."><i class="ph ${l.icon}"></i></button>`).join('') + '</div>'
     + lightRow('ph-lamp-pendant', 'Ceiling Lamp', state.lights.lamp.on, state.lights.lamp.color, state.lights.lamp.k, 2, f => `data-l="lamp" data-f="${f}"`, '')
-    + (placed.length ? placed.map(o => lightRow((LIB.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('') : '<p class="note keep" style="opacity:.5">No fixtures placed yet</p>');
+    + (placed.length ? placed.map(o => lightRow((state.deck.find(l => l.type === 'light' && l.kind === o.kind) || {}).icon || 'ph-lightbulb', o.name, o.lon !== false, o.lcolor || '#ffffff', o.lk ?? 1, 4, f => `data-lo="${o.id}" data-f="${{ on: 'lon', color: 'lcolor', k: 'lk' }[f]}"`, `<button class="hbtn" data-gol="${o.id}" title="Select and frame it"><i class="ph ph-crosshair"></i></button>`)).join('') : '<p class="note keep" style="opacity:.5">No fixtures placed yet</p>');
   // Style panel: non-physical room lights
   styLightListUI();
 }
@@ -1964,7 +1927,7 @@ stage.addEventListener('drop', e => {
   const tk = e.dataTransfer.getData('text/x-reno-trunk'); if (tk !== '') { trunkUnpack(+tk, planeHit(e, 0)); return; }
   const mid = e.dataTransfer.getData('text/x-reno-model'); if (mid) { addModel(mid, planeHit(e, 0)); return; }
   const t = e.dataTransfer.getData('text/x-reno-lib');
-  if (t) { const p = planeHit(e, 0); addFromLib(/^\d+$/.test(t) ? LIB[+t] : LIB.find(l => l.type === t), p); return; } // by card index: two cards can share a type (power strip, extension cord)
+  if (t) { const p = planeHit(e, 0); addFromLib(deckCard_(t) || state.deck.find(l => l.type === t), p); return; } // by card id: two cards can share a type (power strip, extension cord)
   const f0 = e.dataTransfer.files[0];
   if (f0 && /^image\//.test(f0.type || '')) { setRay(e); const hit = pickObject(); if (!hit && !['shell', 'fixture'].includes(state.sel?.kind)) { loadSketchFile(f0, planeHit(e, 0)); return; } if (hit) { state.sel = { kind: 'object', id: hit.id }; state.partSel = null; } else if (state.sel?.kind === 'object') state.sel = null; setTexFromFile(f0); return; }
   if (f0 && modelBrowser && ['stl', 'glb', 'gltf', 'fbx', '3mf', 'zip'].includes(extOf(f0.name))) { const p = planeHit(e, 0); modelBrowser.take([...e.dataTransfer.files].map(f => ({ path: f.name, file: f })), 'Dropped').then(list => { if (list[0]) addModel(list[0].id, p); }); return; }
@@ -1972,7 +1935,7 @@ stage.addEventListener('drop', e => {
 });
 function addFromLib(L, p) {
   if (!L) return; setTimeout(() => { try { lightListUI(); } catch (e) {} }, 0);
-  const base = { ...L }; delete base.icon;
+  const base = { ...L, from: L.id }; delete base.icon; delete base.pic; // a new card, made from this one
   const n = state.objects.filter(o => o.type === L.type && (o.name || '').startsWith(L.name)).length;
   const at = p || toP(controls.target);
   const o = { ...base, id: uid('o'), name: L.name + (n ? ' ' + (n + 1) : ''), x: snapStep(at.x), y: snapStep(at.y), z: base.z0 || 0, rot: 0 }; delete o.z0;
@@ -2013,7 +1976,7 @@ stage.onBeforeRender = () => {
   let L = LEVELS[LEVELS.length - 1];
   for (const lv of LEVELS) if (lv[0] * ppi >= 7) { L = lv; break; }
   gridU.uMinor.value = L[0]; gridU.uMajor.value = L[1]; gridU.uMinorA.value = THREE.MathUtils.smoothstep(L[0] * ppi, 7, 16);
-  $('#sGrid').textContent = `grid ${fmt(L[0])} · ${fmt(L[1])}`;
+  { const t = `grid ${fmt(L[0])} · ${fmt(L[1])}`, sg = $('#sGrid'); if (sg.textContent !== t) sg.textContent = t; } // every frame: only touch the page when it changes
   // selection overlays
   const o = sel(), g = o && objGroups.get(o.id);
   if (o && g && g.visible) {
@@ -2226,10 +2189,6 @@ TREE.addEventListener('dblclick', e => {
 });
 
 // ---------- UI: library ----------
-$('#lib').innerHTML = LIB.map((L, i) => `<div class="card lib elev-sm" draggable="true" data-type="${L.type}" data-li="${i}" title="Drag into the room, or click to add at the view centre">
-  <i class="ph ${L.icon}"></i><div class="t">${L.name}</div><div class="card-meta mono">${L.type === 'clearance' ? fmt(L.w) + ' × ' + fmt(L.d) : `${L.w}×${L.d}×${L.h}″`}</div></div>`).join('');
-$('#lib').addEventListener('dragstart', e => { const c = e.target.closest('.lib'); e.dataTransfer.setData('text/x-reno-lib', c.dataset.li); e.dataTransfer.effectAllowed = 'copy'; });
-$('#lib').addEventListener('click', e => { const c = e.target.closest('.lib'); if (c) addFromLib(LIB[+c.dataset.li], null); });
 
 // ---------- UI: inspector ----------
 const INS = $('#inspector');
@@ -2280,7 +2239,7 @@ function renderInspector(live) {
       ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
       ${o.type === 'hood_island' || (o.type === 'shelf' && !o.half) ? `<div class="btnrow">${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>'}</div>` : ''}
       ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}`;
-    const swap = `<div class="field"><label for="i_swapDeck">A card from the Laydown</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${LIB.map((q, i) => `<option value="${i}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    const swap = `<div class="field"><label for="i_swapDeck">A card from the Laydown</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${state.deck.map(q => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
       <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size. A 3D model card keeps the height and takes the model's proportions.</p>`;
     h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type] || 'ph-cube'}"></i>Details<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
@@ -2342,7 +2301,7 @@ function renderInspector(live) {
 }
 // Material controls for the selected object, or for one Tab-picked piece of it
 function swapFromDeck(i) { // the same thing, as another card: it keeps who and where it is and takes the new card's shape
-  const o = sel(), C = LIB[i]; if (!o || !C) return; const base = { ...C }; delete base.icon; delete base.name; delete base.z0;
+  const o = sel(), C = deckCard_(i); if (!o || !C) return; const base = { ...C, from: C.id }; delete base.icon; delete base.name; delete base.z0; delete base.pic;
   const n = { ...base, id: o.id, name: o.name, x: o.x, y: o.y, z: o.z || 0, rot: o.rot || 0 }; for (const k of ['group', 'locked', 'price', 'source', 'materials', 'notes']) if (o[k] != null) n[k] = o[k];
   state.objects.splice(state.objects.indexOf(o), 1, n); syncAllObjects(); applyVisibility(); commit(); renderAll(); toast(`${n.name} is now a ${C.name.toLowerCase()}`);
 }
@@ -2497,7 +2456,7 @@ INS.addEventListener('change', e => {
   if (k === 'addNote') { const o = sel(); if (o) { migrateNotes(o); const tid = e.target.value; if (tid) { const nt = NOTE_TYPES.find(t => t.id === tid); const n = { type: tid }; for (const [fk] of nt.fields) n[fk] = ''; o._notes.push(n); commit(); renderInspector(); } e.target.value = ''; } return; }
   if (k.startsWith('note_') && e.target.type === 'checkbox') { const o = sel(); if (o && o._notes) { const p = k.slice(5), us = p.indexOf('_'), ni = +p.slice(0, us), fk = p.slice(us + 1); if (o._notes[ni]) { o._notes[ni][fk] = e.target.checked; commit(); } } return; }
   if (k === 'm_file') { const f = e.target.files && e.target.files[0]; if (f) setTexFromFile(f); return; }
-  if (k === 'swapDeck') { const v = e.target.value, o = sel(); if (v.startsWith('m:')) { if (o) assignRep(o, v.slice(2)); } else if (v !== '') swapFromDeck(+v); return; }
+  if (k === 'swapDeck') { const v = e.target.value, o = sel(); if (v.startsWith('m:')) { if (o) assignRep(o, v.slice(2)); } else if (v !== '') swapFromDeck(v); return; }
   const o = sel(); if (o) { if (k === 'name' || k === 'color') syncObj(o); if (k.startsWith('deck_') && o.decks) { o.decks.sort((p, q) => p - q); syncObj(o); } commit();
     // redraw once the focus has moved on, then give it back to the field it moved to, so tabbing from one field to the next keeps what you type
     setTimeout(() => { const ae = document.activeElement, k2 = ae && INS.contains(ae) ? ae.dataset.k : null; renderAll(); if (k2) { const el = INS.querySelector(`[data-k="${k2}"]`); if (el) { el.focus(); if (el.select) el.select(); } } }, 0); }
@@ -3205,7 +3164,7 @@ function trunkStashNow(list, home) {
   state.objects = state.objects.filter(o => !ids.has(o.id)); state.sel = null; state.partSel = null;
   syncAllObjects(); rebuildMeasures(); applyVisibility(); commit(); renderAll(); trunkUI(); toast(items.length === 1 ? items[0].name + ' is in the lockbox' : items.length + ' things are in the lockbox');
 }
-const bundleOf = (list, items = list.map(clone)) => ({ name: list.length > 1 && list[0].group ? list[0].group.split(SEP)[0] : list[0].name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items });
+const bundleOf = (list, items = list.map(clone)) => { const b = { id: uid('b'), name: list.length > 1 && list[0].group ? list[0].group.split(SEP)[0] : list[0].name + (list.length > 1 ? ' + ' + (list.length - 1) + ' more' : ''), items }; picSet(b, cardPic(items)); return b; }; // its picture is made as it goes in
 // Pack and Dump: everything outside the Shell goes in the lockbox; everything in it comes out in groups beside it, outside the Shell
 let lbOut = false; // true once dumped, so the button offers Pack next
 const IN_SHELL = 12; // ponytail: a footprint centre within 12″ of the walls counts as in, so what sits in the wall stays; use the real wall outline if rooms stop being boxes
@@ -3267,7 +3226,7 @@ function cardPanel(kind) {
   document.body.appendChild(P); cardP[kind] = P;
   if (deck) { const bm = $('#bModels'); if (bm) P.querySelector('.cpbar').appendChild(bm); }
   P.addEventListener('click', e => { if (e.target.closest('.cclose')) { cardClose(kind); return; }
-    const li = e.target.closest('[data-li]'); if (li) { addFromLib(LIB[+li.dataset.li], null); return; }
+    const li = e.target.closest('[data-li]'); if (li) { addFromLib(deckCard_(li.dataset.li), null); return; }
     const mi = e.target.closest('[data-mi]'); if (mi) { addModel(mi.dataset.mi); return; }
     const u = e.target.closest('[data-un]'); if (u) { trunkUnpack(+u.dataset.un); return; }
     if (e.target.closest('.call')) trunkUnpack(-1); else if (e.target.closest('.cstash')) { const o = sel(); if (o && !o.locked) trunkStash(members(o)); } });
@@ -3295,23 +3254,22 @@ function trunkUI() {
   const bd = $('#bDeck'); if (bd) bd.classList.toggle('on', cardIsOpen('deck'));
   if (cardIsOpen('deck')) { const P = cardP.deck, L = cardViewSync(P, dkPref);
     const term = (P.querySelector('.cfind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
-    const part = isL => LIB.map((c, i) => hit(c.name) && (c.type === 'light') === isL ? deckCard(c, i) : '').join(''), cnt = isL => LIB.filter(c => hit(c.name) && (c.type === 'light') === isL).length, built = part(false), lit = part(true);
-    L.innerHTML = (built ? `<div class="dhead">Built in · ${cnt(false)}</div>` + built : '') + (lit ? `<div class="dhead">Lights · ${cnt(true)}</div>` + lit : '') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('') || '<p class="note" style="grid-column:1/-1">No card matches.</p>';
+    const part = isL => state.deck.map(c => hit(c.name) && (c.type === 'light') === isL ? deckCard(c) : '').join(''), cnt = isL => state.deck.filter(c => hit(c.name) && (c.type === 'light') === isL).length, built = part(false), lit = part(true);
+    L.innerHTML = (built ? `<div class="dhead">Cards · ${cnt(false)}</div>` + built : '') + (lit ? `<div class="dhead">Lights · ${cnt(true)}</div>` + lit : '') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('') || '<p class="note" style="grid-column:1/-1">No card matches.</p>';
   }
   if (cardIsOpen('trunk')) { const P = cardP.trunk, L = cardViewSync(P, trPref), o = sel(), n = o ? members(o).length : 0;
-    L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); } return trTile(t, i, pic); }).join('')
+    L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => trTile(t, i, t.pic || '')).join('')
       : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Lockbox button, or select something and press Store">Empty</p>';
     P.querySelector('.call').disabled = !state.trunk.length; const st = P.querySelector('.cstash'); st.disabled = !o || o.locked; st.querySelector('span').textContent = o ? o.name + (n > 1 ? ' +' + (n - 1) : '') : 'Store'; st.title = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) + ' in the lockbox' : 'Select something to store it'; }
   cardShow = null;
 }
 function trunkOpen(mark) { trunkMark = Number.isInteger(mark) ? mark : -1; cardOpen('trunk'); }
-const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
-const deckPics = new Map(); let deckModels = []; // pictures of the built-in kinds, made the first time Laydown shows them
+let deckModels = [];
 async function deckRefresh() { try { deckModels = await modelIndex(); } catch (e) { deckModels = []; } if (cardIsOpen('deck')) trunkUI(); if (state.sel?.kind === 'object' && !INS.contains(document.activeElement)) renderInspector(); }
 function deckModelCard(m) { const sh = cardShow || dkPref.show, pic = m.pic || '', dm = m.w ? m : null, lines = [];
   if (sh.size) lines.push(`<span class="inf sz">${dm ? esc(`${fmt(dm.w)} × ${fmt(dm.d)} × ${fmt(dm.h)}`) : ''}</span>`); if (sh.type) lines.push('<span class="inf">3D model</span>'); if (sh.source) lines.push(`<span class="inf">${esc(m.folder)}</span>`);
   return `<button class="mtile" draggable="true" data-mi="${esc(m.id)}" title="${esc(m.name)} · click to add it at the centre of the view, or drag it into the room"><div class="pic"${pic ? ` style="background-image:url(${pic})"` : ''}>${pic ? '' : m.err ? '?' : '…'}<i class="ph ph-cube ico"></i></div><div class="tx">${sh.name ? `<span>${esc(baseOf(m.name))}</span>` : ''}${lines.join('')}</div></button>`; }
-const deckCard = (L, i) => { let pic = deckPics.get(i); if (pic === undefined) { try { const o = { ...L, id: 'deck' + i, x: 0, y: 0, z: 0, rot: 0 }; delete o.icon; pic = bpThumb([o]); } catch (e) { pic = ''; } deckPics.set(i, pic); } return trTile({ name: L.name, items: [L] }, i, pic, true); };
+const deckCard = c => trTile({ name: c.name, items: [c] }, esc(c.id), c.pic || '', true);
 let trunkMark = -1;
 const TR_INFO = [['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['count', 'Pieces'], ['price', 'Price'], ['source', 'Source']];
 const trPref = { view: 'grid', size: 76, show: { name: true, size: true } }, dkPref = { view: 'grid', size: 76, show: { name: true, size: true } };
@@ -3321,18 +3279,33 @@ const trPrefSave = () => { try { localStorage.setItem('reno-layout-editor:trunk-
 function trTile(t, i, pic, deck) { // one card: a stored bundle, or a kind of thing from the deck; its picture and the lines chosen in Show
   const it = t.items, f = it[0] || {}, sh = cardShow || trPref.show, lines = [];
   if (sh.size && it.length === 1) lines.push(`${fmt(f.w)} × ${fmt(f.d)} × ${fmt(f.h)}`);
-  if (sh.type) lines.push((LIB.find(l => l.type === f.type) || {}).name || f.type);
+  if (sh.type) lines.push((state.deck.find(l => l.type === f.type) || {}).name || f.type);
   if (sh.count && it.length > 1) lines.push(it.length + ' pieces');
   if (sh.price) { const ps = it.map(o => { migrateNotes(o); const bp = (o._notes || []).find(n => n.type === 'budget'); return bp?.price; }).filter(Boolean); if (ps.length) lines.push(ps.join(' + ')); }
   if (sh.source) { const so = it.map(o => { const bp = (o._notes || []).find(n => n.type === 'budget'); return bp?.source; }).filter(Boolean); if (so.length) lines.push(so[0] + (so.length > 1 ? ' …' : '')); }
   if (deck) { const ic = f.icon || ''; return `<button class="mtile" draggable="true" data-li="${i}" title="${esc(t.name)} · click to add one at the centre of the view, or drag it into the room"><div class="pic" style="background-image:url(${pic})">${ic ? `<i class="ph ${ic} ico"></i>` : ''}</div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`; }
-  const ic = f.icon || (LIB.find(l => l.type === f.type && (!l.svc || l.svc === f.svc)) || {}).icon || (f.type === 'model' ? 'ph-cube' : ''); return `<button class="mtile${i === trunkMark ? ' hl' : ''}" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})">${ic ? `<i class="ph ${ic} ico"></i>` : ''}</div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
+  const ic = f.icon || (state.deck.find(l => l.type === f.type && (!l.svc || l.svc === f.svc)) || {}).icon || (f.type === 'model' ? 'ph-cube' : ''); return `<button class="mtile${i === trunkMark ? ' hl' : ''}" draggable="true" data-un="${i}" title="${esc(t.name)} · click to put it back where it was, or drag it into the room"><div class="pic" style="background-image:url(${pic})">${ic ? `<i class="ph ${ic} ico"></i>` : ''}</div><div class="tx">${sh.name ? `<span>${esc(t.name)}</span>` : ''}${lines.map(l => `<span class="inf">${esc(l)}</span>`).join('')}</div></button>`;
 }
 function trunkFocus() { flyTo(new THREE.Box3().setFromObject(trunkG), 1.6, 0.3); trunkOpen(); } // frame the chest itself
 function flyTo(box, k, pad) { // swing the free camera round to frame a box, from the current side and a little above
   const c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
   if (state.view !== 'persp') setView('persp'); const dir = persp.position.clone().sub(controls.target).normalize(); dir.y = Math.max(dir.y, 0.45); dir.normalize();
   tween = { t0: performance.now(), p0: persp.position.clone(), p1: c.clone().add(dir.multiplyScalar(r / Math.tan(persp.fov * D2R / 2) * k + pad)), q0: controls.target.clone(), q1: c };
+}
+// ---------- cards: each has its own id and keeps its own picture, made when the card is made (or its look changes), never just to show it ----------
+const deckNew = cards => cards.map(c => ({ ...clone(c), id: uid('c') }));
+const deckCard_ = id => state.deck.find(c => c.id === id);
+const cardPics = new Map(); // id → picture: the undo history leaves pictures out, and they come back from here
+const picSet = (c, pic) => { c.pic = pic; if (pic) cardPics.set(c.id, pic); return c; };
+const picBack = () => { for (const c of [...state.deck, ...state.trunk]) if (!c.pic && cardPics.has(c.id)) c.pic = cardPics.get(c.id); };
+function cardPic(items) { try { return bpThumb(items.map(o => { const q = { x: 0, y: 0, z: 0, rot: 0, ...o }; delete q.icon; delete q.pic; return q; })); } catch (e) { console.warn(e); return ''; } }
+let idleChain = Promise.resolve();
+const atIdle = fn => { idleChain = idleChain.then(() => new Promise(r => (window.requestIdleCallback || setTimeout)(r))).then(fn).catch(e => console.warn(e)); return idleChain; };
+function cardsIn() { // a save just loaded: every card gets an id, and cards from before pictures were kept get theirs, once, when the app is idle
+  const todo = [];
+  for (const c of state.deck) { c.id ||= uid('c'); if (c.pic) cardPics.set(c.id, c.pic); else todo.push(() => picSet(c, cardPic([c]))); }
+  for (const t of state.trunk) { t.id ||= uid('b'); if (t.pic) cardPics.set(t.id, t.pic); else todo.push(() => picSet(t, cardPic(t.items))); }
+  if (!todo.length) return; todo.forEach(atIdle); atIdle(() => { picBack(); autosave(); trunkUI(); });
 }
 let bpKit = null;
 function bpThumb(items) { // a small blueprint of what is stored: blue fill, white edges, seen from its front and a little above. Plain rasterised, never traced.
@@ -3545,7 +3518,7 @@ $('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
     applyLights();
   });
   $('#lightRows').addEventListener('change', e => { if (e.target.dataset.lo) commit(); });
-  $('#lightRows').addEventListener('click', e => { const ad = e.target.closest('[data-addl]'); if (ad) { const L = LIB.find(x => x.type === 'light' && x.kind === ad.dataset.addl); addFromLib(L, null); lightListUI(); return; }
+  $('#lightRows').addEventListener('click', e => { const ad = e.target.closest('[data-addl]'); if (ad) { addFromLib(deckCard_(ad.dataset.addl), null); lightListUI(); return; }
     const go = e.target.closest('[data-gol]'); if (go) { state.sel = { kind: 'object', id: go.dataset.gol }; renderAll(); frameSelection(); } });
   // Style lights panel: event delegation wired up once the DOM exists
   document.addEventListener('input', e => { if (!e.target.closest('#styLightRows')) return;
@@ -4065,7 +4038,7 @@ function hookReach() { // while a thing on hoses is selected or being moved, say
 }
 function hookSeed(force) { // a starter set of service points, so there is something to connect to; they are ordinary objects to drag to where the real ones are
   if (!force && state.objects.some(o => o.type === 'service')) return false;
-  const mk = (name, at) => { const L = LIB.find(l => l.type === 'service' && l.name === name), o = { ...L, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; o.z = at.z ?? L.z0; if (force || !state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
+  const mk = (name, at) => { const L = state.deck.find(l => l.type === 'service' && l.name === name); if (!L) return; const o = { ...L, from: L.id, id: uid('o'), ...at, rot: at.rot || 0 }; delete o.icon; delete o.z0; delete o.pic; o.z = at.z ?? L.z0; if (force || !state.objects.some(q => q.type === 'service' && q.name === name)) state.objects.push(o); };
   mk('Cold water supply', { x: 8, y: ROOM.d - 2 }); mk('Drain stack', { x: 46, y: ROOM.d - 2.5 }); mk('Gas supply', { x: 2, y: 40, rot: 90 }); mk('Outlet', { x: 36, y: ROOM.d - 1, z: 44 });
   syncAllObjects(); applyVisibility(); commit(); return true;
 }
@@ -4199,7 +4172,7 @@ const peekSync = () => document.body.classList.toggle('peek', !!hl.on);
 const hlSave = () => { peekSync(); try { localStorage.setItem('reno-layout-editor:hud', JSON.stringify({ on: hl.on, f: hl.f, hoverStyle: hl.hoverStyle, selStyle: hl.selStyle, box: hl.box, hoverColor: hl.hoverColor, selColor: hl.selColor, dim: hl.dim })); } catch (e) {} };
 function hudLines(o) {
   const F = hl.f, out = [], L = (k, v) => { if (F[k] && v !== '' && v != null) out.push([HUD_F.find(q => q[0] === k)[1], v]); };
-  L('type', (LIB.find(l => l.type === o.type) || {}).name || o.type); L('size', `${fmt(o.w)} × ${fmt(o.d)} × ${fmt(o.h)}`); L('pos', `${fmt(o.x)}, ${fmt(o.y)}`); L('elev', o.z ? fmt(o.z) : 'on the floor'); L('rot', o.rot ? o.rot + '°' : '');
+  L('type', (state.deck.find(l => l.type === o.type) || {}).name || o.type); L('size', `${fmt(o.w)} × ${fmt(o.d)} × ${fmt(o.h)}`); L('pos', `${fmt(o.x)}, ${fmt(o.y)}`); L('elev', o.z ? fmt(o.z) : 'on the floor'); L('rot', o.rot ? o.rot + '°' : '');
   L('group', o.group ? o.group.split(SEP).join(' › ') : ''); L('material', o.materials || (o.mat && (o.mat.preset || o.mat.tex)) || ''); L('model', o.rep ? 'a model' : '');
   { migrateNotes(o); const ns = o._notes || []; const bp = ns.find(n => n.type === 'budget'); if (bp) { L('price', bp.price || ''); L('source', bp.source || ''); } const gn = ns.find(n => n.type === 'general'); if (gn) L('notes', gn.text || ''); } L('locked', o.locked ? 'yes' : '');
   if (F.hookups && hk.on) { const rs = hk.runs.filter(r => r.objId === o.id); if (rs.length) out.push(['Hookups', rs.map(r => `${HK[r.kind].name} ${fmt(r.len)}${r.flags.length ? ' (!)' : ''}`).join(' · ')]); }
@@ -4404,6 +4377,7 @@ applyLight('studio');
 applyAllNodeMats();
 let restored = false;
 try { const a = JSON.parse(localStorage.getItem(LS_AUTO) || 'null'); if (a && a.objects) { applyLayout(a); restored = true; } } catch (e) {}
+if (!restored) { state.deck = deckNew(KITCHEN_DECK); cardsIn(); lightListUI(); }
 // one-time: add the divider shelves to a restored session saved before they existed
 try {
   const LS_SEED = 'reno-layout-editor:seed-divider-shelves';
