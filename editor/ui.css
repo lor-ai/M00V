@@ -212,7 +212,7 @@ input[type=file]::file-selector-button { font: inherit; color: var(--color-text)
 .cardp .cph { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; } .cardp .cph > i { font-size: 16px; color: var(--color-accent-300); }
 .cardp .cpsub { font-size: 11px; opacity: .5; } .cardp .cpbar { display: flex; gap: 6px; margin: 0 0 8px; } .cardp .cpbar .input { flex: 1; min-width: 0; }
 .cardp .cshow { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; } .cardp .cfoot { display: flex; gap: 6px; margin-top: 10px; }
-#dkPanel { width: 440px; } #dkPanel .clist { max-height: 62vh; }
+body > #dkPanel { width: 440px; } body > #dkPanel .clist { max-height: 62vh; } /* only as a loose popup: in a cell it takes the cell's width, so its grid reflows */
 #lightRows .lhead, #styLights .lhead { display: flex; align-items: center; gap: 2px; } #lightRows .lhead .hbtn, #styLights .lhead .hbtn { width: auto; padding: 0 4px; }
 #lightRows .lrow, #styLightRows .lrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px 72px auto; gap: 6px; align-items: center; margin-top: 5px; } #lightRows .lrow > i, #styLightRows .lrow > i { opacity: .7; }
 #lightRows .lrow .chk, #styLightRows .lrow .chk { min-width: 0; } #lightRows .lrow .chk span, #styLightRows .lrow .chk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lightRows input[type=color], #styLightRows input[type=color] { width: 26px; height: 22px; min-height: 0; }
