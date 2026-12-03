@@ -630,7 +630,7 @@ async function storeModels(list) { // list: [{ id, folder, name, size, blob }]
   for (const f of list) modelFiles.set(f.id, f.blob);
   try { await mtx('readwrite', (files, index) => { for (const f of list) { files.put(f.blob, f.id); index.put({ id: f.id, folder: f.folder, name: f.name, size: f.size }, f.id); } }); return true; } catch (e) { return false; }
 }
-async function modelIndex() { let saved = []; try { saved = await mtx('readonly', (files, index) => index.getAll()) || []; } catch (e) {} const ids = new Set(saved.map(m => m.id)); for (const [id, b] of modelFiles) if (!ids.has(id)) saved.push({ id, folder: id.split('/')[0], name: id.split('/').slice(1).join('/'), size: b.size }); return saved.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); }
+async function modelIndex() { let saved = []; try { saved = await mtx('readonly', (files, index) => index.getAll()) || []; } catch (e) {} const ids = new Set(saved.map(m => m.id)); for (const [id, b] of modelFiles) if (!ids.has(id)) saved.push({ id, folder: id.split('/')[0], name: id.split('/').slice(1).join('/'), size: b.size }); cardsLater(saved); return saved.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })); }
 async function modelBlob(id) { if (modelFiles.has(id)) return modelFiles.get(id); try { return await mtx('readonly', files => files.get(id)); } catch (e) { return null; } }
 // Read a 3D file into plain pieces: upright, centred, standing on the floor, sizes still in the file's own units.
 async function parseModel(name, buf) {
@@ -723,6 +723,31 @@ function modelThumb(tpl) {
   const ctx = T.cv.getContext('2d'), im = ctx.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const a = ((S - 1 - y) * S + x) * 4, b = (y * S + x) * 4; im.data[b] = T.lut[px[a]]; im.data[b + 1] = T.lut[px[a + 1]]; im.data[b + 2] = T.lut[px[a + 2]]; im.data[b + 3] = 255; }
   ctx.putImageData(im, 0, 0); return T.cv.toDataURL('image/jpeg', 0.82);
 }
+// A model file's card (Pack): its size and pictures are made once, when the file comes in, and kept on the file's record.
+// Showing a card reads only that record, never the model. ponytail: card id is the file path for now; uid when Pack cards are copied into a Deck.
+const modelUsed = id => state.objects.some(o => o.src === id || o.rep === id);
+function releaseModel(id) { // drop a parsed model once its card is made, unless something in the room is drawn with it
+  const tpl = modelTpl.get(id); if (!tpl || modelUsed(id)) return; modelTpl.delete(id); modelWait.delete(id);
+  for (const q of tpl.parts) { q.geo.dispose(); if (q.map) q.map.dispose(); }
+}
+async function makeModelCard(m) { // m: the file's record { id, folder, name, size }; gains w h d, thumb (lit) and pic (blueprint)
+  try { const tpl = await ensureModel(m.id); Object.assign(m, modelInches(tpl, m.id)); m.thumb = modelThumb(tpl); m.pic = bpThumb([{ type: 'model', id: 'card', name: baseOf(m.id), src: m.id, x: 0, y: 0, z: 0, rot: 0, w: m.w, h: m.h, d: m.d }]); delete m.err; }
+  catch (e) { m.err = String(e && e.message || e); } // kept, so a broken file is not read again every launch
+  releaseModel(m.id);
+  try { await mtx('readwrite', (files, index) => index.put(m, m.id)); } catch (e) {}
+  cardShown(m);
+}
+const cardMaking = new Set(); let cardQ = Promise.resolve();
+function cardsLater(recs) { // records with no card yet (just added, or added before cards existed): made one at a time when the app is idle
+  for (const m of recs) { if (m.pic || m.err || cardMaking.has(m.id)) continue; cardMaking.add(m.id);
+    cardQ = cardQ.then(() => new Promise(r => (window.requestIdleCallback || setTimeout)(r))).then(() => makeModelCard(m)).finally(() => cardMaking.delete(m.id)); }
+}
+function cardShown(m) { // put a fresh card's picture and size into any tile already on screen
+  const d = deckModels.find(x => x.id === m.id); if (d) Object.assign(d, m);
+  for (const t of document.querySelectorAll(`[data-mi="${CSS.escape(m.id)}"], #mGrid [data-id="${CSS.escape(m.id)}"]`)) {
+    const pc = t.querySelector('.pic'), pic = t.dataset.mi ? m.pic : m.thumb; if (pic) { pc.style.backgroundImage = `url(${pic})`; pc.firstChild?.nodeType === 3 && pc.firstChild.remove(); } else { pc.firstChild?.nodeType === 3 ? (pc.firstChild.textContent = '?') : pc.prepend('?'); t.title = m.err || ''; }
+    const inf = t.querySelector('.inf.sz'); if (inf && m.w) inf.textContent = `${fmt(m.w)} × ${fmt(m.d)} × ${fmt(m.h)}`; }
+}
 function initModelBrowser() {
   const wrap = document.createElement('div'); wrap.className = 'dialog-backdrop'; wrap.id = 'mdlg';
   wrap.innerHTML = `<div class="dialog" role="dialog" aria-labelledby="mdlgT"><div class="dialog-title" id="mdlgT">Models</div><div class="dialog-body">
@@ -739,23 +764,13 @@ function initModelBrowser() {
     <input type="file" id="mDirIn" webkitdirectory multiple hidden><input type="file" id="mFileIn" multiple hidden accept=".stl,.obj,.glb,.gltf,.fbx,.ply,.3mf,.zip">`;
   document.body.appendChild(wrap);
   const q = sel => wrap.querySelector(sel), grid = q('#mGrid'), status = t => { q('#mStatus').textContent = t || ''; };
-  let all = [], folder = null, grabNext = false, assignTo = null; const thumbQ = []; let thumbBusy = false;
+  let all = [], folder = null, grabNext = false, assignTo = null;
   const show = id => { assignTo = id || null; const o = assignTo && state.objects.find(x => x.id === assignTo); q('#mdlgT').textContent = o ? 'Pick a model for ' + o.name : 'Models'; wrap.classList.add('open'); refresh(); };
-  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); thumbQ.push(e.target); pump(); } }, { root: grid, rootMargin: '120px' }) : null;
-  async function pump() { // draw the pictures a few at a time, only for tiles that are on screen
-    if (thumbBusy) return; thumbBusy = true;
-    while (thumbQ.length) { const t = thumbQ.shift(), m = all.find(a => a.id === t.dataset.id); if (!m || !t.isConnected) continue;
-      try { const tpl = await ensureModel(m.id); m.thumb = modelThumb(tpl); t.querySelector('.pic').style.backgroundImage = `url(${m.thumb})`; t.querySelector('.pic').textContent = ''; mtx('readwrite', (files, index) => index.put({ id: m.id, folder: m.folder, name: m.name, size: m.size, thumb: m.thumb }, m.id)).catch(() => {}); }
-      catch (e) { t.querySelector('.pic').textContent = '?'; t.title = String(e && e.message || e); }
-      await new Promise(r => setTimeout(r, 0)); }
-    thumbBusy = false;
-  }
   function draw() {
     const folders = [...new Set(all.map(m => m.folder))]; if (folder && !folders.includes(folder)) folder = null;
     q('#mChips').innerHTML = folders.length ? folders.map(f => `<button class="mchip${f === folder ? ' on' : ''}" data-f="${esc(f)}"><b>${esc(f)}</b>${all.filter(m => m.folder === f).length}<i data-rm="${esc(f)}" title="Remove this folder from the browser">✕</i></button>`).join('') : '<span class="note">No folders yet. Add one to start.</span>';
     const term = q('#mSearch').value.trim().toLowerCase(), list = all.filter(m => (!folder || m.folder === folder) && (!term || m.name.toLowerCase().includes(term)));
-    grid.innerHTML = list.map(m => `<button class="mtile" data-id="${esc(m.id)}" title="${esc(m.name)} · ${(m.size / 1024).toFixed(0)} KB"><div class="pic"${m.thumb ? ` style="background-image:url(${m.thumb})"` : ''}>${m.thumb ? '' : '…'}</div><span>${esc(baseOf(m.name))}</span></button>`).join('');
-    if (io) grid.querySelectorAll('.mtile').forEach(t => { if (!all.find(a => a.id === t.dataset.id)?.thumb) io.observe(t); });
+    grid.innerHTML = list.map(m => `<button class="mtile" data-id="${esc(m.id)}" title="${esc(m.name)} · ${(m.size / 1024).toFixed(0)} KB"><div class="pic"${m.thumb ? ` style="background-image:url(${m.thumb})"` : ''}>${m.thumb ? '' : m.err ? '?' : '…'}</div><span>${esc(baseOf(m.name))}</span></button>`).join('');
     status(list.length + ' model' + (list.length === 1 ? '' : 's'));
   }
   async function refresh() { all = await modelIndex(); draw(); }
@@ -3267,7 +3282,7 @@ function cardPanel(kind) {
 const CELL_OF = { deck: 'laydown', trunk: 'lockbox' };
 const cardIsOpen = kind => cellOn(CELL_OF[kind]);
 function cardClose(kind) { cellShow(CELL_OF[kind], false); }
-function cardOpen(kind) { cardPanel(kind); cellShow(CELL_OF[kind], true); trunkUI(); }
+function cardOpen(kind) { cardPanel(kind); cellShow(CELL_OF[kind], true); }
 let cardShow = null; // which lines the card being drawn shows: the drawing panel's own choice
 function cardViewSync(P, pf) {
   const L = P.querySelector('.clist'); L.classList.toggle('list', pf.view === 'list'); L.style.setProperty('--ts', pf.size + 'px');
@@ -3282,8 +3297,7 @@ function trunkUI() {
     const term = (P.querySelector('.cfind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
     const part = isL => LIB.map((c, i) => hit(c.name) && (c.type === 'light') === isL ? deckCard(c, i) : '').join(''), cnt = isL => LIB.filter(c => hit(c.name) && (c.type === 'light') === isL).length, built = part(false), lit = part(true);
     L.innerHTML = (built ? `<div class="dhead">Built in · ${cnt(false)}</div>` + built : '') + (lit ? `<div class="dhead">Lights · ${cnt(true)}</div>` + lit : '') + folders.map(f => { const ms = deckModels.filter(m => m.folder === f && hit(m.name)); return ms.length ? `<div class="dhead">${esc(f)} · ${ms.length}</div>` + ms.map(deckModelCard).join('') : ''; }).join('') || '<p class="note" style="grid-column:1/-1">No card matches.</p>';
-    if (!deckIO && 'IntersectionObserver' in window) deckIO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { deckIO.unobserve(e.target); deckQ.push(e.target); deckPump(); } }, { root: null, rootMargin: '80px' });
-    L.querySelectorAll('[data-mi]').forEach(t => { if (!deckPics.has('m:' + t.dataset.mi)) { if (deckIO) deckIO.observe(t); else { deckQ.push(t); deckPump(); } } }); }
+  }
   if (cardIsOpen('trunk')) { const P = cardP.trunk, L = cardViewSync(P, trPref), o = sel(), n = o ? members(o).length : 0;
     L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => { let pic = trunkPics.get(t); if (pic === undefined) { try { pic = bpThumb(t.items); } catch (e) { console.warn(e); pic = ''; } trunkPics.set(t, pic); } return trTile(t, i, pic); }).join('')
       : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Lockbox button, or select something and press Store">Empty</p>';
@@ -3292,21 +3306,11 @@ function trunkUI() {
 }
 function trunkOpen(mark) { trunkMark = Number.isInteger(mark) ? mark : -1; cardOpen('trunk'); }
 const trunkPics = new WeakMap(); // pictures of what is stored, kept out of the saved layout
-const deckPics = new Map(), deckDims = new Map(); let deckModels = [], deckIO = null, deckBusy = false; const deckQ = [];
+const deckPics = new Map(); let deckModels = []; // pictures of the built-in kinds, made the first time Laydown shows them
 async function deckRefresh() { try { deckModels = await modelIndex(); } catch (e) { deckModels = []; } if (cardIsOpen('deck')) trunkUI(); if (state.sel?.kind === 'object' && !INS.contains(document.activeElement)) renderInspector(); }
-async function deckPump() { // blueprint pictures for model cards, a few at a time, only for cards that are on screen
-  if (deckBusy) return; deckBusy = true;
-  while (deckQ.length) { const t = deckQ.shift(), id = t.dataset.mi; if (!t.isConnected || deckPics.has('m:' + id)) continue;
-    try { const tpl = await ensureModel(id), dm = modelInches(tpl, id); deckDims.set(id, dm); const pic = bpThumb([{ type: 'model', id: 'deckm', name: baseOf(id), src: id, x: 0, y: 0, z: 0, rot: 0, ...dm }]); deckPics.set('m:' + id, pic);
-      if (t.isConnected) { const pc = t.querySelector('.pic'); pc.style.backgroundImage = `url(${pic})`; pc.textContent = ''; const inf = t.querySelector('.inf.sz'); if (inf) inf.textContent = `${fmt(dm.w)} × ${fmt(dm.d)} × ${fmt(dm.h)}`; } }
-    catch (e) { deckPics.set('m:' + id, ''); if (t.isConnected) { t.querySelector('.pic').textContent = '?'; t.title = String(e && e.message || e); } }
-    await new Promise(r => setTimeout(r, 0)); }
-  deckBusy = false;
-}
-function deckModelCard(m) { const sh = cardShow || dkPref.show, pic = deckPics.get('m:' + m.id) || m.thumb || '', dm = deckDims.get(m.id), lines = [];
+function deckModelCard(m) { const sh = cardShow || dkPref.show, pic = m.pic || '', dm = m.w ? m : null, lines = [];
   if (sh.size) lines.push(`<span class="inf sz">${dm ? esc(`${fmt(dm.w)} × ${fmt(dm.d)} × ${fmt(dm.h)}`) : ''}</span>`); if (sh.type) lines.push('<span class="inf">3D model</span>'); if (sh.source) lines.push(`<span class="inf">${esc(m.folder)}</span>`);
-  return `<button class="mtile" draggable="true" data-mi="${esc(m.id)}" title="${esc(m.name)} · click to add it at the centre of the view, or drag it into the room"><div class="pic"${pic ? ` style="background-image:url(${pic})"` : ''}>${pic ? '' : '…'}<i class="ph ph-cube ico"></i></div><div class="tx">${sh.name ? `<span>${esc(baseOf(m.name))}</span>` : ''}${lines.join('')}</div></button>`; }
-function deckOpen() { cardOpen('deck'); deckRefresh(); }
+  return `<button class="mtile" draggable="true" data-mi="${esc(m.id)}" title="${esc(m.name)} · click to add it at the centre of the view, or drag it into the room"><div class="pic"${pic ? ` style="background-image:url(${pic})"` : ''}>${pic ? '' : m.err ? '?' : '…'}<i class="ph ph-cube ico"></i></div><div class="tx">${sh.name ? `<span>${esc(baseOf(m.name))}</span>` : ''}${lines.join('')}</div></button>`; }
 const deckCard = (L, i) => { let pic = deckPics.get(i); if (pic === undefined) { try { const o = { ...L, id: 'deck' + i, x: 0, y: 0, z: 0, rot: 0 }; delete o.icon; pic = bpThumb([o]); } catch (e) { pic = ''; } deckPics.set(i, pic); } return trTile({ name: L.name, items: [L] }, i, pic, true); };
 let trunkMark = -1;
 const TR_INFO = [['name', 'Name'], ['size', 'Size'], ['type', 'Type'], ['count', 'Pieces'], ['price', 'Price'], ['source', 'Source']];
@@ -4942,7 +4946,8 @@ function shackPanel() {
 // and dropping a loose cell back on the panel docks it there. The panel itself undocks from the end of the bar and docks to whichever edge it is dropped on.
 const CELLS = [['shack', 'Shack', 'ph-hard-hat', 'bShack'], ['staging', 'Staging', 'ph-tree-structure', 'bStaging'], ['laydown', 'Laydown', 'ph-cards', 'bDeck'], ['lockbox', 'Lockbox', 'ph-lock-key', 'bTrunk'], ['site', 'Site', 'ph-map-trifold', 'bSite'], ['details', 'Details', 'ph-info', 'bDetails']];
 function cellOn(name) { const c = document.getElementById('cell-' + name); return !!c && !c.hidden; }
-function cellShow(name, on) { const c = document.getElementById('cell-' + name); if (!c) return; c.hidden = !on; ui.cells[name].on = on; uiSave(); document.getElementById(CELLS.find(x => x[0] === name)[3])?.classList.toggle('on', on); if (on && c.classList.contains('float')) cellFront(c); }
+function cellShow(name, on) { const c = document.getElementById('cell-' + name); if (!c) return; c.hidden = !on; ui.cells[name].on = on; uiSave(); document.getElementById(CELLS.find(x => x[0] === name)[3])?.classList.toggle('on', on); if (on && c.classList.contains('float')) cellFront(c);
+  if (on && name === 'laydown') deckRefresh(); else if (on && name === 'lockbox') trunkUI(); } // a card list is drawn when its cell is shown, whichever button showed it
 const dockOrder = () => { const o = (ui.cellOrder || []).filter(n => CELLS.some(c => c[0] === n)); for (const [n] of CELLS) if (!o.includes(n)) o.push(n); return o; };
 function dockLayout() { // the icons and the docked cells, in order
   const dock = document.getElementById('dock'), bar = dock.querySelector('.dkbar'), end = bar.querySelector('.dkend');
@@ -5197,8 +5202,6 @@ function initBar() {
   { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
 
   // the buttons
-  const bDeck = mk('bDeck', 'ph-cards');
-  bDeck.addEventListener('click', e => { e.stopPropagation(); if (cardIsOpen('deck')) { cardClose('deck'); trunkUI(); } else deckOpen(); });
   // the dock: Shack, Staging, Laydown and Lockbox as cells in the right-hand panel; the Laydown and Lockbox icons are the Deck and Trunk buttons
   { const treeSec = q('#tree') && q('#tree').closest('.sec'), siteEl = html('<div id="site"></div>');
     siteEl.addEventListener('change', e => { if (e.target.dataset.site === 'knobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); renderInspector(); } });
