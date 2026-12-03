@@ -1,3 +1,4 @@
 node_modules/
 dist/
 *.m00v
+__pycache__/
