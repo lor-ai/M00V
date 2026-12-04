@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  
+  <rect x="0" y="0" width="1024" height="1024" rx="110" ry="110" fill="#13386C" />
+
+  
+  <g stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.88">
+    
+    <line x1="512" y1="45" x2="512" y2="975" stroke-width="4" stroke-dasharray="14 14" />
+    <line x1="75" y1="485" x2="945" y2="485" stroke-width="4" stroke-dasharray="14 14" />
+
+    
+    <line x1="888" y1="185" x2="888" y2="800" stroke-width="5" />
+    <line x1="858" y1="188" x2="918" y2="180" stroke-width="5" />
+    <line x1="858" y1="805" x2="918" y2="797" stroke-width="5" />
+    
+    <polyline points="866,225 888,185 908,225" stroke-width="5" />
+    
+    <polyline points="866,755 888,800 908,755" stroke-width="5" />
+
+    
+    <line x1="140" y1="865" x2="195" y2="810" stroke-width="4" />
+    <line x1="180" y1="870" x2="235" y2="815" stroke-width="4" />
+    <line x1="220" y1="875" x2="275" y2="820" stroke-width="4" />
+
+    
+    <line x1="205" y1="85" x2="335" y2="245" stroke-width="3.5" />
+    <line x1="825" y1="95" x2="695" y2="245" stroke-width="3.5" />
+    <line x1="95" y1="395" x2="185" y2="412" stroke-width="4" />
+    <line x1="845" y1="415" x2="925" y2="435" stroke-width="4" />
+
+    
+    <path d="M 335 220 A 260 280 0 0 1 685 220" stroke-width="3.5" stroke-dasharray="12 12" />
+    <path d="M 370 865 A 250 180 0 0 0 650 865" stroke-width="3.5" stroke-dasharray="12 12" />
+  </g>
+
+  
+  <g stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    
+    <path d="M 310 260 C 235 225, 205 155, 195 75" stroke-width="20" />
+    <path d="M 710 260 C 785 225, 815 160, 830 85" stroke-width="20" />
+
+    
+    <path d="M 225 368 C 145 330, 80 340, 52 392 C 78 448, 145 462, 222 440" stroke-width="20" />
+    <path d="M 795 372 C 875 340, 942 355, 972 418 C 940 472, 875 482, 795 452" stroke-width="20" />
+
+    
+    <path d="M 512 225
+             C 485 165, 390 175, 365 245
+             C 305 242, 255 295, 272 342
+             C 215 358, 195 425, 232 465
+             C 185 505, 195 595, 252 625
+             C 235 695, 285 775, 355 795
+             C 390 855, 475 865, 512 835" stroke-width="22" />
+
+    
+    <path d="M 512 225
+             C 538 165, 635 175, 660 245
+             C 720 242, 770 295, 752 342
+             C 810 358, 830 425, 792 465
+             C 840 505, 830 595, 772 625
+             C 790 695, 740 775, 670 795
+             C 635 855, 550 865, 512 835" stroke-width="22" />
+
+    
+    <line x1="512" y1="225" x2="512" y2="575" stroke-width="20" />
+
+    
+    <path d="M 455 215 C 435 275, 475 305, 440 345" stroke-width="16" />
+    <path d="M 355 265 C 345 315, 405 310, 420 355" stroke-width="16" />
+    <path d="M 285 335 C 335 320, 385 355, 375 415" stroke-width="16" />
+    <path d="M 315 395 C 325 465, 415 475, 465 435" stroke-width="18" />
+    <path d="M 395 462 C 390 505, 355 535, 315 535" stroke-width="18" />
+    <path d="M 245 485 C 285 495, 295 545, 265 585" stroke-width="16" />
+    <path d="M 512 485 C 465 485, 445 525, 465 565" stroke-width="16" />
+    <path d="M 265 620 C 315 615, 335 665, 305 715" stroke-width="16" />
+
+    
+    <path d="M 512 335 C 545 325, 565 295, 560 255" stroke-width="16" />
+    <path d="M 655 255 C 625 285, 625 325, 665 335" stroke-width="16" />
+    <path d="M 735 335 C 675 320, 625 360, 635 420" stroke-width="16" />
+    <path d="M 705 395 C 695 465, 605 475, 555 435" stroke-width="18" />
+    <path d="M 625 462 C 630 505, 665 535, 705 535" stroke-width="18" />
+    <path d="M 775 485 C 735 495, 725 545, 755 585" stroke-width="16" />
+    <path d="M 512 495 C 555 495, 575 535, 555 570" stroke-width="16" />
+    <path d="M 755 620 C 705 615, 685 665, 715 715" stroke-width="16" />
+
+    
+    <ellipse cx="512" cy="698" rx="198" ry="122" fill="#13386C" stroke-width="22" />
+    
+    <polyline points="402,742 414,642 512,712 610,642 622,742" stroke-width="24" />
+    
+    <path d="M 442 785 Q 512 812 582 785" stroke-width="14" />
+  </g>
+</svg>

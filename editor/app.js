@@ -3649,14 +3649,91 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.classList.remove(
 $('#bSave').addEventListener('click', () => {
   const n = $('#saveName').value.trim() || 'Layout ' + new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const s = saves(); s[n] = serialize(); localStorage.setItem(LS_SAVES, JSON.stringify(s)); $('#saveName').value = ''; renderSaves(); toast('Saved “' + n + '”');
+  tabsSync();
 });
 $('#saveName').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('#bSave').click(); });
 $('#saves').addEventListener('click', e => {
   const l = e.target.closest('[data-load]')?.dataset.load, d = e.target.closest('[data-delsave]')?.dataset.delsave;
-  if (l) { applyLayout(saves()[l], 'Loaded “' + l + '”'); dlg.classList.remove('open'); }
-  if (d) { const s = saves(); delete s[d]; localStorage.setItem(LS_SAVES, JSON.stringify(s)); renderSaves(); }
+  if (l) { applyLayout(saves()[l], 'Loaded “' + l + '”'); dlg.classList.remove('open'); tabsActivate(l); }
+  if (d) { const s = saves(); delete s[d]; localStorage.setItem(LS_SAVES, JSON.stringify(s)); renderSaves(); tabsSync(); }
 });
-$('#bReset').addEventListener('click', () => { applyLayout({ objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, shellMats: clone(DEFAULT_SHELL_MATS) }, 'Reset to the measured layout'); dlg.classList.remove('open'); });
+$('#bReset').addEventListener('click', () => { applyLayout({ objects: clone(DEFAULT_OBJECTS), measures: [], hidden: {}, shellMats: clone(DEFAULT_SHELL_MATS) }, 'Reset to the measured layout'); dlg.classList.remove('open'); tabsActivate(null); });
+$('#bNew').addEventListener('click', () => { applyLayout({ objects: [], measures: [], hidden: {}, shellMats: {} }, 'New blank layout'); dlg.classList.remove('open'); tabsActivate(null); });
+
+// ---------- save / load to disk (File System Access API with fallback) ----------
+let diskHandle = null;
+$('#bSaveDisk').addEventListener('click', async () => {
+  const json = JSON.stringify(serialize(true), null, 1);
+  if (window.showSaveFilePicker) {
+    try {
+      diskHandle = await showSaveFilePicker({ suggestedName: 'M00V-layout.json', types: [{ description: 'Layout JSON', accept: { 'application/json': ['.json'] } }] });
+      const w = await diskHandle.createWritable(); await w.write(json); await w.close();
+      toast('Saved to ' + diskHandle.name);
+    } catch (e) { if (e.name !== 'AbortError') toast('Save failed: ' + e.message); }
+  } else {
+    dl(new Blob([json], { type: 'application/json' }), 'M00V-layout.json');
+    toast('Downloaded layout file');
+  }
+});
+$('#bLoadDisk').addEventListener('click', async () => {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await showOpenFilePicker({ types: [{ description: 'Layout JSON', accept: { 'application/json': ['.json'] } }] });
+      const file = await handle.getFile(); const d = JSON.parse(await file.text());
+      diskHandle = handle;
+      applyLayout(d, 'Loaded ' + file.name); dlg.classList.remove('open');
+    } catch (e) { if (e.name !== 'AbortError') toast('Load failed: ' + e.message); }
+  } else {
+    const f = document.createElement('input'); f.type = 'file'; f.accept = '.json';
+    f.onchange = async () => { if (!f.files[0]) return; const d = JSON.parse(await f.files[0].text()); applyLayout(d, 'Loaded ' + f.files[0].name); dlg.classList.remove('open'); };
+    f.click();
+  }
+});
+// Ctrl+Shift+S: quick re-save to last disk location
+window.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (diskHandle) {
+      (async () => { try { const w = await diskHandle.createWritable(); await w.write(JSON.stringify(serialize(true), null, 1)); await w.close(); toast('Saved to ' + diskHandle.name); } catch (e) { toast('Save failed: ' + e.message); } })();
+    } else { $('#bSaveDisk').click(); }
+  }
+});
+
+// ---------- MYND: graph viewer (button added to toolbar rebuild below) ----------
+let myndWin = null;
+
+// ---------- layout tabs: quick switch between saved layouts in the canvas ----------
+{
+  const bar = document.createElement('div'); bar.id = 'layoutTabs';
+  bar.style.cssText = 'position:absolute;bottom:0;left:0;right:0;display:flex;gap:1px;padding:0 4px;background:color-mix(in srgb,var(--color-bg) 85%,transparent);backdrop-filter:blur(6px);z-index:5;overflow-x:auto;font-size:12px;min-height:0;';
+  const wrap = $('#stagewrap'); if (wrap) wrap.appendChild(bar);
+  let activeTab = null;
+
+  window.tabsSync = function tabsSync() {
+    const s = saves(), names = Object.keys(s).sort((a, b) => (s[b].savedAt || '').localeCompare(s[a].savedAt || ''));
+    bar.innerHTML = '';
+    if (names.length < 1) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    const unsaved = document.createElement('button'); unsaved.className = 'ltab' + (activeTab === null ? ' on' : '');
+    unsaved.textContent = 'Current'; unsaved.dataset.tab = '';
+    unsaved.addEventListener('click', () => { tabsActivate(null); });
+    bar.appendChild(unsaved);
+    for (const n of names) {
+      const b = document.createElement('button'); b.className = 'ltab' + (activeTab === n ? ' on' : '');
+      b.textContent = n; b.dataset.tab = n;
+      b.addEventListener('click', () => {
+        const layout = saves()[n]; if (layout) { applyLayout(layout, 'Tab: ' + n); tabsActivate(n); }
+      });
+      bar.appendChild(b);
+    }
+  };
+  window.tabsActivate = function tabsActivate(name) {
+    activeTab = name;
+    bar.querySelectorAll('.ltab').forEach(b => b.classList.toggle('on', (b.dataset.tab || null) === (name || null)));
+  };
+  // init after first paint
+  setTimeout(tabsSync, 200);
+}
 
 // keyboard
 window.addEventListener('keydown', e => {
@@ -5219,7 +5296,9 @@ function initBar() {
   const fixedPop = pop('fixedPop', 'Fixed', [html('<div class="pgrid" style="grid-template-columns:1fr 1fr">' + [[-1, -1, 'Back left'], [1, -1, 'Back right'], [-1, 1, 'Front left'], [1, 1, 'Front right']].map(([x, z, n]) => `<button class="btn btn-secondary" data-cx="${x}" data-cz="${z}">${n}</button>`).join('') + '</div>')]);
   fixedPop.addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; isoDir = [+b.dataset.cx * 22, 17, +b.dataset.cz * 22]; setView('iso'); });
   const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
-  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), q('#bUndo'), q('#bRedo'), bRefresh];
+  const bMynd = mk('bMynd', 'ph-brain'); bMynd.title = 'MYND: tool & representation graph';
+  bMynd.addEventListener('click', () => { if (myndWin && !myndWin.closed) { myndWin.focus(); return; } myndWin = window.open('M00V_DECK/M00V_DECK_VIEW.html', 'mynd', 'width=1100,height=700,menubar=no,toolbar=no'); });
+  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), bMynd, q('#bSketch'), q('#bUndo'), q('#bRedo'), bRefresh];
   const tool = [sel_, caret(sel_, opens(selPop), 'Select'), q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, caret(bDraw, opens(drawPop), 'Draw'), cur, caret(cur, opens(hangPop), 'Hang'), q('#bHook'), q('#bHookOpt'), bFixtures, caret(bFixtures, opens(fixPop), 'Fixtures'), bScout, caret(bScout, opens(scoutPop), 'Scout'), bSurvey, scanPop && caret(bSurvey, opens(scanPop), 'Survey')];
   const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, caret(bFixed, opens(fixedPop), 'Fixed'), bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut'), bStyle, caret(bStyle, opens(stylePop), 'Style'), bSun, caret(bSun, opens(sunPop), 'Sun'), q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }

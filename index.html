@@ -148,7 +148,13 @@
       <div class="saves" id="saves"></div>
       <p class="note">Layouts save in this browser. Use Export → Layout file to keep a copy or move it to another machine; Import file loads it back.</p>
     </div>
+    <div style="display:flex;gap:6px;border-top:1px solid color-mix(in srgb,var(--color-text) 10%,transparent);padding-top:10px">
+      <button class="btn btn-secondary" id="bSaveDisk"><i class="ph ph-hard-drives"></i>Save to disk</button>
+      <button class="btn btn-secondary" id="bLoadDisk"><i class="ph ph-folder-open"></i>Load from disk</button>
+      <span class="note" style="flex:1;align-self:center;text-align:right">Ctrl+Shift+S re-saves to last file</span>
+    </div>
     <div class="dialog-actions">
+      <button class="btn btn-secondary" id="bNew"><i class="ph ph-file-plus"></i>New blank</button>
       <button class="btn btn-secondary" id="bReset">Reset to measured layout</button>
       <span class="spacer" style="flex:1"></span>
       <button class="btn btn-secondary" id="bClose">Close</button>

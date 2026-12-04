@@ -1,70 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" role="img" aria-label="M00V-MYND sigil: the M00V cow but its head is a brain — same horns, ears, eyes, muzzle, all sitting on a wrinkled brain shape instead of a smooth head.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" role="img" aria-label="M00V-MYND sigil: a brain icon with cow horns, ears, slashed-zero eyes, and an M-nose muzzle.">
   <rect width="140" height="140" rx="16" fill="#1a1040"/>
   <g transform="translate(10 10)" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
-  <!-- V: the horns, same as original -->
-  <g stroke-width="3.4">
-    <path d="M24 8 Q25 25 43 32"/>
-    <path d="M97 12 Q93 26 78 31.5"/>
-    <path d="M24 8 Q33 18 43 32 M97 12 Q89 20 78 31.5" stroke-width="1.2" opacity="0.7"/>
-  </g>
-  <!-- ears: same as original -->
-  <g stroke-width="2.6">
-    <path d="M27 44 Q10 36 6 47 Q12 58 28 53"/>
-    <path d="M93 43 Q108 40 114 52 Q104 62 92 53"/>
-    <path d="M12 47 Q18 48 24 49 M99 49 Q104 50 108 52" stroke-width="1.1" opacity="0.7"/>
-  </g>
-  <!-- head: a BRAIN shape instead of a smooth oval — same overall silhouette but the outline is sulci and gyri -->
+
+  <!-- BRAIN: a proper top-down brain shape with lobed outline and sulci, centered -->
+  <!-- outer shape: two hemispheres with bumpy gyri lobes -->
   <path stroke-width="3" d="
-    M44 31
-    Q52 26 60 27 Q68 26 77 31
-    Q85 36 90 42
-    Q94 40 93 48
-    Q96 52 92 56
-    Q95 60 93 64
-    Q96 70 91 74
-    Q94 78 88 82
-    Q84 104 61 107
-    Q37 106 32 84
-    Q27 78 26 72
-    Q23 67 27 62
-    Q24 57 27 54
-    Q24 49 28 44
-    Q26 38 33 34
-    Q38 30 44 31
+    M60 18
+    Q52 16 46 20
+    Q38 18 33 26
+    Q26 24 25 34
+    Q20 36 22 44
+    Q18 50 22 56
+    Q18 62 22 68
+    Q18 76 24 80
+    Q26 88 34 92
+    Q42 100 52 98
+    Q56 100 60 96
   "/>
-  <!-- brain folds / sulci inside the head — the wrinkles that make it read as a brain -->
-  <g stroke-width="1.6" opacity="0.45">
-    <!-- central fissure (longitudinal) -->
-    <path d="M60 30 Q58 42 61 52 Q63 60 60 68"/>
-    <!-- left hemisphere folds -->
-    <path d="M34 42 Q40 48 36 56"/>
-    <path d="M30 60 Q38 58 42 64 Q44 70 38 76"/>
-    <path d="M42 36 Q48 44 44 50"/>
-    <!-- right hemisphere folds -->
-    <path d="M86 42 Q80 48 84 56"/>
-    <path d="M90 60 Q82 58 78 64 Q76 70 82 76"/>
-    <path d="M78 36 Q72 44 76 50"/>
-    <!-- a few shorter secondary folds -->
-    <path d="M46 60 Q52 56 56 60"/>
-    <path d="M64 60 Q68 56 74 60"/>
-    <path d="M36 84 Q44 78 52 82"/>
-    <path d="M68 82 Q76 78 84 84"/>
+  <path stroke-width="3" d="
+    M60 18
+    Q68 16 74 20
+    Q82 18 87 26
+    Q94 24 95 34
+    Q100 36 98 44
+    Q102 50 98 56
+    Q102 62 98 68
+    Q102 76 96 80
+    Q94 88 86 92
+    Q78 100 68 98
+    Q64 100 60 96
+  "/>
+  <!-- central fissure -->
+  <path stroke-width="2.2" d="M60 18 L60 96"/>
+
+  <!-- sulci: left hemisphere -->
+  <g stroke-width="2" opacity="0.7">
+    <path d="M46 28 Q38 34 36 42"/>
+    <path d="M32 38 Q28 46 30 54"/>
+    <path d="M44 50 Q36 56 34 64"/>
+    <path d="M28 66 Q30 74 36 80"/>
+    <path d="M44 72 Q38 80 42 88"/>
   </g>
-  <!-- patch over one eye, hatched — same as original -->
-  <g class="extra" stroke-width="1" opacity="0.65">
-    <path d="M66 36 Q80 32 89 44 Q92 58 82 66 Q70 68 66 57 Q62 46 66 36"/>
-    <path d="M70 39 L67 47 M76 37 L69 55 M82 39 L72 63 M87 44 L78 65 M90 52 L84 64"/>
+  <!-- sulci: right hemisphere -->
+  <g stroke-width="2" opacity="0.7">
+    <path d="M74 28 Q82 34 84 42"/>
+    <path d="M88 38 Q92 46 90 54"/>
+    <path d="M76 50 Q84 56 86 64"/>
+    <path d="M92 66 Q90 74 84 80"/>
+    <path d="M76 72 Q82 80 78 88"/>
   </g>
-  <!-- 00: the eyes, slashed zeros — same as original -->
-  <g stroke-width="3">
-    <ellipse cx="46" cy="55" rx="6.6" ry="9" transform="rotate(-6 46 55)"/>
-    <ellipse cx="76" cy="53" rx="7.2" ry="9.6" transform="rotate(5 76 53)"/>
-    <path d="M42 63 L50.5 46.5 M72.5 61.5 L80.5 44" stroke-width="2"/>
+
+  <!-- COW FEATURES grafted on -->
+
+  <!-- V: horns sprouting from the top of the brain -->
+  <g stroke-width="3.4">
+    <path d="M18 4 Q22 18 40 22"/>
+    <path d="M102 8 Q96 20 80 22"/>
+    <path d="M18 4 Q28 14 40 22 M102 8 Q94 16 80 22" stroke-width="1.2" opacity="0.7"/>
   </g>
-  <!-- muzzle, with the M for a nose — same as original -->
-  <path stroke-width="2.4" d="M38 80 Q42 70 61 70 Q80 70 84 80 Q88 98 61 100 Q35 99 38 80"/>
-  <path stroke-width="3.4" d="M47 90 L48.5 77 L60.5 86 L73 76.5 L75 90"/>
-  <!-- a small grin under it -->
-  <path stroke-width="2" d="M52 94.5 Q61 99 71 94"/>
-</g>
+
+  <!-- ears: hanging off the sides of the brain -->
+  <g stroke-width="2.6">
+    <path d="M24 38 Q8 30 4 42 Q10 54 24 48"/>
+    <path d="M96 38 Q112 32 116 46 Q108 58 96 48"/>
+    <path d="M10 42 Q16 44 22 44 M102 44 Q106 46 110 48" stroke-width="1.1" opacity="0.7"/>
+  </g>
+
+  <!-- 00: slashed-zero eyes sitting on the brain -->
+  <g stroke-width="2.8">
+    <ellipse cx="44" cy="52" rx="6" ry="8" transform="rotate(-6 44 52)"/>
+    <ellipse cx="76" cy="52" rx="6.5" ry="8.5" transform="rotate(5 76 52)"/>
+    <path d="M40 59 L48.5 44 M73 59 L80 43.5" stroke-width="1.8"/>
+  </g>
+
+  <!-- muzzle + M nose hanging below the brain -->
+  <path stroke-width="2.4" d="M38 86 Q42 78 60 78 Q78 78 82 86 Q86 100 60 103 Q34 101 38 86"/>
+  <path stroke-width="3.2" d="M46 94 L47.5 82 L60 90 L72 81.5 L74 94"/>
+  <!-- grin -->
+  <path stroke-width="2" d="M51 98 Q60 102 70 97.5"/>
+
+  </g>
 </svg>
