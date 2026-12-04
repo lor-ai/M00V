@@ -2214,6 +2214,7 @@ function renderInspector(live) {
     const dims = `<div class="kv c3">${num('x', 'X', o.x)}${num('y', 'Y', o.y)}${num('z', o.type === 'curtain' ? 'Hem height' : 'Elevation', o.z)}</div>
       <div class="kv c3">${num('w', o.type === 'water_heater' ? 'Diameter' : 'Width', o.w)}${o.type === 'water_heater' ? '<div></div>' : num('d', 'Depth', o.d)}${num('h', 'Height', o.h)}</div>
       <div class="kv c3">${num('rot', 'Rotation °', o.rot, 1)}<div class="field"><label>Turn</label><div class="btnrow" style="margin:0;flex-wrap:nowrap"><button class="btn btn-secondary" data-a="rotL" title="Shift R"><i class="ph ph-arrow-counter-clockwise"></i>90°</button><button class="btn btn-secondary" data-a="rotR" title="R"><i class="ph ph-arrow-clockwise"></i>90°</button></div></div><div></div></div>
+      <div class="kv c3"><div class="field"><label>Grid step</label><div style="display:flex;align-items:center;gap:4px"><button class="tb icon${state.snap ? ' on' : ''}" data-a="snapToggle" title="${state.snap ? 'Disable snapping' : 'Enable snapping'}" style="flex-shrink:0;width:26px;height:26px"><i class="ph ph-magnet"></i></button><select class="input" data-k="snapVal" style="font-size:11px">${[[0,'Off'],[0.25,'¼″'],[0.5,'½″'],[1,'1″'],[3,'3″'],[6,'6″'],[12,"1′"]].map(([v,t])=>`<option value="${v}"${state.snap==v?' selected':''}>${t}</option>`).join('')}</select></div></div><div class="field"><label>Rot step</label><select class="input" data-k="angVal" style="font-size:11px">${[[0,'Free'],[5,'5°'],[15,'15°'],[45,'45°'],[90,'90°']].map(([v,t])=>`<option value="${v}"${state.ang==v?' selected':''}>${t}</option>`).join('')}</select></div><div></div></div>
       <dl class="readout"><dt>Footprint</dt><dd>${fmt(f.maxX - f.minX)} × ${fmt(f.maxY - f.minY)}</dd></dl>`;
     const ctl = `${o.type === 'light' ? `<label class="chk"><input type="checkbox" data-k="lon"${o.lon !== false ? ' checked' : ''}>On</label><div class="kv c2"><div class="field"><label>Colour</label><input class="input" type="color" data-k="lcolor" value="${o.lcolor || '#ffffff'}"></div><div class="field"><label>Strength</label><input type="range" data-k="lk" min="0" max="4" step="0.05" value="${o.lk ?? 1}"></div></div>${o.kind === 'spot' ? `<div class="field"><label>Cone °</label><input type="range" data-k="cone" min="5" max="85" step="1" value="${o.cone || 40}"></div>` : ''}` : ''}${tiersF ? `<div class="kv c3">${tiersF}<div></div><div></div></div>` : ''}
       ${o.type === 'hood_island' ? `<div class="kv c3">${num('frameH', 'Hood frame H', o.frameH ?? 30)}${num('frameD', 'Hood frame D', o.frameD ?? 17.5)}<div class="field"><label>Counter H</label><div class="input" style="opacity:.7">${fmt(o.h - Math.min(o.frameH ?? 30, o.h - 6))}</div></div></div>` : ''}
@@ -2261,7 +2262,9 @@ function renderInspector(live) {
         ${o.z > 0 ? '<button class="btn btn-secondary" data-a="floor"><i class="ph ph-arrow-line-down"></i>Drop to floor</button>' : ''}
         <button class="btn btn-secondary" data-a="wall" title="Slide backwards until it meets a wall or object"><i class="ph ph-arrow-line-up"></i>Back to wall</button>
         ${o.group ? '<button class="btn btn-secondary" data-a="ungroup"><i class="ph ph-link-break"></i>Ungroup all</button>' : ''}</div></div>
-      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${typeName}</div>${sub('Dimensions', dims)}${ctl.trim() ? sub('Controls', ctl) : ''}${sub('Swap', swap)}</div>`
+      <div class="sec"><div class="sec-h"><i class="ph ph-ruler"></i>Dimensions</div>${dims}</div>
+      <div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type]}"></i>${typeName}</div>${ctl.trim() ? ctl : ''}</div>
+      ${swap.trim() ? `<div class="sec"><div class="sec-h"><i class="ph ph-swap"></i>Swap</div>${swap}</div>` : ''}`
       + hookPanel() + matPanel(o).replace('</div>', `</div><div class="field"><label for="i_color">Base color</label><input class="input" type="color" id="i_color" data-k="color" value="${o.color || defaultColor(o.type) || '#c9c5bc'}"></div>
       <div class="btnrow"><button class="btn btn-secondary" data-a="matcopy" title="Copy material settings"><i class="ph ph-copy"></i>Copy</button><button class="btn btn-secondary" data-a="matpaste" title="Paste material"><i class="ph ph-clipboard-text"></i>Paste</button><button class="btn btn-secondary" data-a="matreset" title="Reset to default"><i class="ph ph-arrow-counter-clockwise"></i>Reset</button></div>`) + detailPanel();
   } else if (S.kind === 'shell' || S.kind === 'fixture') {
@@ -2390,6 +2393,8 @@ const defaultColor = t => ({ fridge: '#b4b8bd', shelf: '#17181b', water_heater: 
 INS.addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
   const S = state.sel, v = e.target.type === 'number' ? parseFloat(e.target.value) : e.target.value;
+  if (k === 'snapVal') { state.snap = +e.target.value; if (state.snap) state._lastSnap = state.snap; const s = $('#snapStep'); if (s) s.value = e.target.value; renderInspector(); return; }
+  if (k === 'angVal') { state.ang = +e.target.value; const s = $('#angStep'); if (s) s.value = e.target.value; renderInspector(); return; }
   if (k === 'hideKnobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); return; }
   if (k === 'swapDeck') return;
   if (k.startsWith('hp_kind_')) { hp.kinds[k.slice(8)] = e.target.checked; return; }
@@ -2470,6 +2475,7 @@ INS.addEventListener('click', e => {
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
   if (toolAct(a)) return;
   const o = sel();
+  if (a === 'snapToggle') { if (state.snap) { state._lastSnap = state.snap; state.snap = 0; } else { state.snap = state._lastSnap || 1; } const s = $('#snapStep'); if (s) s.value = state.snap; renderInspector(); return; }
   if (a === 'rotL' || a === 'rotR') rotateSel(a === 'rotR' ? 90 : -90);
   else if (a === 'dup') duplicate();
   else if (a === 'rmNote') { if (o && o._notes) { const ni = +e.target.closest('[data-ni]').dataset.ni; o._notes.splice(ni, 1); commit(); renderInspector(); } }
@@ -3531,8 +3537,8 @@ $('#lightSeg').addEventListener('change', e => applyLight(e.target.value));
 }
 $('#unitSeg').addEventListener('change', e => { state.units = e.target.value; renderAll(); updCut(); });
 $('#expo').addEventListener('input', e => R.toneMappingExposure = +e.target.value);
-$('#snapStep').addEventListener('change', e => state.snap = +e.target.value);
-$('#angStep').addEventListener('change', e => state.ang = +e.target.value);
+$('#snapStep').addEventListener('change', e => { state.snap = +e.target.value; if (state.snap) state._lastSnap = state.snap; renderInspector(); });
+$('#angStep').addEventListener('change', e => { state.ang = +e.target.value; renderInspector(); });
 $('#gridWalls').addEventListener('change', e => state.gridWalls = e.target.checked);
 $('#clearDims').addEventListener('change', e => state.clearDims = e.target.checked);
 function updCut() { // each cut keeps one side of a plane: below a height, or to one side across (X) or along (Y) the room; Flip keeps the other side
@@ -5133,8 +5139,12 @@ function initBar() {
       else if (b.dataset.th === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(theme, null, 2)], { type: 'application/json' })); a.download = 'm00v-theme.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
       else { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json';
         f.onchange = async () => { try { const t = JSON.parse(await f.files[0].text()); if (!t || typeof t !== 'object' || Array.isArray(t)) throw 0; theme = t; save(); draw(); toast('Theme loaded'); } catch (er) { toast('That file is not a theme'); } }; f.click(); } });
-    brand.style.cursor = 'pointer'; brand.title = 'M00V: Matter 0ut 0f View (those are zeros). Click for the theme.';
-    brand.addEventListener('click', e => { e.stopPropagation(); if (themePop.style.display === 'none') draw(); uiPopToggle(themePop, brand); });
+    brand.style.cursor = 'pointer';
+    const brandSigil = brand.querySelector('.sigil');
+    if (brandSigil) { brandSigil.title = 'Open MYND viewer'; brandSigil.style.cursor = 'pointer';
+      brandSigil.addEventListener('click', e => { e.stopPropagation(); if (myndWin && !myndWin.closed) { myndWin.focus(); return; } myndWin = window.open('http://127.0.0.1:5181', 'mynd', 'width=1100,height=700,menubar=no,toolbar=no'); }); }
+    brand.title = 'Click the name for the theme, the cow for MYND';
+    brand.addEventListener('click', e => { if (e.target.closest('.sigil')) return; e.stopPropagation(); if (themePop.style.display === 'none') draw(); uiPopToggle(themePop, brand); });
   }
 
   // the option panels, filled with the controls that already exist
@@ -5296,9 +5306,7 @@ function initBar() {
   const fixedPop = pop('fixedPop', 'Fixed', [html('<div class="pgrid" style="grid-template-columns:1fr 1fr">' + [[-1, -1, 'Back left'], [1, -1, 'Back right'], [-1, 1, 'Front left'], [1, 1, 'Front right']].map(([x, z, n]) => `<button class="btn btn-secondary" data-cx="${x}" data-cz="${z}">${n}</button>`).join('') + '</div>')]);
   fixedPop.addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (!b) return; isoDir = [+b.dataset.cx * 22, 17, +b.dataset.cz * 22]; setView('iso'); });
   const bRefresh = mk('bRefresh', 'ph-arrow-clockwise'); bRefresh.addEventListener('click', () => location.reload());
-  const bMynd = mk('bMynd', 'ph-brain'); bMynd.title = 'MYND: tool & representation graph';
-  bMynd.addEventListener('click', () => { if (myndWin && !myndWin.closed) { myndWin.focus(); return; } myndWin = window.open('http://127.0.0.1:5181', 'mynd', 'width=1100,height=700,menubar=no,toolbar=no'); });
-  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), bMynd, q('#bSketch'), q('#bUndo'), q('#bRedo'), bRefresh];
+  const act = [q('#bLayouts'), q('#bExport') && q('#bExport').closest('.menu'), q('#bSketch'), q('#bUndo'), q('#bRedo'), bRefresh];
   const tool = [sel_, caret(sel_, opens(selPop), 'Select'), q('#bHud'), caret(q('#bHud'), hudFlip, 'Peek'), meas, caret(meas, opens(measPop), 'Measure'), q('#tSnap'), caret(q('#tSnap'), opens(snapPop), 'Snap'), bDraw, caret(bDraw, opens(drawPop), 'Draw'), cur, caret(cur, opens(hangPop), 'Hang'), q('#bHook'), q('#bHookOpt'), bFixtures, caret(bFixtures, opens(fixPop), 'Fixtures'), bScout, caret(bScout, opens(scoutPop), 'Scout'), bSurvey, scanPop && caret(bSurvey, opens(scanPop), 'Survey')];
   const look = [free, caret(free, opens(freePop), 'Camera'), q('#tFrame'), caret(q('#tFrame'), opens(focusPop), 'Focus'), bFixed, caret(bFixed, opens(fixedPop), 'Fixed'), bFlat, caret(bFlat, opens(flatPop), 'Flat'), bHide, caret(bHide, opens(hidePop), 'Hide'), q('#tCut'), caret(q('#tCut'), opens(cutPop), 'Cut'), bStyle, caret(bStyle, opens(stylePop), 'Style'), bSun, caret(bSun, opens(sunPop), 'Sun'), q('#tRay'), caret(q('#tRay'), opens(rayPop), 'Ray')];
   if (q('#bHookOpt')) { q('#bHookOpt').classList.add('cv'); q('#bHookOpt').dataset.nm = 'Hookup options'; q('#bHookOpt').removeAttribute('title'); }

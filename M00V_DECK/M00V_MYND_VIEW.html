@@ -7,32 +7,115 @@
 <link rel="stylesheet" href="/M00V_DESIGN-SYSTEM/M00V_DS_NOCTURNE.css">
 <link rel="stylesheet" href="/vendor/phosphor/style.css">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; }
-  body { display: grid; grid-template-columns: 310px minmax(0,1fr); grid-template-rows: 42px minmax(0,1fr) 26px;
-         grid-template-areas: "top top" "side stage" "status status"; font-size: 12px; line-height: 1.5; }
+  /* ===== M00V-MYND theme variables (matches M00V's ui.css) ===== */
+  :root {
+    --ui-chrome-bg: var(--color-surface); --ui-panel-bg: var(--color-surface); --ui-gutter-bg: var(--color-bg);
+    --ui-ctl-bg: color-mix(in srgb, var(--color-bg) 55%, var(--color-surface)); --ui-edge: var(--color-neutral-800);
+    --ui-ctl-edge: var(--color-divider); --ui-muted: color-mix(in srgb, var(--color-text) 58%, transparent);
+    --ui-radius: 6px; --ui-cell-radius: 8px; --ui-panel-radius: 12px; --ui-ctl-h: 28px; --ui-ctl-h-sm: 22px;
+    --ui-btn-px: 9px; --ui-fs: 12.5px; --ui-fs-sm: 11.5px; --ui-fs-xs: 10.5px; --ui-fs-label: 11px;
+    --ui-gap: 6px; --ui-gap-sm: 4px; --ui-gap-lg: 10px; --ui-pad: 12px; --ui-cell-gap: 4px;
+    --color-border: var(--ui-edge); --accent-soft: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  }
 
-  #top { grid-area: top; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);
-         background: var(--color-surface); border-bottom: 1px solid var(--color-neutral-800); z-index: 3; }
-  .brand { display: flex; align-items: center; gap: 8px; margin-right: auto; }
-  .brand img { width: 24px; height: 24px; border-radius: 4px; }
+  /* ===== Frame: grid with resizable edges (from M00V) ===== */
+  :root { --rw: 310px; --th: 42px; --rz: 1; --tz: 1; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { display: grid; grid-template-columns: var(--rw) minmax(0,1fr); grid-template-rows: var(--th) minmax(0,1fr) 26px;
+         grid-template-areas: "top top" "side stage" "status status"; font-size: 12px; line-height: 1.5; }
+  body.foldR { --rw: 16px !important; } body.foldT { --th: 10px !important; }
+
+  /* top bar */
+  #top { grid-area: top; display: block !important; padding: 0 !important; overflow: hidden;
+         background: var(--ui-chrome-bg); border-bottom: 1px solid var(--ui-edge); z-index: 3; }
+  #top > .zm { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);
+               height: calc((var(--th) - 1px) / var(--tz)); zoom: var(--tz); overflow-x: auto; overflow-y: hidden; }
+  body.foldT #top > .zm { display: none; } body.foldT #top { cursor: pointer; overflow: hidden; }
+  .brand { display: flex; align-items: center; gap: 8px; margin-right: var(--space-4); white-space: nowrap; cursor: pointer; }
+  .brand .sigil { flex: none; width: 30px; height: 30px; }
   .brand b { font-weight: 500; font-size: 15px; letter-spacing: -0.01em; }
-  .brand span { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
-  .z0 { position: relative; display: inline-block; }
+  .brand .mynd { font-size: 13px; writing-mode: vertical-lr; transform: rotate(180deg); line-height: 1; letter-spacing: .04em; }
+  .z0 { position: relative; display: inline-block; font-size: inherit; }
   .z0::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0.09em; min-width: 1px; height: 0.86em; background: currentColor; border-radius: 1px; transform: translate(-50%, -50%) rotate(24deg); }
-  .tb { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px;
+  .spacer { flex: 1; }
+  .sep { width: 1px; height: 20px; background: var(--color-neutral-800); margin: 0 var(--space-2); }
+  .tb { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: var(--radius-md, 8px);
         border: 1px solid transparent; background: transparent; color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
   .tb i { font-size: 16px; }
   .tb:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+  .tb:active { background: color-mix(in srgb, var(--color-text) 14%, transparent); }
   .tb.on { color: var(--color-accent-300); border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+  .tb:disabled { opacity: .45; cursor: not-allowed; }
   .tb.icon { width: 30px; padding: 0; justify-content: center; }
-  .sep { width: 1px; height: 20px; background: var(--color-neutral-800); margin: 0 var(--space-2); }
 
-  #side { grid-area: side; overflow-y: auto; background: var(--color-bg); border-right: 1px solid var(--color-neutral-800);
-          padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
-  .sec-h { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 58%, transparent); margin: 12px 0 4px; }
+  /* side panel (left) */
+  #side { grid-area: side; min-height: 0; overflow-y: auto; background: var(--ui-gutter-bg); display: flex; flex-direction: column; }
+  #side > .zm { zoom: var(--rz); display: flex; flex-direction: column; }
+  body.foldR #side > .zm { display: none; } body.foldR #side { cursor: pointer; overflow: hidden; }
+  body.rfloat #side { position: fixed; z-index: 20; border: 1px solid var(--ui-edge); border-radius: var(--ui-panel-radius);
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: hidden; }
+  body.rfloat { grid-template-columns: 0 minmax(0,1fr); }
+  #dockHint { display: none; position: fixed; top: 0; bottom: 0; width: 70px; z-index: 19; background: color-mix(in srgb, var(--color-accent) 18%, transparent); pointer-events: none; }
+
+  /* dock bar + cells (from M00V) */
+  #dock { display: flex; flex-direction: column; gap: var(--ui-cell-gap); padding: var(--ui-cell-gap); }
+  #dock .dkbar { position: sticky; top: 0; z-index: 3; display: flex; gap: 2px; padding: 5px 8px;
+                 background: var(--ui-chrome-bg); border: 1px solid var(--ui-edge); border-radius: var(--ui-cell-radius); }
+  #dock .dkbar .tb { width: 30px; padding: 0; justify-content: center; cursor: pointer; }
+  #dock .dkbar .tb.dragging { opacity: .5; } #dock .dkend { flex: 1; }
+  .cell { display: flex; flex-direction: column; background: var(--ui-chrome-bg); border: 1px solid var(--ui-edge); border-radius: var(--ui-cell-radius); }
+  .cell[hidden] { display: none !important; }
+  .cell .cellh { display: flex; align-items: center; gap: 6px; padding: 9px var(--ui-pad) 4px;
+                 font-size: var(--ui-fs-xs); letter-spacing: .09em; text-transform: uppercase; color: var(--ui-muted); cursor: grab; user-select: none; }
+  .cell .cellh .hbtn { border: 0; background: none; color: inherit; padding: 2px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .cell .cellh .hbtn:hover { background: color-mix(in srgb, var(--color-text) 9%, transparent); }
+  .cell .cb { display: flex; flex-direction: column; overflow: auto; padding: 2px var(--ui-pad) 8px; box-sizing: border-box; }
+  .cell .cgrip { height: 7px; flex: none; cursor: row-resize; }
+  .cell .cgrip:hover, .cell .cgrip.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+  .cell.float { position: fixed; z-index: 35; background: var(--ui-chrome-bg); border: 1px solid var(--ui-edge); border-radius: var(--ui-panel-radius);
+                box-shadow: 0 10px 30px rgba(0,0,0,.45); resize: both; overflow: hidden; min-width: 220px; min-height: 120px; }
+  .cell.float .cb { height: auto !important; flex: 1; min-height: 0; } .cell.float .cgrip { display: none; }
+
+  /* edge handles (from M00V) */
+  .uih { position: fixed; z-index: 16; } .uih:hover, .uih.drag { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+  #hR { top: var(--th); bottom: 26px; left: calc(var(--rw) - 4px); width: 8px; cursor: col-resize; }
+  #hT { left: 0; right: 0; top: calc(var(--th) - 4px); height: 8px; cursor: row-resize; }
+  .uih button { position: absolute; display: grid; place-items: center; border: 1px solid var(--ui-edge); background: var(--ui-chrome-bg);
+                color: var(--color-text); border-radius: 6px; padding: 0; cursor: pointer; opacity: .55; font-size: 11px; }
+  .uih button:hover { opacity: 1; }
+  #hR button { width: 14px; height: 30px; top: 50%; right: -3px; transform: translateY(-50%); }
+  #hT button { width: 30px; height: 14px; left: 50%; top: -3px; transform: translateX(-50%); }
+
+  /* theme popup (from M00V) */
+  .tpop { position: fixed; z-index: 30; width: 320px; max-width: 92vw; max-height: 78vh; overflow: auto; padding: 10px 2px 6px;
+          border-radius: var(--ui-panel-radius); background: var(--ui-panel-bg); border: 1px solid var(--ui-edge); color: inherit; font-size: 12px; resize: both; min-width: 200px; min-height: 80px; }
+  .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 var(--ui-pad) 6px; cursor: move; user-select: none; }
+  .tpop .tph b { flex: 1; } .tpop .pbody { padding: 2px var(--ui-pad) 10px; display: flex; flex-direction: column; gap: var(--ui-gap-lg); }
+  .hbtn { all: unset; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; color: color-mix(in srgb, var(--color-text) 70%, transparent); }
+  .hbtn:hover { background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: var(--color-accent-300); }
+  #thRows { display: grid; gap: var(--ui-gap-sm); }
+  #thRows .thr { display: grid; grid-template-columns: minmax(0, 1fr) 132px 22px; gap: var(--ui-gap); align-items: center; font-size: var(--ui-fs-sm); }
+  #thRows .thr > span { opacity: .75; } #thRows .thr.set > span { opacity: 1; color: var(--color-accent-300); }
+  #thRows .thc { display: grid; grid-template-columns: minmax(0, 1fr) 24px; gap: 6px; align-items: center; }
+  #thRows .thc .mono { font-size: var(--ui-fs-xs); opacity: .7; text-align: right; }
+  #thRows input[type=color] { width: 100%; height: 22px; min-height: 0; -webkit-appearance: none; appearance: none; padding: 2px; border: 1px solid color-mix(in srgb, var(--color-text) 16%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--color-bg) 70%, black); cursor: pointer; }
+  #thRows input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } #thRows input[type=color]::-webkit-color-swatch { border: none; border-radius: 4px; }
+  #thRows input[type=range] { width: 100%; accent-color: var(--color-accent); }
+  #thRows .hbtn:disabled { opacity: .25; cursor: default; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px var(--ui-btn-px); min-height: var(--ui-ctl-h-sm); font: inherit; font-size: var(--ui-fs);
+         border-radius: var(--ui-radius); cursor: pointer; white-space: nowrap; border: 1px solid var(--ui-ctl-edge); background: transparent; color: var(--color-text); }
+  .btn:hover { border-color: color-mix(in srgb, var(--color-accent) 60%, transparent); }
+  .btnrow { display: flex; flex-wrap: wrap; gap: var(--ui-gap-sm); }
+  .field > label { font-size: var(--ui-fs-label); margin-bottom: 3px; display: block; }
+  select.input { -webkit-appearance: none; appearance: none; min-height: var(--ui-ctl-h); padding: 0 22px 0 8px; font: inherit; cursor: pointer;
+                 background: var(--ui-ctl-bg); color: var(--color-text); border: 1px solid var(--ui-ctl-edge); border-radius: var(--ui-radius); }
+
+  /* content styles (kept) */
+  .sec-h { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--ui-muted); margin: 12px 0 4px; }
   .sec-h:first-child { margin-top: 0; }
-  .types i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 0; }
-  .types span { margin-right: 8px; white-space: nowrap; font-size: 11px; }
+  .types { display: flex; flex-wrap: wrap; gap: 2px 0; }
+  .types i { font-size: 13px; margin: 0 3px 0 0; vertical-align: -1px; }
+  .types span { margin-right: 8px; white-space: nowrap; font-size: 11px; cursor: pointer; }
   .counts { color: color-mix(in srgb, var(--color-text) 55%, transparent); margin-bottom: 4px; font-size: 11px; }
   #nav { margin: 0 0 4px; }
   #nav .crumb { cursor: pointer; color: color-mix(in srgb, var(--color-text) 58%, transparent); font-size: 12px; }
@@ -54,6 +137,7 @@
   .score.mid { background: color-mix(in srgb, #e0af68 20%, transparent); color: #e0af68; }
   .score.low { background: color-mix(in srgb, #f7768e 20%, transparent); color: #f7768e; }
 
+  /* stage */
   #views { grid-area: stage; display: flex; position: relative; }
   .view { flex: 1; position: relative; min-width: 0; overflow: hidden; }
   .view + .view { border-left: 1px solid var(--color-neutral-800); }
@@ -64,8 +148,9 @@
                  font-size: 10.5px; letter-spacing: 2px; color: var(--color-neutral-500); text-transform: uppercase; }
   .view .title b { color: var(--color-text); }
 
+  /* status */
   #status { grid-area: status; display: flex; align-items: center; gap: var(--space-6); padding: 0 var(--space-4); font-size: 11px;
-            background: var(--color-surface); border-top: 1px solid var(--color-neutral-800); color: var(--color-neutral-400); white-space: nowrap; overflow: hidden; }
+            background: var(--ui-chrome-bg); border-top: 1px solid var(--ui-edge); color: var(--color-neutral-400); white-space: nowrap; overflow: hidden; }
   #sDeck { color: var(--color-accent-300); }
 
   #error { position: fixed; left: 8px; right: 8px; bottom: 34px; padding: 8px 12px; z-index: 20; border-radius: 8px;
@@ -77,27 +162,33 @@
 </head>
 <body>
 
-<header id="top">
-  <div class="brand">
-    <img src="/assets/m00v-mynd-sigil-003.svg" alt="">
+<header id="top"><div class="zm">
+  <div class="brand" id="brandBtn" title="M00V MYND · click for theme">
+    <img class="sigil" src="/assets/m00v-mynd-sigil-003-white.svg" alt="">
     <b>M<span class="z0">0</span><span class="z0">0</span>V</b>
-    <span>MYND</span>
+    <span class="mynd">MYND</span>
   </div>
   <div class="sep"></div>
-  <button class="tb" id="bLoad" title="Load a different deck (.jsonl)"><i class="ph ph-folder-open"></i></button>
-  <button class="tb" id="bDownload" title="Download current deck"><i class="ph ph-download-simple"></i></button>
+  <button class="tb icon" id="bLoad" title="Load a different deck (.jsonl)"><i class="ph ph-folder-open"></i></button>
+  <button class="tb icon" id="bDownload" title="Download current deck"><i class="ph ph-download-simple"></i></button>
   <div class="sep"></div>
   <button class="tb icon" id="bFit" title="Fit graph to view"><i class="ph ph-frame-corners"></i></button>
-</header>
+  <span class="spacer"></span>
+</div></header>
 
-<aside id="side">
-  <div id="nav"></div>
-  <div class="sec-h">Type</div>
-  <div class="types" id="types"></div>
-  <div id="levels"></div>
-  <div class="sec-h">Entry</div>
-  <div id="entry"></div>
-</aside>
+<aside id="side"><div class="zm">
+  <div id="dock"></div>
+</div></aside>
+
+<!-- content containers adopted into cells by JS -->
+<div id="nav" hidden></div>
+<div id="types" class="types" hidden></div>
+<div id="levels" hidden></div>
+<div id="entry" hidden></div>
+
+<!-- edge handles (from M00V) -->
+<div class="uih" id="hR" title="Drag: resize and scale · Shift-drag: resize only · double-click: reset"><button title="Fold or unfold the panel"><i class="ph ph-caret-left"></i></button></div>
+<div class="uih" id="hT" title="Drag: resize and scale · Shift-drag: resize only · double-click: reset"><button title="Fold or unfold the top bar"><i class="ph ph-caret-up"></i></button></div>
 
 <div id="views">
   <div class="view" id="viewA"><div class="title"></div><div class="g"></div><canvas></canvas></div>
@@ -133,8 +224,9 @@ var path = [{id: null, name: 'root'}];
 var seats = {};
 function seatKey(level) { return level == null ? ' root' : level; }
 
+var TYPE_ICON = {root: 'ph-house', source: 'ph-camera', process: 'ph-gear', thing: 'ph-cube', state: 'ph-flag', ACX: 'ph-lightning', missing: 'ph-warning'};
 for (var k in COLOR) {
-  var s = el('span'), i = el('i'); i.style.background = COLOR[k]; s.append(i, WORD[k] || k); $('types').append(s);
+  var s = el('span'), i = document.createElement('i'); i.className = 'ph ' + (TYPE_ICON[k] || 'ph-circle'); i.style.color = COLOR[k]; s.append(i, WORD[k] || k); $('types').append(s);
 }
 
 fetch('/deck/info', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
@@ -390,6 +482,289 @@ function frame() {
 addEventListener('resize', function () { A.size(); B.size(); try { A.G.controls().handleResize(); } catch(e) {} try { B.G.controls().handleResize(); } catch(e) {} });
 layout(); frame();
 setInterval(function () { A.pull(); B.pull(); }, 2000);
+
+// ===== Frame: edge handles, fold, zoom (from M00V app.js initFrame) =====
+var UI_KEY = 'mynd:ui';
+var UI_DEF = { rw: 310, th: 42, rz: 1, tz: 1, fR: false, fT: false, cells: {}, cellOrder: [] };
+var ui = Object.assign({}, UI_DEF);
+try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch (e) {}
+var uiSave = function () { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) {} };
+
+function uiApply() {
+  var st = document.documentElement.style;
+  st.setProperty('--rw', ui.rw + 'px'); st.setProperty('--th', ui.th + 'px');
+  st.setProperty('--rz', ui.rz); st.setProperty('--tz', ui.tz);
+  document.body.classList.toggle('foldR', ui.fR); document.body.classList.toggle('foldT', ui.fT);
+  document.querySelector('#hR button i').className = 'ph ' + (ui.fR ? 'ph-caret-right' : 'ph-caret-left');
+  document.querySelector('#hT button i').className = 'ph ' + (ui.fT ? 'ph-caret-down' : 'ph-caret-up');
+  A.size(); B.size();
+}
+
+// edge drag: resize + scale, shift-drag = resize only, dblclick = reset
+var edges = { hR: ['rw', 'rz', 'fR', 1, 0, 190, 680], hT: ['th', 'tz', 'fT', 0, 1, 26, 96] };
+for (var eid in edges) (function (id, cfg) {
+  var sz = cfg[0], zk = cfg[1], fk = cfg[2], sx = cfg[3], sy = cfg[4], min = cfg[5], max = cfg[6];
+  var hel = document.getElementById(id);
+  hel.querySelector('button').addEventListener('click', function (e) { e.stopPropagation(); ui[fk] = !ui[fk]; uiApply(); uiSave(); });
+  hel.addEventListener('dblclick', function (e) { if (e.target.closest('button')) return; ui[sz] = UI_DEF[sz]; ui[zk] = 1; ui[fk] = false; uiApply(); uiSave(); });
+  hel.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('button') || e.button !== 0) return; e.preventDefault();
+    if (ui[fk]) { ui[fk] = false; uiApply(); }
+    var d0 = { x: e.clientX, y: e.clientY, s: ui[sz], z: ui[zk], keep: e.shiftKey }; hel.classList.add('drag'); hel.setPointerCapture(e.pointerId);
+    var mv = function (ev) {
+      var s = Math.round(Math.max(min, Math.min(max, d0.s + (ev.clientX - d0.x) * sx + (ev.clientY - d0.y) * sy)));
+      ui[sz] = s; if (!d0.keep && !ev.shiftKey) ui[zk] = +Math.max(0.55, Math.min(1.6, d0.z * s / d0.s)).toFixed(3); uiApply();
+    };
+    var up = function () { hel.classList.remove('drag'); hel.removeEventListener('pointermove', mv); hel.removeEventListener('pointerup', up); uiSave(); };
+    hel.addEventListener('pointermove', mv); hel.addEventListener('pointerup', up);
+  });
+})(eid, edges[eid]);
+
+// fold panels by clicking them when folded
+document.getElementById('side').addEventListener('click', function () { if (ui.fR) { ui.fR = false; uiApply(); uiSave(); } });
+document.getElementById('top').addEventListener('click', function () { if (ui.fT) { ui.fT = false; uiApply(); uiSave(); } });
+
+uiApply();
+
+// ===== Cells: dock bar with reorderable, undockable sections (from M00V app.js initDock) =====
+var CELLS = [['nav', 'Navigate', 'ph-compass', 'bNav'], ['types', 'Types', 'ph-circles-three', 'bTypes'], ['levels', 'Levels', 'ph-stack', 'bLevels'], ['entry', 'Entry', 'ph-info', 'bEntry']];
+
+ui.cells = ui.cells || {};
+for (var ci = 0; ci < CELLS.length; ci++) ui.cells[CELLS[ci][0]] = Object.assign({ on: true, h: CELLS[ci][0] === 'entry' ? 300 : 180 }, ui.cells[CELLS[ci][0]]);
+
+var dock = document.getElementById('dock');
+var dkbar = document.createElement('div'); dkbar.className = 'dkbar'; dock.appendChild(dkbar);
+dkbar.insertAdjacentHTML('beforeend', '<span class="dkend"></span><button class="tb icon" id="bSide" title="Undock the panel"><i class="ph ph-sidebar-simple"></i></button>');
+
+var cellZ = 35;
+function cellFront(c) { c.style.zIndex = ++cellZ; }
+function cellOn(name) { var c = document.getElementById('cell-' + name); return !!c && !c.hidden; }
+function cellShow(name, on) {
+  var c = document.getElementById('cell-' + name); if (!c) return;
+  c.hidden = !on; ui.cells[name].on = on; uiSave();
+  document.getElementById(CELLS.find(function (x) { return x[0] === name; })[3]).classList.toggle('on', on);
+  if (on && c.classList.contains('float')) cellFront(c);
+}
+
+var dockOrder = function () {
+  var o = (ui.cellOrder || []).filter(function (n) { return CELLS.some(function (c) { return c[0] === n; }); });
+  for (var i = 0; i < CELLS.length; i++) if (o.indexOf(CELLS[i][0]) < 0) o.push(CELLS[i][0]);
+  return o;
+};
+function dockLayout() {
+  var end = dkbar.querySelector('.dkend');
+  var order = dockOrder();
+  for (var i = 0; i < order.length; i++) {
+    var n = order[i]; dkbar.insertBefore(document.getElementById(CELLS.find(function (c) { return c[0] === n; })[3]), end);
+    var c = document.getElementById('cell-' + n); if (c && !c.classList.contains('float')) dock.appendChild(c);
+  }
+}
+
+function cellFloat(name, on, at) {
+  var c = document.getElementById('cell-' + name), u = ui.cells[name]; u.fl = on; c.classList.toggle('float', on);
+  c.querySelector('.cdock i').className = 'ph ' + (on ? 'ph-arrow-square-in' : 'ph-arrow-square-out');
+  if (on) {
+    var r = c.getBoundingClientRect(); u.f = at || u.f || { x: Math.max(8, r.left - 340), y: Math.max(56, r.top), w: Math.max(260, r.width), h: Math.min(innerHeight - 80, Math.max(220, r.height)) };
+    u.f.x = Math.max(0, Math.min(innerWidth - 120, u.f.x)); u.f.y = Math.max(0, Math.min(innerHeight - 120, u.f.y)); u.f.h = Math.min(u.f.h, innerHeight - u.f.y - 8);
+    Object.assign(c.style, { left: u.f.x + 'px', top: u.f.y + 'px', width: u.f.w + 'px', height: u.f.h + 'px' }); document.body.appendChild(c); cellFront(c);
+  } else { for (var k of ['left', 'top', 'width', 'height', 'zIndex']) c.style[k] = ''; dockLayout(); }
+  uiSave();
+}
+
+// content elements that go into each cell
+var cellBodies = {
+  nav: document.getElementById('nav') || document.createElement('div'),
+  types: document.getElementById('types') || document.createElement('div'),
+  levels: document.getElementById('levels') || document.createElement('div'),
+  entry: document.getElementById('entry') || document.createElement('div')
+};
+
+for (var ci2 = 0; ci2 < CELLS.length; ci2++) (function (name, label, icon, bid) {
+  var b = document.createElement('button'); b.className = 'tb icon'; b.id = bid; b.innerHTML = '<i class="ph ' + icon + '"></i>';
+  b.dataset.cell = name; b.addEventListener('click', function () { cellShow(name, !cellOn(name)); });
+  dkbar.appendChild(b);
+
+  var c = document.createElement('div'); c.className = 'cell'; c.id = 'cell-' + name; c.hidden = !ui.cells[name].on;
+  c.innerHTML = '<div class="cellh"><i class="ph ' + icon + '"></i><span class="cname">' + label + '</span><span class="spacer"></span><button class="hbtn cdock"><i class="ph ph-arrow-square-out"></i></button></div><div class="cb" style="height:' + ui.cells[name].h + 'px"></div><div class="cgrip"></div>';
+  var cb = c.querySelector('.cb'), g = c.querySelector('.cgrip');
+  if (cellBodies[name]) { cellBodies[name].hidden = false; cb.appendChild(cellBodies[name]); }
+  dock.appendChild(c); b.classList.toggle('on', !c.hidden);
+
+  c.querySelector('.cdock').addEventListener('click', function (e) { e.stopPropagation(); cellFloat(name, !c.classList.contains('float')); });
+
+  // grip: resize cell height
+  g.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return; e.preventDefault();
+    var y0 = e.clientY, h0 = parseFloat(cb.style.height); g.classList.add('drag'); g.setPointerCapture(e.pointerId);
+    var mv = function (ev) { cb.style.height = Math.round(Math.max(60, Math.min(1400, h0 + (ev.clientY - y0) / (ui.rz || 1)))) + 'px'; };
+    var up = function () { g.classList.remove('drag'); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); ui.cells[name].h = parseFloat(cb.style.height); uiSave(); };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);
+  });
+
+  // header drag: undock cell
+  c.querySelector('.cellh').addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || e.target.closest('button, input, select')) return;
+    var d0 = { x: e.clientX, y: e.clientY, live: false, dx: 0, dy: 0 };
+    if (c.classList.contains('float')) cellFront(c);
+    var mv = function (ev) {
+      if (!d0.live) { if (Math.hypot(ev.clientX - d0.x, ev.clientY - d0.y) < 6) return; d0.live = true;
+        if (!c.classList.contains('float')) { var r = c.getBoundingClientRect(); cellFloat(name, true, { x: r.left, y: r.top, w: Math.max(260, r.width), h: Math.min(innerHeight - 80, Math.max(220, r.height)) }); }
+        var r2 = c.getBoundingClientRect(); d0.dx = d0.x - r2.left; d0.dy = d0.y - r2.top; }
+      var u = ui.cells[name]; u.f.x = Math.max(0, Math.min(innerWidth - 80, ev.clientX - d0.dx)); u.f.y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - d0.dy));
+      c.style.left = u.f.x + 'px'; c.style.top = u.f.y + 'px';
+    };
+    var up = function (ev) {
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (!d0.live) return;
+      var rr = document.getElementById('side').getBoundingClientRect();
+      if (ev.clientX > rr.left && ev.clientX < rr.right && ev.clientY > rr.top && ev.clientY < rr.bottom) {
+        var o = dockOrder().filter(function (n) { return n !== name; });
+        var below = o.find(function (n) { var x = document.getElementById('cell-' + n); if (x.hidden || x.classList.contains('float')) return false; var r = x.getBoundingClientRect(); return r.top + r.height / 2 > ev.clientY; });
+        o.splice(below ? o.indexOf(below) : o.length, 0, name); ui.cellOrder = o; cellFloat(name, false); return;
+      }
+      uiSave();
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+
+  // resize observer for floating cells
+  new ResizeObserver(function () { if (!c.classList.contains('float') || c.hidden) return; var u = ui.cells[name]; if (!u.f) return; u.f.w = c.offsetWidth; u.f.h = c.offsetHeight; uiSave(); }).observe(c);
+})(CELLS[ci2][0], CELLS[ci2][1], CELLS[ci2][2], CELLS[ci2][3]);
+
+// dock bar icon reordering by drag
+var iconDrag = null;
+dkbar.addEventListener('pointerdown', function (e) { var b = e.target.closest('[data-cell]'); if (e.button !== 0 || !b) return; iconDrag = { b: b, x: e.clientX, live: false }; });
+addEventListener('pointermove', function (e) {
+  if (!iconDrag) return; if (!iconDrag.live && Math.abs(e.clientX - iconDrag.x) < 6) return; iconDrag.live = true; iconDrag.b.classList.add('dragging');
+  var o = dockOrder(), me = iconDrag.b.dataset.cell, btns = dkbar.querySelectorAll('[data-cell]');
+  var over = null; for (var i = 0; i < btns.length; i++) { var r = btns[i].getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right) { over = btns[i]; break; } }
+  if (over && over !== iconDrag.b) { o.splice(o.indexOf(me), 1); o.splice(o.indexOf(over.dataset.cell) + (over.getBoundingClientRect().left > iconDrag.b.getBoundingClientRect().left ? 1 : 0), 0, me); ui.cellOrder = o; dockLayout(); }
+});
+addEventListener('pointerup', function () { if (!iconDrag) return; var d = iconDrag; iconDrag = null; d.b.classList.remove('dragging'); if (d.live) uiSave(); });
+
+dockLayout();
+for (var ci3 = 0; ci3 < CELLS.length; ci3++) if (ui.cells[CELLS[ci3][0]].fl) cellFloat(CELLS[ci3][0], true);
+
+// ===== Sidebar dock/undock (from M00V) =====
+document.body.insertAdjacentHTML('beforeend', '<div id="dockHint"></div>');
+var sideEl = document.getElementById('side');
+function sidePlace() {
+  document.body.classList.toggle('rfloat', !!ui.rfl);
+  if (ui.rfl) { var f = ui.rf; Object.assign(sideEl.style, { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px' }); }
+  else { for (var k of ['left', 'top', 'width', 'height']) sideEl.style[k] = ''; }
+  document.getElementById('bSide').querySelector('i').className = 'ph ' + (ui.rfl ? 'ph-arrow-square-in' : 'ph-sidebar-simple');
+  document.getElementById('bSide').title = ui.rfl ? 'Dock the panel' : 'Undock the panel';
+}
+function sideFloat(on) {
+  if (on) { var r = sideEl.getBoundingClientRect(); ui.rf = ui.rf || { x: Math.max(8, r.left + 40), y: r.top + 20, w: r.width, h: Math.min(r.height - 40, innerHeight - 120) }; }
+  ui.rfl = on; sidePlace(); uiSave();
+}
+document.getElementById('bSide').addEventListener('click', function (e) { e.stopPropagation(); sideFloat(!ui.rfl); });
+var dockHint = document.getElementById('dockHint');
+function sideDrag(e) {
+  var d0 = { x: e.clientX, y: e.clientY, live: false };
+  var edge = function (x) { return x < 70 ? 'left' : x > innerWidth - 70 ? 'right' : ''; };
+  var mv = function (ev) {
+    if (!d0.live) { if (Math.hypot(ev.clientX - d0.x, ev.clientY - d0.y) < 6) return; d0.live = true;
+      if (!ui.rfl) { var r = sideEl.getBoundingClientRect(); ui.rf = { x: r.left, y: r.top, w: r.width, h: r.height }; sideFloat(true); }
+      d0.ox = d0.x - ui.rf.x; d0.oy = d0.y - ui.rf.y; }
+    ui.rf.x = ev.clientX - d0.ox; ui.rf.y = Math.max(0, ev.clientY - d0.oy); sidePlace();
+    var s = edge(ev.clientX); dockHint.style.display = s ? 'block' : 'none'; if (s) { dockHint.style.left = s === 'left' ? '0' : ''; dockHint.style.right = s === 'right' ? '0' : ''; }
+  };
+  var up = function (ev) { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); dockHint.style.display = 'none';
+    if (!d0.live) return; var s = edge(ev.clientX); if (s) { ui.rfl = false; sidePlace(); } uiSave(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+// drag the dock bar to undock the whole sidebar
+dkbar.addEventListener('pointerdown', function (e) {
+  if (e.target.closest('button, [data-cell]')) return; if (e.button !== 0) return; sideDrag(e);
+});
+if (ui.rfl) sidePlace();
+
+// ===== Theme: same system as M00V (brand click opens theme popup) =====
+var THEME_KEY = 'mynd:theme';
+var THEME_SCOPES = [['', 'Everywhere'], ['#top', 'Top bar'], ['#status', 'Status bar'], ['#dock .dkbar', 'Dock bar']];
+for (var ti = 0; ti < CELLS.length; ti++) THEME_SCOPES.push(['#cell-' + CELLS[ti][0], CELLS[ti][1]]);
+var THEME_VARS = [
+  ['--color-accent', 'Accent', 'color'], ['--color-text', 'Text', 'color'], ['--ui-chrome-bg', 'Chrome', 'color'], ['--ui-panel-bg', 'Popups', 'color'],
+  ['--ui-gutter-bg', 'Gutter', 'color'], ['--ui-ctl-bg', 'Wells', 'color'], ['--ui-edge', 'Edges', 'color'],
+  ['--ui-ctl-h', 'Control height', 'px', 20, 40, 1], ['--ui-radius', 'Control corners', 'px', 0, 14, 1], ['--ui-cell-radius', 'Cell corners', 'px', 0, 20, 1],
+  ['--ui-panel-radius', 'Popup corners', 'px', 0, 24, 1], ['--ui-gap', 'Row gap', 'px', 0, 16, 1], ['--ui-pad', 'Padding', 'px', 4, 24, 1], ['--ui-cell-gap', 'Cell gap', 'px', 0, 16, 1],
+];
+var mtheme = {}; try { mtheme = JSON.parse(localStorage.getItem(THEME_KEY) || '{}') || {}; } catch (e) {}
+function themeApply() {
+  var scopes = new Set(THEME_SCOPES.map(function (s) { return s[0]; })), vars = new Set(THEME_VARS.map(function (v) { return v[0]; })), plain = /^[#\w.\s%(),-]+$/;
+  var sty = document.getElementById('myndSkin'); if (!sty) { sty = document.createElement('style'); sty.id = 'myndSkin'; document.head.appendChild(sty); }
+  sty.textContent = Object.entries(mtheme).filter(function (e) { return scopes.has(e[0]) && e[1] && typeof e[1] === 'object'; }).map(function (e) {
+    var d = Object.entries(e[1]).filter(function (x) { return vars.has(x[0]) && plain.test(String(x[1])); }).map(function (x) { return x[0] + ': ' + x[1] + ';'; }).join(' ');
+    return d ? (e[0] || ':root') + ' { ' + d + ' }' : '';
+  }).join('\n');
+}
+themeApply();
+
+// build the popup
+var themePop = document.createElement('div'); themePop.id = 'themePop'; themePop.className = 'tpop'; themePop.style.display = 'none';
+themePop.innerHTML = '<div class="tph"><b>Theme</b><button class="hbtn tpx" title="Close"><i class="ph ph-x"></i></button></div><div class="pbody">' +
+  '<div class="field"><label>Applies to</label><select class="input" id="thScope">' + THEME_SCOPES.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') + '</select></div>' +
+  '<div class="field" id="thRows"></div>' +
+  '<div class="btnrow"><button class="btn" data-th="reset"><i class="ph ph-arrow-counter-clockwise"></i> Reset</button><button class="btn" data-th="export"><i class="ph ph-export"></i> Export</button><button class="btn" data-th="import"><i class="ph ph-upload-simple"></i> Import</button></div>' +
+  '</div>';
+document.body.appendChild(themePop);
+themePop.querySelector('.tpx').addEventListener('click', function () { themePop.style.display = 'none'; });
+
+// draggable popup header
+themePop.querySelector('.tph').addEventListener('pointerdown', function (e) {
+  if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault();
+  var r = themePop.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  var mv = function (ev) { themePop.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - ox)) + 'px'; themePop.style.top = Math.max(0, Math.min(innerHeight - 30, ev.clientY - oy)) + 'px'; };
+  var up = function () { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+
+var probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+function hex(v) { probe.style.color = ''; probe.style.color = v; var c = getComputedStyle(probe).color, f = c.startsWith('color(') ? 255 : 1;
+  return '#' + (c.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(function (x) { return Math.round(Math.min(255, +x * f)).toString(16).padStart(2, '0'); }).join(''); }
+function thScope() { return document.getElementById('thScope').value; }
+function thCur() { return mtheme[thScope()] || {}; }
+function thDraw() {
+  var target = (thScope() && document.querySelector(thScope())) || document.documentElement, cs = getComputedStyle(target), o = thCur(), rows = document.getElementById('thRows');
+  rows.innerHTML = THEME_VARS.map(function (tv) {
+    var k = tv[0], lab = tv[1], kind = tv[2], a = tv[3], b = tv[4], st = tv[5];
+    var v = cs.getPropertyValue(k).trim(), n = parseFloat(v) || 0, set = k in o;
+    var ctl = kind === 'color' ? '<input type="color" data-tv="' + k + '" value="' + hex(v) + '">' :
+      '<span class="thc"><input type="range" data-tv="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + n + '"><span class="mono">' + n + '</span></span>';
+    return '<div class="thr' + (set ? ' set' : '') + '"><span>' + lab + '</span>' + ctl + '<button class="hbtn" data-tr="' + k + '" title="Back to the default"' + (set ? '' : ' disabled') + '><i class="ph ph-arrow-counter-clockwise"></i></button></div>';
+  }).join('');
+}
+document.getElementById('thRows').addEventListener('input', function (e) {
+  var k = e.target.dataset.tv; if (!k) return;
+  var px = THEME_VARS.find(function (x) { return x[0] === k; })[2] === 'px';
+  (mtheme[thScope()] = mtheme[thScope()] || {})[k] = px ? e.target.value + 'px' : e.target.value;
+  if (px && e.target.nextElementSibling) e.target.nextElementSibling.textContent = e.target.value;
+  var r = e.target.closest('.thr'); r.classList.add('set'); r.querySelector('[data-tr]').disabled = false;
+  try { localStorage.setItem(THEME_KEY, JSON.stringify(mtheme)); } catch (e2) {} themeApply();
+});
+document.getElementById('thRows').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-tr]'); if (!b) return; delete thCur()[b.dataset.tr];
+  try { localStorage.setItem(THEME_KEY, JSON.stringify(mtheme)); } catch (e2) {} themeApply(); thDraw();
+});
+document.getElementById('thScope').addEventListener('change', thDraw);
+themePop.querySelector('.btnrow').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-th]'); if (!b) return;
+  if (b.dataset.th === 'reset') { delete mtheme[thScope()]; try { localStorage.setItem(THEME_KEY, JSON.stringify(mtheme)); } catch (e2) {} themeApply(); thDraw(); }
+  else if (b.dataset.th === 'export') { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(mtheme, null, 2)], { type: 'application/json' })); a.download = 'mynd-theme.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); }
+  else { var f = document.createElement('input'); f.type = 'file'; f.accept = '.json';
+    f.onchange = function () { try { var t = JSON.parse(f.files[0].text ? '' : '{}'); } catch (e3) {} var r = new FileReader(); r.onload = function () {
+      try { var t = JSON.parse(r.result); if (!t || typeof t !== 'object' || Array.isArray(t)) throw 0; mtheme = t; try { localStorage.setItem(THEME_KEY, JSON.stringify(mtheme)); } catch (e4) {} themeApply(); thDraw(); } catch (er) {} }; r.readAsText(f.files[0]); }; f.click(); }
+});
+
+// brand click opens/closes theme popup
+document.getElementById('brandBtn').addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (themePop.style.display !== 'none') { themePop.style.display = 'none'; return; }
+  thDraw(); themePop.style.display = '';
+  var r = document.getElementById('brandBtn').getBoundingClientRect();
+  themePop.style.top = (r.bottom + 8) + 'px'; themePop.style.left = Math.max(8, Math.min(window.innerWidth - 340, r.left - 8)) + 'px';
+});
 </script>
 </body>
 </html>
