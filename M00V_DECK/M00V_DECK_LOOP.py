@@ -396,6 +396,299 @@ def run(mynd: Path, file: Path, sylf: str, call=call_model, again: bool = False)
             "scores": f"{len(scored)} of {len(acxs)} scored, avg {round(sum(scored)/len(scored)) if scored else '-'}"}
 
 
+# ── step 5: find tools to simulate the flows ──────────────────────────────
+
+def tools_for(mynd: Path) -> dict:
+    """5. For each card/edge that lacks evidence, find catalog tools that could provide it.
+
+    Reads the catalog (tool and representation NTRYs + their ACXs) and matches
+    against cards that need more evidence. Returns {card_id: [tool_ids]}.
+    """
+    recs = load(mynd)
+
+    # catalog: tools with their takes/gives
+    catalog_tools = {i: r for i, r in recs.items() if r.get("kind") == "tool"}
+    # catalog: what each tool gives (from ACXs)
+    tool_gives: dict[str, list[str]] = {}
+    tool_takes: dict[str, list[str]] = {}
+    for r in recs.values():
+        if r["t"] != "ACX":
+            continue
+        aid = r["id"]
+        if ":gives:" in aid:
+            tool_id = aid.split(":gives:")[0].replace("acx:", "")
+            rep_id = aid.split(":gives:")[1]
+            tool_gives.setdefault(tool_id, []).append(rep_id)
+        elif ":takes:" in aid:
+            tool_id = aid.split(":takes:")[0].replace("acx:", "")
+            rep_id = aid.split(":takes:")[1]
+            tool_takes.setdefault(tool_id, []).append(rep_id)
+
+    # find cards (non-catalog NTRYs) and ACXs with evidence
+    data_acxs = [r for r in recs.values()
+                 if r["t"] == "ACX" and r.get("src") and ":gives:" not in r["id"] and ":takes:" not in r["id"]]
+
+    # which cards need more evidence?
+    needs = {}
+    for acx in data_acxs:
+        s = score(acx.get("evidence", []))
+        ev_kinds = {e["kind"] for e in acx.get("evidence", []) if e.get("kind") in EVIDENCE_WEIGHTS}
+        # needs evidence if: score is None (< 2 non-assessment), or score < 70
+        if s is None or s < 70:
+            for card_id in acx.get("to", []):
+                needs[card_id] = {"acx": acx["id"], "score": s, "has_kinds": ev_kinds}
+
+    # for each needy card, find tools that could produce relevant evidence
+    suggestions: dict[str, list[dict]] = {}
+    for card_id, info in needs.items():
+        card = recs.get(card_id, {})
+        # what representations does this card's data currently come from?
+        available_reps = set()
+        # infer from evidence kinds what representations exist
+        if "neural_reconstruction" in info["has_kinds"]:
+            available_reps.add("rep:pointcloud")
+        if "vision_model" in info["has_kinds"]:
+            available_reps.update(["rep:photos", "rep:2d-boxes"])
+        if "photogrammetry" in info["has_kinds"]:
+            available_reps.add("rep:pointcloud")
+        if not available_reps:
+            available_reps.add("rep:photos")  # always have photos
+
+        # find tools that take what we have and give something new
+        for tool_id, t in catalog_tools.items():
+            t_takes = set(tool_takes.get(tool_id, []))
+            t_gives = set(tool_gives.get(tool_id, []))
+            # tool is relevant if: it takes something we have, and its evidence kind
+            # is not already on this card
+            if t_takes & available_reps and t.get("evidence_kind") not in info["has_kinds"]:
+                suggestions.setdefault(card_id, []).append({
+                    "tool": tool_id, "name": t["name"],
+                    "would_add": t.get("evidence_kind"),
+                    "takes": list(t_takes & available_reps),
+                })
+
+    return {"needs_evidence": len(needs), "suggestions": suggestions}
+
+
+# ── step 6: score each edge ────────────────────────────────────────────────
+# (score() already exists above — step 6 is applying it across the graph)
+
+def score_all(mynd: Path) -> dict:
+    """6. Score every ACX in the MYND by evidence convergence."""
+    recs = load(mynd)
+    out = {}
+    for r in recs.values():
+        if r["t"] == "ACX" and r.get("evidence"):
+            s = score(r["evidence"])
+            out[r["id"]] = {"act": r.get("act"), "score": s,
+                            "evidence_count": len(r["evidence"]),
+                            "kinds": list({e["kind"] for e in r["evidence"] if e.get("kind")})}
+    scored = [v["score"] for v in out.values() if v["score"] is not None]
+    return {"edges": len(out), "scored": len(scored),
+            "avg": round(sum(scored) / len(scored)) if scored else None,
+            "details": out}
+
+
+# ── step 7: ask "what if" and record it as a connection ────────────────────
+
+def what_if(mynd: Path) -> list[dict]:
+    """7. Look at the current graph, find gaps, and generate questions.
+
+    Each question becomes an ACX with kind='what_if' — a hypothesis to be tested.
+    The question points from what we know to what we'd learn if we ran a tool or
+    acquired a new source.
+
+    Returns the questions generated.
+    """
+    recs = load(mynd)
+    suggestions = tools_for(mynd)["suggestions"]
+    questions: list[dict] = []
+
+    for card_id, tools in suggestions.items():
+        card = recs.get(card_id, {})
+        card_name = card.get("name") or card_id
+
+        for t in tools[:3]:  # cap at 3 suggestions per card
+            qid = f"acx:whatif:{card_id.replace(':', '-')}:{t['tool'].replace(':', '-')}"
+            if qid in recs:
+                continue  # already asked
+
+            q = {
+                "t": "ACX", "id": qid,
+                "act": f"what if we run {t['name']} on {card_name}?",
+                "from": [card_id], "to": [t["tool"]],
+                "sylf": recs.get(card_id, {}).get("sylf", "M00V"),
+                "evidence": [{
+                    "kind": "assessment", "agrees": True,
+                    "quote": f"would add {t['would_add']} evidence (currently missing)",
+                }],
+                "what_if": True,
+            }
+            put(mynd, q)
+            questions.append(q)
+
+    # also ask about cards with no geometry
+    for r in recs.values():
+        if r["t"] == "NTRY" and r.get("kind") in ("thing", "state") and not r.get("geometry"):
+            # does it look like a physical object?
+            name = (r.get("name") or "").lower()
+            if any(w in name for w in ("wall", "floor", "door", "window", "fridge", "oven",
+                                       "table", "chair", "shelf", "cabinet", "counter", "sink")):
+                qid = f"acx:whatif:needs-geometry:{r['id'].replace(':', '-')}"
+                if qid in recs:
+                    continue
+                q = {
+                    "t": "ACX", "id": qid,
+                    "act": f"what if we measured {r['name']}?",
+                    "from": [r["id"]], "to": ["tool:convergence"],
+                    "sylf": r.get("sylf", "M00V"),
+                    "evidence": [{
+                        "kind": "assessment", "agrees": True,
+                        "quote": f"{r['name']} has no geometry yet — needs reconstruction or measurement",
+                    }],
+                    "what_if": True,
+                }
+                put(mynd, q)
+                questions.append(q)
+
+    return questions
+
+
+# ── step 8: search for more sources ────────────────────────────────────────
+
+def next_actions(mynd: Path) -> list[dict]:
+    """8. Based on what-if questions and tool suggestions, produce a prioritized
+    list of concrete actions to take next.
+
+    Actions are ranked by: how much evidence they'd add × how many cards they'd help.
+    Each action is one of:
+      - run_tool: execute a catalog tool on existing data
+      - capture: request new photos/video from a specific angle or of a specific thing
+      - measure: ask the user to tape-measure a specific dimension
+      - identify: search for product specs for a detected object
+    """
+    recs = load(mynd)
+    suggestions = tools_for(mynd)["suggestions"]
+
+    actions: list[dict] = []
+
+    # 1. tools we could run on existing data
+    tool_counts: dict[str, int] = {}  # tool_id → number of cards it would help
+    for card_id, tools in suggestions.items():
+        for t in tools:
+            tool_counts[t["tool"]] = tool_counts.get(t["tool"], 0) + 1
+
+    for tool_id, count in sorted(tool_counts.items(), key=lambda x: -x[1]):
+        t = recs.get(tool_id, {})
+        actions.append({
+            "action": "run_tool",
+            "tool": tool_id,
+            "name": t.get("name", tool_id),
+            "helps_cards": count,
+            "would_add": t.get("evidence_kind"),
+            "priority": count * EVIDENCE_WEIGHTS.get(t.get("evidence_kind", "assessment"), 0.1),
+        })
+
+    # 2. cards with low scores that could benefit from re-capture
+    for r in recs.values():
+        if r["t"] == "ACX" and r.get("evidence"):
+            s = score(r["evidence"])
+            if s is not None and s < 50:
+                for card_id in r.get("to", []):
+                    card = recs.get(card_id, {})
+                    if card.get("kind") in ("thing", "state"):
+                        actions.append({
+                            "action": "capture",
+                            "target": card_id,
+                            "name": card.get("name", card_id),
+                            "current_score": s,
+                            "suggestion": f"photograph {card.get('name', 'this')} from a different angle",
+                            "priority": (100 - s) * 0.01 * EVIDENCE_WEIGHTS["source"],
+                        })
+
+    # 3. unidentified objects → product search
+    for r in recs.values():
+        if r["t"] == "NTRY" and r.get("kind") in ("thing",) and not r.get("product_id"):
+            name = (r.get("name") or "").lower()
+            if any(w in name for w in ("fridge", "refrigerator", "oven", "stove", "microwave",
+                                       "dishwasher", "washer", "dryer")):
+                actions.append({
+                    "action": "identify",
+                    "target": r["id"],
+                    "name": r.get("name", r["id"]),
+                    "suggestion": f"identify make/model of {r.get('name')} for manufacturer specs",
+                    "priority": EVIDENCE_WEIGHTS.get("manual_measurement", 2.0) * 0.5,
+                })
+
+    # 4. highest-uncertainty dimensions → tape measure
+    for r in recs.values():
+        if r["t"] == "ACX" and r.get("evidence"):
+            s = score(r["evidence"])
+            if s is not None and 30 < s < 70:
+                for card_id in r.get("to", []):
+                    card = recs.get(card_id, {})
+                    if card.get("geometry"):
+                        actions.append({
+                            "action": "measure",
+                            "target": card_id,
+                            "name": card.get("name", card_id),
+                            "current_score": s,
+                            "suggestion": f"tape-measure {card.get('name')} — one measurement would resolve the disagreement",
+                            "priority": EVIDENCE_WEIGHTS["manual_measurement"],
+                        })
+
+    actions.sort(key=lambda a: -a["priority"])
+    return actions
+
+
+# ── step 9: the full loop ──────────────────────────────────────────────────
+
+def loop_once(mynd: Path, file: Path | None = None, sylf: str = "M00V",
+              call=call_model, threshold: int = 70) -> dict:
+    """One full iteration of the BIOSYS loop adapted for spatial data.
+
+    1-4: Take source, read, split, flow (if file given)
+    5: Find tools for open edges
+    6: Score everything
+    7: Ask what-if
+    8: Prioritize next actions
+    9: Return — caller decides whether to repeat
+    """
+    result: dict = {"iteration": tick()}
+
+    # steps 1-4: process a source if provided
+    if file:
+        result["run"] = run(mynd, file, sylf, call=call)
+
+    # step 5: find tools
+    result["tools_for"] = tools_for(mynd)
+
+    # step 6: score all
+    scores = score_all(mynd)
+    result["scores"] = {
+        "edges": scores["edges"], "scored": scores["scored"], "avg": scores["avg"],
+    }
+
+    # step 7: what-if
+    questions = what_if(mynd)
+    result["what_if"] = len(questions)
+
+    # step 8: next actions
+    actions = next_actions(mynd)
+    result["next_actions"] = actions[:10]  # top 10
+
+    # should we keep going?
+    if scores["avg"] is not None and scores["avg"] >= threshold:
+        result["status"] = "converged"
+    elif not actions:
+        result["status"] = "stuck"  # nothing left to try
+    else:
+        result["status"] = "continue"
+        result["top_action"] = actions[0] if actions else None
+
+    return result
+
+
 # ── register the loop itself as cards ────────────────────────────────────────
 
 def register_process(mynd: Path, sylf: str = "M00V") -> dict:
@@ -501,7 +794,7 @@ def graph(recs: dict[str, dict], level: str | None = None) -> dict:
             "lists": [r for r in recs.values() if r["t"] == "LYST" and r.get("parent") == level]}
 
 
-PAGES = {"/": ("M00V-MYND_view.html", "text/html; charset=utf-8")}
+PAGES = {"/": ("M00V_DECK_VIEW.html", "text/html; charset=utf-8")}
 
 
 def server(mynd: Path, port: int) -> ThreadingHTTPServer:
@@ -549,6 +842,10 @@ TOOLS = {
     "graph": ("the whole spatial graph as it stands", {}),
     "run": ("loop steps 1 to 4 on one source file", {"file": "the source's path", "system": "the system (default: M00V)"}),
     "score": ("score all actions by evidence convergence", {}),
+    "tools_for": ("find catalog tools that could add evidence to cards that need it", {}),
+    "what_if": ("generate what-if questions for gaps in the graph", {}),
+    "next": ("prioritized list of actions to take next", {}),
+    "loop": ("one full iteration: steps 1-9", {"file": "optional source file path", "system": "the system (default: M00V)"}),
     "register": ("write the loop's own steps as cards in the MYND", {}),
 }
 
@@ -569,8 +866,16 @@ def tool_answer(mynd: Path, method: str, params: dict):
         elif name == "run":
             out = run(mynd, Path(args["file"]), args.get("system") or only_sylf())
         elif name == "score":
-            recs = load(mynd)
-            out = {a["id"]: score(a["evidence"]) for a in recs.values() if a["t"] == "ACX"}
+            out = score_all(mynd)
+        elif name == "tools_for":
+            out = tools_for(mynd)
+        elif name == "what_if":
+            out = what_if(mynd)
+        elif name == "next":
+            out = next_actions(mynd)
+        elif name == "loop":
+            f = Path(args["file"]) if args.get("file") else None
+            out = loop_once(mynd, file=f, sylf=args.get("system") or only_sylf())
         elif name == "register":
             out = register_process(mynd)
         else:
@@ -599,7 +904,7 @@ def tool(mynd: Path, asked=sys.stdin, told=sys.stdout) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--mynd", type=Path, default=Path(os.environ.get("M00V_MYND", HERE / "M00V-MYND_data.jsonl")))
+    ap.add_argument("--mynd", type=Path, default=Path(os.environ.get("M00V_MYND", HERE / "M00V_DECK_DATA.jsonl")))
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, about in (("add", "1. take a source"), ("run", "loop steps 1 to 4 on one source")):
         c = sub.add_parser(name, help=about)
@@ -609,10 +914,17 @@ def main() -> int:
     for name, about in (("read", "2. convert it to a card"), ("split", "3. deconstruct the card into a set")):
         sub.add_parser(name, help=about).add_argument("source", help="a source id")
     sub.add_parser("flow", help="4. make flows from the set")
+    sub.add_parser("tools-for", help="5. find tools for edges that need evidence")
+    sub.add_parser("scores", help="6. score all edges by evidence convergence")
+    sub.add_parser("what-if", help="7. generate what-if questions for gaps")
+    sub.add_parser("next", help="8. prioritized next actions")
+    c = sub.add_parser("loop", help="9. one full iteration (steps 1-9)")
+    c.add_argument("file", type=Path, nargs="?", help="optional source file")
+    c.add_argument("--system", dest="sylf", default=None)
+    c.add_argument("--threshold", type=int, default=70, help="convergence threshold (0-100)")
     sub.add_parser("view", help="serve the graph").add_argument("--port", type=int, default=5181)
     sub.add_parser("tool", help="speak as a tool (MCP)")
     sub.add_parser("register", help="write the loop itself as cards in the MYND").add_argument("--system", dest="sylf", default="M00V")
-    sub.add_parser("scores", help="show confidence scores for all actions")
     a = ap.parse_args()
     if a.cmd == "tool":
         return tool(a.mynd)
@@ -620,14 +932,26 @@ def main() -> int:
         out = register_process(a.mynd, a.sylf or "M00V")
         print(json.dumps(out, indent=1))
         return 0
+    if a.cmd == "tools-for":
+        print(json.dumps(tools_for(a.mynd), indent=1))
+        return 0
     if a.cmd == "scores":
-        recs = load(a.mynd)
-        out = {}
-        for r in sorted(recs.values(), key=lambda r: r.get("id", "")):
-            if r["t"] == "ACX":
-                s = score(r.get("evidence", []))
-                out[r["id"]] = {"act": r.get("act"), "score": s, "evidence_count": len(r.get("evidence", []))}
-        print(json.dumps(out, indent=1))
+        print(json.dumps(score_all(a.mynd), indent=1))
+        return 0
+    if a.cmd == "what-if":
+        qs = what_if(a.mynd)
+        print(json.dumps([{"id": q["id"], "act": q["act"]} for q in qs], indent=1))
+        return 0
+    if a.cmd == "next":
+        actions = next_actions(a.mynd)
+        for act in actions[:15]:
+            print(f"  [{act['priority']:5.1f}] {act['action']:10s} {act.get('name', act.get('target', '?'))}")
+            if act.get("suggestion"):
+                print(f"         → {act['suggestion']}")
+        return 0
+    if a.cmd == "loop":
+        out = loop_once(a.mynd, file=a.file, sylf=a.sylf or "M00V", threshold=a.threshold)
+        print(json.dumps(out, indent=1, default=str))
         return 0
     if a.cmd == "view":
         srv = server(a.mynd, a.port)

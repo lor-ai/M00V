@@ -1,0 +1,745 @@
+{
+  "mcpServers": {
+    "vggt": {
+      "command": "python3",
+      "args": ["-m", "vggt.demo", "--port", "5200"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Feed-forward multi-view → point cloud + cameras in seconds",
+      "category": "reconstruct",
+      "tags": ["pointcloud", "cameras", "depth", "feed-forward"],
+      "source": "facebook/VGGT-1B",
+      "cardId": "tool:vggt",
+      "ready": false
+    },
+    "mast3r": {
+      "command": "python3",
+      "args": ["-m", "mast3r.demo", "--port", "5201"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Pairwise dense matching + global alignment → metric point cloud",
+      "category": "reconstruct",
+      "tags": ["pointcloud", "cameras", "dense-matching"],
+      "source": "naver/MASt3R_ViTLarge",
+      "cardId": "tool:mast3r",
+      "ready": false
+    },
+    "fast3r": {
+      "command": "python3",
+      "args": ["-m", "fast3r.demo", "--port", "5202"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Multi-view parallel reconstruction, 1000+ frames in one pass",
+      "category": "reconstruct",
+      "tags": ["pointcloud", "cameras", "parallel"],
+      "source": "earslan-vl/fast3r",
+      "cardId": "tool:fast3r",
+      "ready": false
+    },
+    "cut3r": {
+      "command": "python3",
+      "args": ["-m", "cut3r.demo", "--port", "5203"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Stateful recurrent model for continuous video → metric pointmaps",
+      "category": "reconstruct",
+      "tags": ["video", "pointcloud", "depth", "recurrent"],
+      "source": "CUT3R",
+      "cardId": "tool:cut3r",
+      "ready": false
+    },
+    "slam3r": {
+      "command": "python3",
+      "args": ["-m", "slam3r.demo", "--port", "5204"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Real-time dense monocular SLAM, 20+ FPS",
+      "category": "reconstruct",
+      "tags": ["video", "slam", "realtime", "pointcloud"],
+      "source": "PKU-VCL-3DV/SLAM3R",
+      "cardId": "tool:slam3r",
+      "ready": false
+    },
+    "mast3r-slam": {
+      "command": "python3",
+      "args": ["-m", "mast3r_slam.demo", "--port", "5205"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Real-time dense SLAM, no calibration needed",
+      "category": "reconstruct",
+      "tags": ["video", "slam", "realtime"],
+      "source": "edexheim/mast3r-slam",
+      "cardId": "tool:mast3r-slam",
+      "ready": false
+    },
+    "solv3r": {
+      "command": "python3",
+      "args": ["-m", "solv3r.demo", "--port", "5206"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "3D looped transformer, offline/incremental/streaming",
+      "category": "reconstruct",
+      "tags": ["pointcloud", "depth", "cameras", "streaming"],
+      "source": "jgkwak/solv3r",
+      "cardId": "tool:solv3r",
+      "ready": false
+    },
+    "hy-world": {
+      "command": "python3",
+      "args": ["-m", "hy_world.demo", "--port", "5207"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Tencent world model → point cloud/depth/normals/3DGS",
+      "category": "reconstruct",
+      "tags": ["pointcloud", "depth", "normals", "gaussians"],
+      "source": "tencent/HY-World-2.0",
+      "cardId": "tool:hy-world",
+      "ready": false
+    },
+    "colmap": {
+      "command": "colmap",
+      "args": ["automatic_reconstructor"],
+      "description": "Classical SfM + dense reconstruction — gold standard baseline",
+      "category": "reconstruct",
+      "tags": ["sfm", "photogrammetry", "classical", "baseline"],
+      "source": "colmap/colmap",
+      "cardId": "tool:colmap",
+      "ready": true
+    },
+    "meshroom": {
+      "command": "meshroom_photogrammetry",
+      "args": [],
+      "description": "Node-based classical photogrammetry (AliceVision), MPL-2.0",
+      "category": "reconstruct",
+      "tags": ["photogrammetry", "mesh", "classical"],
+      "source": "alicevision/Meshroom",
+      "cardId": "tool:meshroom",
+      "ready": false
+    },
+    "nerfstudio": {
+      "command": "ns-train",
+      "args": ["splatfacto"],
+      "description": "Train NeRF or 3DGS from posed images",
+      "category": "reconstruct",
+      "tags": ["nerf", "gaussians", "training"],
+      "source": "nerfstudio-project/nerfstudio",
+      "cardId": "tool:nerfstudio",
+      "ready": false
+    },
+    "2dgs": {
+      "command": "python3",
+      "args": ["train.py"],
+      "description": "Surface-aligned disk gaussians → clean watertight mesh via TSDF",
+      "category": "reconstruct",
+      "tags": ["gaussians", "mesh", "surface"],
+      "source": "hbb1/2d-gaussian-splatting",
+      "cardId": "tool:2dgs",
+      "ready": false
+    },
+    "recon3d": {
+      "command": "python3",
+      "args": ["-m", "recon3d", "--port", "5210"],
+      "description": "VGGT poses → metric 3DGS in minutes, one command",
+      "category": "reconstruct",
+      "tags": ["video", "gaussians", "end-to-end"],
+      "source": "recon3d",
+      "cardId": "tool:recon3d",
+      "ready": false
+    },
+    "splatt3r": {
+      "command": "python3",
+      "args": ["-m", "splatt3r.demo", "--port", "5211"],
+      "description": "Zero-shot feed-forward 3DGS from uncalibrated pairs",
+      "category": "reconstruct",
+      "tags": ["gaussians", "feed-forward", "zero-shot"],
+      "source": "Splatt3R",
+      "cardId": "tool:splatt3r",
+      "ready": false
+    },
+    "da3": {
+      "command": "python3",
+      "args": ["-m", "depth_anything_v3.demo", "--port", "5220"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Metric monocular depth + camera poses from video",
+      "category": "depth",
+      "tags": ["depth", "metric", "video", "cameras"],
+      "source": "DepthAnything/Depth-Anything-V3",
+      "cardId": "tool:da3",
+      "ready": false
+    },
+    "depthpro2": {
+      "command": "python3",
+      "args": ["-m", "depth_pro.cli", "--port", "5221"],
+      "description": "Apple metric depth + focal length, 24M–872M params, video stable",
+      "category": "depth",
+      "tags": ["depth", "metric", "apple", "video"],
+      "source": "apple/ml-depth-pro-2",
+      "cardId": "tool:depthpro2",
+      "ready": false
+    },
+    "da2": {
+      "command": "python3",
+      "args": ["-m", "depth_anything_v2.demo", "--port", "5222"],
+      "description": "Metric monocular depth, 3 model sizes",
+      "category": "depth",
+      "tags": ["depth", "metric", "monocular"],
+      "source": "DepthAnything/Depth-Anything-V2",
+      "cardId": "tool:da2",
+      "ready": false
+    },
+    "unidepth": {
+      "command": "python3",
+      "args": ["-m", "unidepth.demo", "--port", "5223"],
+      "description": "Metric depth, torch.hub loadable",
+      "category": "depth",
+      "tags": ["depth", "metric"],
+      "source": "lpiccinelli-eth/UniDepth",
+      "cardId": "tool:unidepth",
+      "ready": false
+    },
+    "unik3d": {
+      "command": "python3",
+      "args": ["-m", "unik3d.demo", "--port", "5224"],
+      "description": "Fastest metric depth: 88ms at 518x518",
+      "category": "depth",
+      "tags": ["depth", "metric", "fast"],
+      "source": "lpiccinelli-eth/UniK3D",
+      "cardId": "tool:unik3d",
+      "ready": false
+    },
+    "moge2": {
+      "command": "python3",
+      "args": ["-m", "moge2.demo", "--port", "5225"],
+      "description": "Affine-invariant + metric depth, sharp geometric boundaries",
+      "category": "depth",
+      "tags": ["depth", "metric", "boundaries"],
+      "source": "MoGe-2",
+      "cardId": "tool:moge2",
+      "ready": false
+    },
+    "video-depth-anything": {
+      "command": "python3",
+      "args": ["-m", "video_depth_anything.demo", "--port", "5226"],
+      "description": "Temporally consistent flicker-free video depth",
+      "category": "depth",
+      "tags": ["depth", "video", "temporal"],
+      "source": "Video-Depth-Anything",
+      "cardId": "tool:video-depth-anything",
+      "ready": false
+    },
+    "ovda": {
+      "command": "python3",
+      "args": ["-m", "ovda.demo", "--port", "5227"],
+      "description": "Causal/streaming real-time video depth estimation",
+      "category": "depth",
+      "tags": ["depth", "video", "streaming", "realtime"],
+      "source": "oVDA",
+      "cardId": "tool:ovda",
+      "ready": false
+    },
+    "sam2": {
+      "command": "python3",
+      "args": ["-m", "sam2.demo", "--port", "5230"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Promptable 2D segmentation + video tracking",
+      "category": "segment",
+      "tags": ["segmentation", "2d", "video", "tracking"],
+      "source": "facebookresearch/sam2",
+      "cardId": "tool:sam2",
+      "ready": false
+    },
+    "sam3": {
+      "command": "python3",
+      "args": ["-m", "sam3.demo", "--port", "5231"],
+      "env": {"CUDA_VISIBLE_DEVICES": "0"},
+      "description": "Text-promptable concept segmentation + 7x faster video tracking",
+      "category": "segment",
+      "tags": ["segmentation", "2d", "text-prompt", "video"],
+      "source": "facebookresearch/sam3",
+      "cardId": "tool:sam3",
+      "ready": false
+    },
+    "sam2point": {
+      "command": "python3",
+      "args": ["-m", "sam2point.demo", "--port", "5232"],
+      "description": "Zero-shot 3D segmentation on point clouds",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "pointcloud", "zero-shot"],
+      "source": "ZiyuGuo99/SAM2Point",
+      "cardId": "tool:sam2point",
+      "ready": false
+    },
+    "point-sam": {
+      "command": "python3",
+      "args": ["-m", "point_sam.demo", "--port", "5233"],
+      "description": "Promptable point cloud segmentation (ICLR 2025)",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "pointcloud", "promptable"],
+      "source": "Point-SAM",
+      "cardId": "tool:point-sam",
+      "ready": false
+    },
+    "geosam2": {
+      "command": "python3",
+      "args": ["-m", "geosam2.demo", "--port", "5234"],
+      "description": "SAM2 extended to meshes for 3D part segmentation (CVPR 2026)",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "mesh"],
+      "source": "GeoSAM2",
+      "cardId": "tool:geosam2",
+      "ready": false
+    },
+    "grounding-dino": {
+      "command": "python3",
+      "args": ["-m", "groundingdino.demo", "--port", "5235"],
+      "description": "Open-vocabulary 2D object detection from text prompts",
+      "category": "segment",
+      "tags": ["detection", "2d", "text-prompt", "open-vocab"],
+      "source": "IDEA-Research/GroundingDINO",
+      "cardId": "tool:grounding-dino",
+      "ready": false
+    },
+    "florence2": {
+      "command": "python3",
+      "args": ["-m", "florence2.demo", "--port", "5236"],
+      "description": "Microsoft multi-task: detection + segmentation + captioning",
+      "category": "segment",
+      "tags": ["detection", "segmentation", "captioning", "multi-task"],
+      "source": "microsoft/Florence-2-large",
+      "cardId": "tool:florence2",
+      "ready": false
+    },
+    "grounded-sam2": {
+      "command": "python3",
+      "args": ["-m", "grounded_sam2.demo", "--port", "5237"],
+      "description": "DINO-X + SAM 2.1: open-world detect + segment + track",
+      "category": "segment",
+      "tags": ["detection", "segmentation", "tracking", "open-world"],
+      "source": "IDEA-Research/Grounded-SAM-2",
+      "cardId": "tool:grounded-sam2",
+      "ready": false
+    },
+    "rf-detr": {
+      "command": "python3",
+      "args": ["-m", "rfdetr.demo", "--port", "5238"],
+      "description": "Real-time ViT detection, 60.5 mAP COCO, Apache 2.0",
+      "category": "segment",
+      "tags": ["detection", "2d", "realtime", "vit"],
+      "source": "roboflow/rf-detr",
+      "cardId": "tool:rf-detr",
+      "ready": false
+    },
+    "sam3d-objects": {
+      "command": "python3",
+      "args": ["-m", "sam3d.demo", "--port", "5239"],
+      "description": "Meta: extract 3D object meshes from cluttered photos",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "object-mesh"],
+      "source": "facebook/sam-3d-objects",
+      "cardId": "tool:sam3d-objects",
+      "ready": false
+    },
+    "hy3d-part": {
+      "command": "python3",
+      "args": ["-m", "hy3d_part.demo", "--port", "5240"],
+      "description": "3D part segmentation on meshes (P3-SAM)",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "mesh", "parts"],
+      "source": "tencent/Hunyuan3D-Part",
+      "cardId": "tool:hy3d-part",
+      "ready": false
+    },
+    "sampart3d": {
+      "command": "python3",
+      "args": ["-m", "sampart3d.demo", "--port", "5241"],
+      "description": "Zero-shot multi-granularity 3D part segmentation, no labels needed",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "parts", "zero-shot"],
+      "source": "Pointcept/SAMPart3D",
+      "cardId": "tool:sampart3d",
+      "ready": false
+    },
+    "pointsegbase": {
+      "command": "python3",
+      "args": ["-m", "pointsegbase.demo", "--port", "5242"],
+      "description": "Unified codebase for PTv3/Mask3D/OneFormer3D semantic+instance seg",
+      "category": "segment",
+      "tags": ["segmentation", "3d", "semantic", "instance"],
+      "source": "PointCloud-Lab/PointSegBase",
+      "cardId": "tool:pointsegbase",
+      "ready": false
+    },
+    "saga": {
+      "command": "python3",
+      "args": ["-m", "saga.demo", "--port", "5250"],
+      "description": "SAM features → 3D Gaussians: interactive 3D segmentation in ms",
+      "category": "3dgs-segment",
+      "tags": ["gaussians", "segmentation", "interactive"],
+      "source": "SAGA",
+      "cardId": "tool:saga",
+      "ready": false
+    },
+    "unified-lift": {
+      "command": "python3",
+      "args": ["-m", "unified_lift.demo", "--port", "5251"],
+      "description": "Lift 2D masks into 3D Gaussian object identities, no tracker",
+      "category": "3dgs-segment",
+      "tags": ["gaussians", "segmentation", "lift"],
+      "source": "Runsong123/Unified-Lift",
+      "cardId": "tool:unified-lift",
+      "ready": false
+    },
+    "semantic-splat": {
+      "command": "python3",
+      "args": ["-m", "semantic_splat.demo", "--port", "5252"],
+      "description": "Language-embedded 3DGS: query scenes with natural language",
+      "category": "3dgs-segment",
+      "tags": ["gaussians", "semantic", "language"],
+      "source": "SemanticSplat",
+      "cardId": "tool:semantic-splat",
+      "ready": false
+    },
+    "spatial-lm": {
+      "command": "python3",
+      "args": ["-m", "spatiallm.demo", "--port", "5260"],
+      "description": "Point cloud → walls/doors/windows/oriented boxes (NeurIPS 2025)",
+      "category": "scene",
+      "tags": ["scene-graph", "floorplan", "obbs", "layout"],
+      "source": "manycore-research/SpatialLM",
+      "cardId": "tool:spatial-lm",
+      "ready": false
+    },
+    "concept-graphs": {
+      "command": "python3",
+      "args": ["-m", "concept_graphs.demo", "--port", "5261"],
+      "description": "Open-vocab 3D scene graph from RGB-D",
+      "category": "scene",
+      "tags": ["scene-graph", "open-vocab", "rgbd"],
+      "source": "concept-graphs",
+      "cardId": "tool:concept-graphs",
+      "ready": false
+    },
+    "ovigo": {
+      "command": "python3",
+      "args": ["-m", "ovigo.demo", "--port", "5262"],
+      "description": "Hierarchical scene graph: floors/rooms/objects",
+      "category": "scene",
+      "tags": ["scene-graph", "hierarchical"],
+      "source": "OVIGo-3DHSG",
+      "cardId": "tool:ovigo",
+      "ready": false
+    },
+    "roomscan": {
+      "command": "python3",
+      "args": ["-m", "roomscan.demo", "--port", "5263"],
+      "description": "Video → visual odometry → wall snapping → floorplan",
+      "category": "scene",
+      "tags": ["floorplan", "video", "odometry"],
+      "source": "niconielsen32/RoomScan",
+      "cardId": "tool:roomscan",
+      "ready": false
+    },
+    "crab": {
+      "command": "python3",
+      "args": ["-m", "crab.demo", "--port", "5264"],
+      "description": "Cuboid-based as-built BIM from point clouds",
+      "category": "scene",
+      "tags": ["bim", "cuboids", "pointcloud"],
+      "source": "CRAB",
+      "cardId": "tool:crab",
+      "ready": false
+    },
+    "point2primitive": {
+      "command": "python3",
+      "args": ["-m", "point2primitive.demo", "--port", "5265"],
+      "description": "Point cloud → fitted CAD primitives",
+      "category": "scene",
+      "tags": ["cad", "primitives", "pointcloud"],
+      "source": "point2primitive",
+      "cardId": "tool:point2primitive",
+      "ready": false
+    },
+    "sharp": {
+      "command": "python3",
+      "args": ["-m", "sharp.demo", "--port", "5270"],
+      "description": "Apple: single photo → metric 3DGS in <1s, runs on Mac",
+      "category": "per-object",
+      "tags": ["single-image", "gaussians", "fast", "apple"],
+      "source": "apple/Sharp",
+      "cardId": "tool:sharp",
+      "ready": false
+    },
+    "trellis2": {
+      "command": "python3",
+      "args": ["-m", "trellis.demo", "--port", "5271"],
+      "description": "4B param image → PBR mesh/gaussians, sharp edges, transparency",
+      "category": "per-object",
+      "tags": ["single-image", "mesh", "pbr", "gaussians"],
+      "source": "microsoft/TRELLIS.2-4B",
+      "cardId": "tool:trellis2",
+      "ready": false
+    },
+    "pixal3d": {
+      "command": "python3",
+      "args": ["-m", "pixal3d.demo", "--port", "5272"],
+      "description": "Pixel-to-3D correspondence, near-reconstruction alignment",
+      "category": "per-object",
+      "tags": ["single-image", "mesh", "alignment"],
+      "source": "TencentARC/Pixal3D",
+      "cardId": "tool:pixal3d",
+      "ready": false
+    },
+    "hy3d": {
+      "command": "python3",
+      "args": ["-m", "hy3d.demo", "--port", "5273"],
+      "description": "Image → clean topology + PBR textures, MLX port for Mac",
+      "category": "per-object",
+      "tags": ["single-image", "mesh", "pbr", "mlx"],
+      "source": "tencent/Hunyuan3D-2.1",
+      "cardId": "tool:hy3d",
+      "ready": false
+    },
+    "sf3d": {
+      "command": "python3",
+      "args": ["-m", "sf3d.demo", "--port", "5274"],
+      "description": "Single image → UV-textured GLB in 0.5s",
+      "category": "per-object",
+      "tags": ["single-image", "mesh", "glb", "fast"],
+      "source": "stabilityai/stable-fast-3d",
+      "cardId": "tool:sf3d",
+      "ready": false
+    },
+    "triposg": {
+      "command": "python3",
+      "args": ["-m", "triposg.demo", "--port", "5275"],
+      "description": "Image → structured 3D latents → mesh, 5-15s",
+      "category": "per-object",
+      "tags": ["single-image", "mesh", "latent"],
+      "source": "TripoSG",
+      "cardId": "tool:triposg",
+      "ready": false
+    },
+    "lyra2": {
+      "command": "python3",
+      "args": ["-m", "lyra2.demo", "--port", "5276"],
+      "description": "NVIDIA 14B: single image → explorable 3DGS scene",
+      "category": "per-object",
+      "tags": ["single-image", "gaussians", "nvidia", "scene"],
+      "source": "nvidia/Lyra-2.0",
+      "cardId": "tool:lyra2",
+      "ready": false
+    },
+    "uniforge3d": {
+      "command": "python3",
+      "args": ["-m", "uniforge3d.demo", "--port", "5277"],
+      "description": "Few unposed photos → clean textured GLB mesh",
+      "category": "per-object",
+      "tags": ["few-shot", "mesh", "glb"],
+      "source": "UniForge3D",
+      "cardId": "tool:uniforge3d",
+      "ready": false
+    },
+    "dinov2": {
+      "command": "python3",
+      "args": ["-m", "dinov2.demo", "--port", "5280"],
+      "description": "Self-supervised embeddings for exact-instance visual retrieval",
+      "category": "identification",
+      "tags": ["embeddings", "retrieval", "self-supervised"],
+      "source": "facebookresearch/dinov2",
+      "cardId": "tool:dinov2",
+      "ready": false
+    },
+    "clip": {
+      "command": "python3",
+      "args": ["-m", "clip.demo", "--port", "5281"],
+      "description": "Text-aligned embeddings for concept-level visual search",
+      "category": "identification",
+      "tags": ["embeddings", "text-aligned", "search"],
+      "source": "openai/CLIP",
+      "cardId": "tool:clip",
+      "ready": false
+    },
+    "vlm": {
+      "command": "python3",
+      "args": ["-m", "vlm_query.demo", "--port", "5282"],
+      "description": "Ask a VLM: what is this, what brand, what model",
+      "category": "identification",
+      "tags": ["vlm", "identification", "product"],
+      "source": "any VLM",
+      "cardId": "tool:vlm",
+      "ready": false
+    },
+    "video-to-cad": {
+      "command": "python3",
+      "args": ["-m", "video_to_cad.demo", "--port", "5290"],
+      "description": "Agentic: segment video → extract dims → build123d → STEP/GLB",
+      "category": "cad",
+      "tags": ["cad", "video", "step", "agentic"],
+      "source": "video-to-cad",
+      "cardId": "tool:video-to-cad",
+      "ready": false
+    },
+    "blender-llm": {
+      "command": "python3",
+      "args": ["-m", "blenderllm.demo", "--port", "5291"],
+      "description": "Text/image → executable Blender Python for procedural geometry",
+      "category": "cad",
+      "tags": ["cad", "blender", "procedural"],
+      "source": "pixofix/BlenderLLM",
+      "cardId": "tool:blender-llm",
+      "ready": false
+    },
+    "constraintkit": {
+      "command": "python3",
+      "args": ["-m", "constraintkit.demo", "--port", "5292"],
+      "description": "12B GGUF model for parametric constraint-driven 3D geometry",
+      "category": "cad",
+      "tags": ["cad", "parametric", "constraints", "gguf"],
+      "source": "jajmangold/gemma-4-12b-constraintkit-GGUF",
+      "cardId": "tool:constraintkit",
+      "ready": false
+    },
+    "depthsplat": {
+      "command": "python3",
+      "args": ["-m", "depthsplat.demo", "--port", "5300"],
+      "description": "CVPR 2025: joint depth estimation + Gaussian splatting from multi-view",
+      "category": "reconstruct",
+      "tags": ["depth", "gaussians", "joint", "multi-view"],
+      "source": "cvg/depthsplat",
+      "cardId": "tool:depthsplat",
+      "ready": false
+    },
+    "vid2scene": {
+      "command": "docker",
+      "args": ["compose", "up"],
+      "description": "Docker pipeline: video → SfM (GLOMAP/VGGT) → gsplat → browser viewer",
+      "category": "reconstruct",
+      "tags": ["video", "gaussians", "docker", "end-to-end"],
+      "source": "samuelm2/vid2scene",
+      "cardId": "tool:vid2scene",
+      "ready": false
+    },
+    "splatline": {
+      "command": "python3",
+      "args": ["-m", "splatline.demo", "--port", "5302"],
+      "description": "Video/photos → interactive 3D via DepthSplat/VGGT/LongSplat backends",
+      "category": "reconstruct",
+      "tags": ["video", "gaussians", "interactive"],
+      "source": "jaskirat1616/Splatline",
+      "cardId": "tool:splatline",
+      "ready": false
+    },
+    "humanoid-v2-3d": {
+      "command": "python3",
+      "args": ["-m", "humanoid_v2_3d.demo", "--port", "5303"],
+      "description": "VGGT-Ω + Open3D TSDF/Poisson + SAM2+CLIP labels, one command",
+      "category": "reconstruct",
+      "tags": ["video", "mesh", "pointcloud", "labels"],
+      "source": "humanoid-video-to-3D",
+      "cardId": "tool:humanoid-v2-3d",
+      "ready": false
+    },
+    "2dgs-slam": {
+      "command": "python3",
+      "args": ["-m", "dgs_slam.demo", "--port", "5304"],
+      "description": "Real-time SLAM via 2D Gaussian splatting for RGB-D video",
+      "category": "reconstruct",
+      "tags": ["slam", "gaussians", "rgbd", "realtime"],
+      "source": "PRBonn/2DGS-SLAM",
+      "cardId": "tool:2dgs-slam",
+      "ready": false
+    },
+    "vg3r": {
+      "command": "python3",
+      "args": ["-m", "vg3r.demo", "--port", "5305"],
+      "description": "Video generation backbone → feed-forward 3D reconstructor",
+      "category": "reconstruct",
+      "tags": ["video", "pointcloud", "feed-forward"],
+      "source": "VG3R",
+      "cardId": "tool:vg3r",
+      "ready": false
+    },
+    "mapanything": {
+      "command": "python3",
+      "args": ["-m", "mapanything.demo", "--port", "5306"],
+      "description": "Order-equivariant multi-view → metric geometry, no reference frame",
+      "category": "reconstruct",
+      "tags": ["multi-view", "metric", "equivariant"],
+      "source": "MapAnything",
+      "cardId": "tool:mapanything",
+      "ready": false
+    },
+    "3dgs-recon": {
+      "command": "python3",
+      "args": ["-m", "dgs_recon.demo", "--port", "5307"],
+      "description": "Pure PyTorch video-to-3DGS, no custom CUDA kernels",
+      "category": "reconstruct",
+      "tags": ["video", "gaussians", "pytorch"],
+      "source": "3D-Gaussian-Splatting-Reconstruction",
+      "cardId": "tool:3dgs-recon",
+      "ready": false
+    },
+    "brush": {
+      "command": "python3",
+      "args": ["-m", "brush.demo", "--port", "5308"],
+      "description": "Metal/WebGPU 3DGS: runs on Apple Silicon + NVIDIA/AMD",
+      "category": "reconstruct",
+      "tags": ["gaussians", "webgpu", "metal", "cross-platform"],
+      "source": "Brush/SplatLocal",
+      "cardId": "tool:brush",
+      "ready": false
+    },
+    "actionmesh": {
+      "command": "python3",
+      "args": ["-m", "actionmesh.demo", "--port", "5310"],
+      "description": "Meta: monocular video of moving subjects → rigged/deforming 3D meshes",
+      "category": "reconstruct",
+      "tags": ["video", "animated", "rigged", "mesh"],
+      "source": "ActionMesh",
+      "cardId": "tool:actionmesh",
+      "ready": false
+    },
+    "nerf-inpaint": {
+      "command": "python3",
+      "args": ["-m", "nerf_inpaint.demo", "--port", "5311"],
+      "description": "Generative inpainting for NeRFs — fill holes in reconstruction",
+      "category": "reconstruct",
+      "tags": ["gaussians", "inpainting", "generative"],
+      "source": "arxiv:2312.04560",
+      "cardId": "tool:nerf-inpaint",
+      "ready": false
+    },
+    "convergence": {
+      "command": "python3",
+      "args": ["-m", "M00V_DECK.M00V_DECK_LOOP", "scores"],
+      "description": "Overlay Cards from multiple methods, score agreement",
+      "category": "meta",
+      "tags": ["scoring", "convergence", "internal"],
+      "source": "M00V_DECK score()",
+      "cardId": "tool:convergence",
+      "ready": true
+    },
+    "tape-measure": {
+      "command": "echo",
+      "args": ["manual-entry"],
+      "description": "Physical measurement by human — highest trust weight",
+      "category": "meta",
+      "tags": ["manual", "measurement", "human"],
+      "source": "human",
+      "cardId": "tool:tape-measure",
+      "ready": true
+    },
+    "m00v-editor": {
+      "command": "echo",
+      "args": ["interactive"],
+      "description": "Manual adjustment of Card positions/dimensions in 3D view",
+      "category": "meta",
+      "tags": ["manual", "editor", "interactive"],
+      "source": "M00V editor/app.js",
+      "cardId": "tool:m00v-editor",
+      "ready": true
+    },
+    "phone-lidar": {
+      "command": "echo",
+      "args": ["device-capture"],
+      "description": "iPhone/iPad LiDAR scan → PLY/OBJ export (supplemental)",
+      "category": "meta",
+      "tags": ["lidar", "supplemental", "capture", "ios"],
+      "source": "OpenScan / Polycam / Scaniverse",
+      "cardId": "tool:phone-lidar",
+      "ready": true
+    }
+  }
+}
