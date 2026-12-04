@@ -833,6 +833,36 @@ def server(mynd: Path, port: int) -> ThreadingHTTPServer:
                         code, body = 200, fp.read_bytes()
                     else:
                         code, ctype, body = 404, "text/plain; charset=utf-8", b"not served"
+                elif path == "/proxy/master":
+                    fp = HERE.parent / "M00V_PROXY" / "M00V_PROXY_MCP_MASTER-CONFIG.json"
+                    if fp.exists():
+                        code, ctype, body = 200, "application/json", fp.read_bytes()
+                    else:
+                        code, ctype, body = 404, "application/json", b'{"error":"master config not found"}'
+                elif path == "/proxy/active":
+                    fp = HERE.parent / "M00V_PROXY" / "M00V_PROXY_TOOLS-CONFIG.json"
+                    if fp.exists():
+                        code, ctype, body = 200, "application/json", fp.read_bytes()
+                    else:
+                        code, ctype, body = 200, "application/json", b'{"mcpServers":{}}'
+                elif path == "/proxy/toolsets":
+                    td = HERE.parent / "M00V_PROXY" / "M00V_PROXY_TOOLSET-CONFIGS"
+                    sets = []
+                    if td.is_dir():
+                        for f in sorted(td.glob("M00V_PROXY_TOOLSET-*.json")):
+                            nm = f.stem.replace("M00V_PROXY_TOOLSET-", "")
+                            try:
+                                cfg = json.loads(f.read_text())
+                                sets.append({"name": nm, "tools": len(cfg.get("mcpServers", {})), "description": cfg.get("description", "")})
+                            except: pass
+                    code, ctype, body = 200, "application/json", json.dumps(sets).encode()
+                elif path == "/proxy/health":
+                    import urllib.request
+                    try:
+                        r = urllib.request.urlopen("http://127.0.0.1:5180/health", timeout=2)
+                        code, ctype, body = 200, "application/json", r.read()
+                    except:
+                        code, ctype, body = 200, "application/json", b'{"up":false}'
                 else:
                     code, ctype, body = 404, "text/plain; charset=utf-8", b"not served"
             except Exception as e:

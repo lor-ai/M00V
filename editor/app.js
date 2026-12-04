@@ -2063,12 +2063,12 @@ const ICO = {
 };
 function row(depth, id, icon, name, meta, { caret, eye, lock, selected, dim, kind, trunk, box, fold } = {}) {
   return `<div class="tr${selected ? ' sel' : ''}${dim ? ' dim' : ''}${trunk ? ' trk' : ''}" data-id="${id}" data-kind="${kind || ''}" style="padding-left:${4 + depth * 14}px">
-    ${trunk ? '<span class="x trkmark" title="In the lockbox"><i class="ph ph-lock-key"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
+    ${trunk ? '<span class="x trkmark" title="In storage"><i class="ph ph-lock-key"></i></span>' : `<button class="x car${caret === undefined ? ' ghost' : ''}" data-act="car" aria-label="${caret ? 'Expand' : 'Collapse'}">${caret ? ICO.right : ICO.down}</button>`}
     <i class="ph ${icon}"></i><span class="nm">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}
     ${fold ? `<button class="x" data-act="foldall" title="${fold === 'in' ? 'Unfold every stage under this' : 'Fold every stage under this'}" aria-label="${fold === 'in' ? 'Unfold all under this' : 'Fold all under this'}"><i class="ph ${fold === 'in' ? 'ph-arrows-out-line-vertical' : 'ph-arrows-in-line-vertical'}"></i></button>` : ''}
     ${['object', 'shell', 'fixture', 'group', 'hookup', 'trunked'].includes(kind) ? `<button class="x foc" data-act="focus" title="Focus: move the camera to frame this" aria-label="Focus on this"><i class="ph ph-crosshair-simple"></i></button>` : ''}
     ${kind === 'object' || kind === 'group' ? `<button class="x foc" data-act="magnet" title="Bring it to the pointer: it follows the pointer into the room until you click" aria-label="Bring it to the pointer"><i class="ph ph-magnet"></i></button>` : ''}
-    ${box ? `<button class="x${box === 'in' ? ' boxin' : ' foc'}" data-act="box" title="${box === 'in' ? 'In the lockbox: click to put it back on the board' : 'On the board: click to put it in the lockbox'}" aria-label="${box === 'in' ? 'Take out of the lockbox' : 'Put in the lockbox'}">${box === 'in' ? ICO.boxShut : ICO.boxOpen}</button>` : ''}
+    ${box ? `<button class="x${box === 'in' ? ' boxin' : ' foc'}" data-act="box" title="${box === 'in' ? 'Restore to where it was' : 'Put in storage'}" aria-label="${box === 'in' ? 'Restore' : 'Store'}"><i class="ph ${box === 'in' ? 'ph-tray-arrow-up' : 'ph-tray-arrow-down'}"></i></button>` : ''}
     ${lock === undefined ? '<span class="x ghost"></span>' : `<button class="x${lock ? '' : ' off'}" data-act="lock" title="${lock ? 'Unlock' : 'Lock'}" aria-label="${lock ? 'Unlock' : 'Lock'}">${lock ? ICO.lock : ICO.lockOpen}</button>`}
     ${eye === undefined ? '<span class="x ghost"></span>' : `<button class="x${eye ? '' : ' off'}" data-act="eye" title="${eye ? 'Hide' : 'Show'}" aria-label="${eye ? 'Hide' : 'Show'}">${eye ? ICO.eye : ICO.eyeOff}</button>`}
   </div>`;
@@ -2242,7 +2242,7 @@ function renderInspector(live) {
       ${o.type === 'door' ? `<label class="chk"><input type="checkbox" data-k="hideKnobs"${state.hidden.knobs ? ' checked' : ''}>Hide all doorknobs</label>` : ''}
       ${o.type === 'hood_island' || (o.type === 'shelf' && !o.half) ? `<div class="btnrow">${o.type === 'hood_island' ? '<button class="btn btn-secondary" data-a="splithood" title="Separate the base, the hood frame and the range hood"><i class="ph ph-split-vertical"></i>Split apart</button>' : '<button class="btn btn-secondary" data-a="split" title="Split into two half-height units"><i class="ph ph-split-vertical"></i>Split in half</button>'}</div>` : ''}
       ${o.type === 'water_heater' && o.id === 'heater' ? '<p class="note">Its vent arm and water lines are part of it: they hide and move with it. The flue hole, gas valve and water valves belong to the building, under Shell.</p>' : ''}`;
-    const swap = `<div class="field"><label for="i_swapDeck">A card from the Laydown</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${state.deck.map(q => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    const swap = `<div class="field"><label for="i_swapDeck">A card from the Deck</label><select class="input" id="i_swapDeck" data-k="swapDeck"><option value="">Keep this ${typeName}</option>${state.deck.map(q => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}${o.type === 'model' || o.type === 'curtain' || o.type === 'clearance' ? '' : [...new Set(deckModels.map(m => m.folder))].map(f => `<optgroup label="${esc(f)}">${deckModels.filter(m => m.folder === f).map(m => `<option value="m:${esc(m.id)}"${o.rep === m.id ? ' selected' : ''}>${esc(baseOf(m.name))}</option>`).join('')}</optgroup>`).join('')}</select></div>
       ${o.type !== 'model' && o.type !== 'curtain' && o.type !== 'clearance' ? `<div class="btnrow"><button class="btn btn-secondary" data-a="repPick" title="Draw this object as a model from your folders. It keeps its name, place and height."><i class="ph ph-cube"></i>${o.rep ? 'Change model' : 'Use a model…'}</button>${o.rep ? `<button class="btn btn-secondary" data-a="repTurn" title="Turn the model a quarter turn inside the object"><i class="ph ph-arrow-clockwise"></i>Turn</button><button class="btn btn-secondary" data-a="repUp" title="For a model that came in lying on its side"><i class="ph ph-arrows-clockwise"></i>Tip</button><button class="btn btn-secondary" data-a="repClear"><i class="ph ph-arrow-u-up-left"></i>Built-in shape</button>` : ''}</div>${o.rep ? `<p class="note keep">${esc(o.rep)}</p>` : ''}` : ''}
       <p class="note">Swapping keeps the name, the place, the turn, the group and the notes, and takes the new card's shape and size. A 3D model card keeps the height and takes the model's proportions.</p>`;
     h = `<div class="sec"><div class="sec-h"><i class="ph ${ICON[o.type] || 'ph-cube'}"></i>Details<span class="spacer"></span>${o.locked ? '<span class="tag tag-neutral">Locked</span>' : ''}</div>
@@ -3115,7 +3115,7 @@ let trunkLid = null, trunkHot = false, trunkDlg = null, trunkGulp = 0; // trunkG
 let trunkPtr = null; window.addEventListener('pointermove', e => { trunkPtr = e; }, true);
 // on the trunk = the object's centre has been moved over it, or the pointer itself is on the chest
 // on the trunk = the object's centre is over the chest, the pointer is on the chest, or the pointer is on the trunk button in the top bar
-const onTrunkButton = () => { const b = $('#bTrunk'); if (!b || !trunkPtr) return false; const r = b.getBoundingClientRect(); return trunkPtr.clientX >= r.left - 6 && trunkPtr.clientX <= r.right + 6 && trunkPtr.clientY >= r.top - 6 && trunkPtr.clientY <= r.bottom + 10; };
+const onTrunkButton = () => { const b = $('#bStorage'); if (!b || !trunkPtr) return false; const r = b.getBoundingClientRect(); return trunkPtr.clientX >= r.left - 6 && trunkPtr.clientX <= r.right + 6 && trunkPtr.clientY >= r.top - 6 && trunkPtr.clientY <= r.bottom + 10; };
 const overTrunk = o => onTrunkButton() || (trunkG.visible && ((Math.abs(o.x - TRUNK.x) < TRUNK.w / 2 + 14 && Math.abs(o.y - TRUNK.y) < TRUNK.d / 2 + 14) || (!!trunkPtr && (setRay(trunkPtr), ray.intersectObject(trunkG, true).length > 0))));
 const trunkCount = () => state.trunk.reduce((a, b) => a + b.items.length, 0);
 const trunkPref = { hidden: false }; try { const v = JSON.parse(localStorage.getItem('reno-layout-editor:trunk') || 'null'); if (v) { if (isFinite(v.x) && isFinite(v.y)) { TRUNK.x = v.x; TRUNK.y = v.y; } trunkPref.hidden = !!v.hidden; } } catch (e) {}
@@ -3226,7 +3226,7 @@ function cardPanel(kind) {
   if (cardP[kind]) return cardP[kind];
   const deck = kind === 'deck', P = document.createElement('div'); P.id = deck ? 'dkPanel' : 'trPanel'; P.className = 'cardp elev-sm'; P.dataset.kind = kind; P.style.display = 'none';
   const pf = deck ? dkPref : trPref;
-  P.innerHTML = `<div class="cph"><i class="ph ${deck ? 'ph-cards' : 'ph-lock-key'}"></i><b>${deck ? 'Laydown' : 'Lockbox'}</b><span class="spacer"></span><button class="hbtn cclose" title="Close"><i class="ph ph-x"></i></button></div>
+  P.innerHTML = `<div class="cph"><i class="ph ${deck ? 'ph-cards' : 'ph-lock-key'}"></i><b>${deck ? 'Deck' : 'Storage'}</b><span class="spacer"></span><button class="hbtn cclose" title="Close"><i class="ph ph-x"></i></button></div>
     ${deck ? '<div class="cpbar"><input class="input cfind" placeholder="Find a card" autocomplete="off"></div>' : ''}
     <div class="trv"><label>View <select class="input cview"><option value="grid">Grid</option><option value="list">List</option></select></label><label class="csizel">Size <input type="range" class="csize" min="48" max="150" step="2"></label>
       <span class="cshow">Show ${TR_INFO.filter(([k]) => cardShowKeys(kind).includes(k)).map(([k, t]) => `<label><input type="checkbox" data-ti="${k}">${t}</label>`).join('')}</span></div><div class="clist"></div>
@@ -3245,8 +3245,8 @@ function cardPanel(kind) {
     const u = e.target.closest('[data-un]'); if (!u) return; e.dataTransfer.setData('text/x-reno-trunk', u.dataset.un); e.dataTransfer.effectAllowed = 'move'; });
   return P;
 }
-// the Laydown (deck) and the Lockbox (trunk) live as cells in the right-hand dock
-const CELL_OF = { deck: 'laydown', trunk: 'lockbox' };
+// the Deck and Storage (trunk) live as cells in the right-hand dock
+const CELL_OF = { deck: 'deck', trunk: 'storage' };
 const cardIsOpen = kind => cellOn(CELL_OF[kind]);
 function cardClose(kind) { cellShow(CELL_OF[kind], false); }
 function cardOpen(kind) { cardPanel(kind); cellShow(CELL_OF[kind], true); }
@@ -3257,9 +3257,9 @@ function cardViewSync(P, pf) {
   P.querySelectorAll('[data-ti]').forEach(c => { c.checked = !!pf.show[c.dataset.ti]; }); cardShow = pf.show; return L;
 }
 function trunkUI() {
-  const b = $('#bTrunk'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', trunkIsOpen()); }
-  const pd = $('#lbPD'); if (pd) { const dump = !!state.trunk.length && !lbOut; pd.innerHTML = `<i class="ph ${dump ? 'ph-tray-arrow-up' : 'ph-tray-arrow-down'}"></i>${dump ? 'Dump' : 'Pack'}`; pd.dataset.pd = dump ? 'dump' : 'pack'; pd.title = dump ? 'Dump: take everything out of the lockbox and lay it out in groups beside it, outside the Shell' : 'Pack: put everything outside the Shell into the lockbox'; }
-  const bd = $('#bDeck'); if (bd) bd.classList.toggle('on', cardIsOpen('deck'));
+  const b = $('#bStorage'); if (b) { const n = trunkCount(); b.querySelector('.cnt').textContent = n || ''; b.querySelector('.cnt').style.display = n ? '' : 'none'; b.classList.toggle('on', trunkIsOpen()); }
+  const pd = $('#lbPD'); if (pd) { const dump = !!state.trunk.length && !lbOut; pd.innerHTML = `<i class="ph ${dump ? 'ph-tray-arrow-up' : 'ph-tray-arrow-down'}"></i>${dump ? 'Dump' : 'Pack'}`; pd.dataset.pd = dump ? 'dump' : 'pack'; pd.title = dump ? 'Dump: take everything out of storage and lay it out in groups beside it, outside the Shell' : 'Pack: put everything outside the Shell into storage'; }
+  const bd = $('#bDeckCell'); if (bd) bd.classList.toggle('on', cardIsOpen('deck'));
   if (cardIsOpen('deck')) { const P = cardP.deck, L = cardViewSync(P, dkPref);
     const term = (P.querySelector('.cfind').value || '').trim().toLowerCase(), hit = n => !term || n.toLowerCase().includes(term), folders = [...new Set(deckModels.map(m => m.folder))];
     const part = isL => state.deck.map(c => hit(c.name) && (c.type === 'light') === isL ? deckCard(c) : '').join(''), cnt = isL => state.deck.filter(c => hit(c.name) && (c.type === 'light') === isL).length, built = part(false), lit = part(true);
@@ -3267,8 +3267,8 @@ function trunkUI() {
   }
   if (cardIsOpen('trunk')) { const P = cardP.trunk, L = cardViewSync(P, trPref), o = sel(), n = o ? members(o).length : 0;
     L.innerHTML = state.trunk.length ? state.trunk.map((t, i) => trTile(t, i, t.pic || '')).join('')
-      : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Lockbox button, or select something and press Store">Empty</p>';
-    P.querySelector('.call').disabled = !state.trunk.length; const st = P.querySelector('.cstash'); st.disabled = !o || o.locked; st.querySelector('span').textContent = o ? o.name + (n > 1 ? ' +' + (n - 1) : '') : 'Store'; st.title = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) + ' in the lockbox' : 'Select something to store it'; }
+      : '<p class="note" style="grid-column:1/-1;opacity:.5" title="Drag something onto the chest or onto the Storage button, or select something and press Store">Empty</p>';
+    P.querySelector('.call').disabled = !state.trunk.length; const st = P.querySelector('.cstash'); st.disabled = !o || o.locked; st.querySelector('span').textContent = o ? o.name + (n > 1 ? ' +' + (n - 1) : '') : 'Store'; st.title = o ? 'Store ' + (n > 1 ? o.name + ' and its group' : o.name) + ' in storage' : 'Select something to store it'; }
   cardShow = null;
 }
 function trunkOpen(mark) { trunkMark = Number.isInteger(mark) ? mark : -1; cardOpen('trunk'); }
@@ -3341,9 +3341,9 @@ const trunkClose = () => cardClose('trunk');
 const trunkIsOpen = () => cardIsOpen('trunk');
 function trunkFrame() { // lid: wide open while something is held over it or the list is open, ajar when it holds something, shut when empty
   trunkG.visible = !trunkPref.hidden && state.view !== 'front' && state.view !== 'side';
-  trunkHot = !!(drag && drag.kind === 'move' && overTrunk(drag.o)); const b = $('#bTrunk'); if (b) b.classList.toggle('hot', trunkHot && onTrunkButton());
+  trunkHot = !!(drag && drag.kind === 'move' && overTrunk(drag.o)); const b = $('#bStorage'); if (b) b.classList.toggle('hot', trunkHot && onTrunkButton());
   const want = trunkHot || trunkGulp || trunkIsOpen() ? -1.25 : trunkCount() ? -0.3 : 0; trunkLid.rotation.x += (want - trunkLid.rotation.x) * 0.2;
-  if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving the lockbox' : trunkHot ? 'Drop to store' : trunkCount() ? 'Lockbox · ' + trunkCount() : 'Lockbox', trunkHot ? 'acc' : 'clr');
+  if (trunkG.visible) lbl('trunk', toW(TRUNK.x, TRUNK.y, TRUNK.h + 12), trunkGrab && trunkGrab.moving ? 'Moving storage' : trunkHot ? 'Drop to store' : trunkCount() ? 'Storage · ' + trunkCount() : 'Storage', trunkHot ? 'acc' : 'clr');
 }
 function initTheme() { // every control in the app drawn in the app's own colours: scrollbars like the sliders, dark checks, themed dropdowns
   const fill = r => { const lo = +r.min || 0, hi = +r.max || 100, v = +r.value; r.style.setProperty('--p', ((v - lo) / ((hi - lo) || 1) * 100) + '%'); };
@@ -3354,10 +3354,10 @@ function initTheme() { // every control in the app drawn in the app's own colour
 try { initTheme(); document.querySelectorAll('button').forEach(bt => { if (bt.textContent.trim() === 'Close' && !bt.querySelector('i')) { bt.className = 'hbtn'; bt.title = 'Close'; bt.innerHTML = '<i class="ph ph-x"></i>'; } }); } catch (e) { console.warn('Theme unavailable:', e); }
 function initTrunk() {
   sceneRev++;
-  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bTrunk" title="Lockbox: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-lock-key"></i><span class="cnt" style="display:none"></span></button>');
-  const b = $('#bTrunk'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
+  $('#bLayouts').insertAdjacentHTML('beforebegin', '<button class="tb icon" id="bStorage" title="Storage: click to see what is stored, drag objects onto it to store them. Right-click for show and hide."><i class="ph ph-lock-key"></i><span class="cnt" style="display:none"></span></button>');
+  const b = $('#bStorage'); b.addEventListener('click', () => trunkIsOpen() ? trunkClose() : trunkOpen());
   b.addEventListener('contextmenu', e => { e.preventDefault(); const old = $('#trMenu'); if (old) old.remove(); const m = document.createElement('div'); m.id = 'trMenu';
-    m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show the lockbox beside the room' : 'Hide the lockbox beside the room'}</button><button data-m="home">Put the lockbox back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
+    m.innerHTML = `<button data-m="vis">${trunkPref.hidden ? 'Show storage beside the room' : 'Hide storage beside the room'}</button><button data-m="home">Put storage back by the hall wall</button><button data-m="open">${trunkIsOpen() ? 'Hide the contents' : 'Show the contents'}</button>`;
     m.style.top = (e.clientY + 6) + 'px'; m.style.left = Math.min(e.clientX, window.innerWidth - 220) + 'px'; document.body.appendChild(m);
     const off = ev => { if (!m.contains(ev.target)) { m.remove(); window.removeEventListener('pointerdown', off, true); } }; setTimeout(() => window.addEventListener('pointerdown', off, true), 0);
     m.addEventListener('click', ev => { const k = ev.target.dataset.m; if (k === 'vis') { trunkPref.hidden = !trunkPref.hidden; trunkSave(); } else if (k === 'home') { trunkPref.hidden = false; trunkPlace(ROOM.w + 44, 104); trunkSave(); } else if (k === 'open') { trunkIsOpen() ? trunkClose() : trunkOpen(); } m.remove(); window.removeEventListener('pointerdown', off, true); }); });
@@ -4848,10 +4848,10 @@ const HINTS = [
   ['#bSite', 'Site', '', 'The room itself: its specs, and Orders, the rules over everything in it.'],
   ['#bDetails', 'Details', '', 'The card for what is selected: its size, controls, material and notes.'],
   ['#bUndo', 'Undo', 'Ctrl Z', ''], ['#bRedo', 'Redo', 'Ctrl Shift Z', ''],
-  ['#bShack', 'Shack', '', 'The site office. Hire a model on a Channel, give the Lead a Job, and it runs a Crew of Hands: it hires them, gives each a Job, calls them and fires them. Click a Hand to read or call it yourself.'],
-  ['#bStaging', 'Staging', '', 'Everything in the room, stage by stage. The arrows on a stage fold or unfold every stage under it.'],
-  ['#bDeck', 'Laydown', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models.'],
-  ['#bTrunk', 'Lockbox', '', 'Storage for things you want out of the room for now. Click a card to put it back; drag a thing onto the lockbox or this button to put it away. Pack puts everything outside the Shell in; Dump lays it all out beside the lockbox. Click the lockbox in the room to take out the last thing put in; press and hold it to dump. Walls and hookup points stay in the room.'],
+  ['#bWorkers', 'Workers', '', 'The site office. Hire a model on a Channel, give the Lead a Job, and it runs a Crew of Hands: it hires them, gives each a Job, calls them and fires them. Click a Hand to read or call it yourself.'],
+  ['#bStage', 'Stage', '', 'Everything in the room, stage by stage. The arrows on a stage fold or unfold every stage under it.'],
+  ['#bDeckCell', 'Deck', '', 'Every kind of thing you can put in the room, as cards. Click a card to add it at the centre of the view, or drag it in. Models opens your own folders of 3D models.'],
+  ['#bStorage', 'Storage', '', 'Things you want out of the room for now. Click a card to put it back; drag a thing onto Storage or this button to put it away. Pack puts everything outside the Shell in; Dump lays it all out beside Storage. Click Storage in the room to take out the last thing put in; press and hold it to dump. Walls and hookup points stay in the room.'],
   ['#tools [data-tool="select"]', 'Select / Move', 'V', 'Click a thing to select it. Drag to move it, Shift-drag to raise or lower it, drag the ring to turn it. Alt-drag moves without snapping. Arrows nudge, Shift-arrows by a foot. R turns 90°, [ and ] turn by the step. Ctrl D duplicates, Del deletes. Hold Tab and click to pick one piece of a thing.'],
   ['#bHud', 'Peek', '', 'Point at anything, in the room or on the screen, to see what it is and how to use it. Right-click or the arrow sets what shows and how things are highlighted.'],
   ['#tools [data-tool="measure"]', 'Measure', 'M', 'Click two points; corners snap. Shift locks an axis. Esc cancels. The arrow has the grid and the units.'],
@@ -4873,7 +4873,7 @@ const HINTS = [
 ];
 
 function hintsApply() { for (const [q, nm, key, hint] of HINTS) { const el = document.querySelector(q); if (!el) continue; el.dataset.nm = nm; if (key) el.dataset.key = key; if (hint) el.dataset.hint = hint; el.removeAttribute('title'); el.setAttribute('aria-label', nm); } }
-// ---------- Shack: the site office. A model on the local server is hired here, and a Lead with a Job runs a Crew of Hands ----------
+// ---------- Workers: the site office. A model on the local server is hired here, and a Lead with a Job runs a Crew of Hands ----------
 // Every thread (the Lead, each Hand) is its own talk with the hired model. The Lead manages the crew by writing HIRE, CALL and FIRE lines.
 let SHACK_URL = typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? `${location.protocol}//${location.hostname}:8777` : 'http://127.0.0.1:8777';
 const shack = { models: [], active: null, serverUp: false, el: null, busy: false, stop: false, abort: null, polling: null, lead: { name: ui.leadName || 'Lead', job: '', msgs: [] }, hands: [], view: '@lead' }; // view: '@lead' or a Hand's name
@@ -5004,10 +5004,10 @@ function shackPanel() {
 // ---------- the dock: icons along the top of the right-hand panel, each showing or hiding its cell; drag a cell's bottom edge to size it ----------
 // Drag an icon along the bar to reorder the cells. Each cell docks and undocks from the button on its heading; dragging its name undocks it,
 // and dropping a loose cell back on the panel docks it there. The panel itself undocks from the end of the bar and docks to whichever edge it is dropped on.
-const CELLS = [['shack', 'Shack', 'ph-hard-hat', 'bShack'], ['staging', 'Staging', 'ph-tree-structure', 'bStaging'], ['laydown', 'Laydown', 'ph-cards', 'bDeck'], ['lockbox', 'Lockbox', 'ph-lock-key', 'bTrunk'], ['site', 'Site', 'ph-map-trifold', 'bSite'], ['details', 'Details', 'ph-info', 'bDetails']];
+const CELLS = [['workers', 'Workers', 'ph-hard-hat', 'bWorkers'], ['stage', 'Stage', 'ph-tree-structure', 'bStage'], ['deck', 'Deck', 'ph-cards', 'bDeckCell'], ['storage', 'Storage', 'ph-lock-key', 'bStorage'], ['site', 'Site', 'ph-map-trifold', 'bSite'], ['details', 'Details', 'ph-info', 'bDetails']];
 function cellOn(name) { const c = document.getElementById('cell-' + name); return !!c && !c.hidden; }
 function cellShow(name, on) { const c = document.getElementById('cell-' + name); if (!c) return; c.hidden = !on; ui.cells[name].on = on; uiSave(); document.getElementById(CELLS.find(x => x[0] === name)[3])?.classList.toggle('on', on); if (on && c.classList.contains('float')) cellFront(c);
-  if (on && name === 'laydown') deckRefresh(); else if (on && name === 'lockbox') trunkUI(); } // a card list is drawn when its cell is shown, whichever button showed it
+  if (on && name === 'deck') deckRefresh(); else if (on && name === 'storage') trunkUI(); } // a card list is drawn when its cell is shown, whichever button showed it
 const dockOrder = () => { const o = (ui.cellOrder || []).filter(n => CELLS.some(c => c[0] === n)); for (const [n] of CELLS) if (!o.includes(n)) o.push(n); return o; };
 function dockLayout() { // the icons and the docked cells, in order
   const dock = document.getElementById('dock'), bar = dock.querySelector('.dkbar'), end = bar.querySelector('.dkend');
@@ -5024,7 +5024,7 @@ function cellFloat(name, on, at) { // undock a cell to a window of its own, or d
   uiSave();
 }
 function initDock(bodies) {
-  ui.cells = Object.assign({ shack: { on: true, h: 380 }, staging: { on: true, h: 320 }, laydown: { on: false, h: 360 }, lockbox: { on: false, h: 300 }, site: { on: false, h: 220 }, details: { on: true, h: 460 } }, ui.cells);
+  ui.cells = Object.assign({ workers: { on: true, h: 380 }, stage: { on: true, h: 320 }, deck: { on: false, h: 360 }, storage: { on: false, h: 300 }, site: { on: false, h: 220 }, details: { on: true, h: 460 } }, ui.cells);
   for (const [n] of CELLS) ui.cells[n] = Object.assign({ on: false, h: 300 }, ui.cells[n]);
   const dock = document.createElement('div'); dock.id = 'dock'; const bar = document.createElement('div'); bar.className = 'dkbar'; dock.appendChild(bar);
   bar.insertAdjacentHTML('beforeend', '<span class="dkend"></span><button class="tb icon" id="bSide" data-nm="Undock the panel" data-hint="Lift the whole panel off its edge. Drag it by the bar; drop it on the left or right edge of the window to dock it there."><i class="ph ph-sidebar-simple"></i></button>');
@@ -5266,13 +5266,13 @@ function initBar() {
   { const em = q('#exportMenu'); if (em) { document.body.appendChild(em); Object.assign(em.style, { position: 'fixed', zIndex: 40, right: 'auto' }); q('#bExport').addEventListener('click', () => { const r = q('#bExport').getBoundingClientRect(); em.style.top = (r.bottom + 6) + 'px'; em.style.left = r.left + 'px'; }); } }
 
   // the buttons
-  // the dock: Shack, Staging, Laydown and Lockbox as cells in the right-hand panel; the Laydown and Lockbox icons are the Deck and Trunk buttons
+  // the dock: Workers, Stage, Deck and Storage as cells in the right-hand panel
   { const treeSec = q('#tree') && q('#tree').closest('.sec'), siteEl = html('<div id="site"></div>');
     siteEl.addEventListener('change', e => { if (e.target.dataset.site === 'knobs') { state.hidden.knobs = e.target.checked; applyVisibility(); commit(); renderInspector(); } });
-    initDock({ shack: shackPanel(), staging: q('#tree'), laydown: cardPanel('deck'), lockbox: cardPanel('trunk'), site: siteEl, details: q('#inspector') }); if (treeSec) treeSec.remove(); renderSite();
-    q('#cell-lockbox .cellh').insertAdjacentHTML('beforeend', '<button class="btn btn-secondary" id="lbPD"></button>');
+    initDock({ workers: shackPanel(), stage: q('#tree'), deck: cardPanel('deck'), storage: cardPanel('trunk'), site: siteEl, details: q('#inspector') }); if (treeSec) treeSec.remove(); renderSite();
+    q('#cell-storage .cellh').insertAdjacentHTML('beforeend', '<button class="btn btn-secondary" id="lbPD"></button>');
     q('#lbPD').addEventListener('click', e => { e.stopPropagation(); if (e.currentTarget.dataset.pd === 'dump') lockboxDump(); else lockboxPack(); });
-    trunkUI(); if (cellOn('laydown')) deckRefresh(); }
+    trunkUI(); if (cellOn('deck')) deckRefresh(); }
   const bDraw = mk('bDraw', 'ph-highlighter'); bDraw.dataset.tool = 'wall'; bDraw.addEventListener('click', () => { if (state.view !== 'plan') setView('plan'); }, true);
   const bFixed = mk('bFixed', 'ph-cube'); bFixed.dataset.view = 'iso';
   const bFlat = mk('bFlat', 'ph-square'); bFlat.addEventListener('click', e => { e.stopPropagation(); setView(lastFlat); });

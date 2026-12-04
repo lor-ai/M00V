@@ -3,7 +3,7 @@
 
 /* ===== M00V theme: the app's variables over Nocturne =====
    Every rule below draws from these. Change one here and it changes everywhere; set one on a narrower selector
-   (#top, #dock, #cell-lockbox, #stylePop, .tpop, …) and it changes only there. The Theme panel writes them. */
+   (#top, #dock, #cell-storage, #stylePop, .tpop, …) and it changes only there. The Theme panel writes them. */
 :root {
   /* surfaces */
   --ui-chrome-bg: var(--color-surface);   /* top bar, status bar, dock bar, cells */
@@ -238,9 +238,9 @@ body > #dkPanel { width: 440px; } body > #dkPanel .clist { max-height: 62vh; } /
 #hudPanel .hpair { display: grid; grid-template-columns: 1fr 112px 34px; gap: 6px; align-items: center; margin: 4px 0; } #hudPanel select { font: inherit; } #hudPanel input[type=color] { width: 32px; height: 22px; padding: 0; border: 0; background: none; }
 .tr.trk .nm { font-style: italic; } .tr .x.trkmark, .tr .x.boxin { color: var(--color-accent-300); }
 
-/* ===== Lockbox ===== */
-#bTrunk { position: relative; } #bTrunk .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
-#bTrunk.hot { outline: 2px solid var(--color-accent); outline-offset: 2px; transform: scale(1.15); }
+/* ===== Storage ===== */
+#bStorage { position: relative; } #bStorage .cnt { position: absolute; right: -4px; top: -4px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--color-accent); color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
+#bStorage.hot { outline: 2px solid var(--color-accent); outline-offset: 2px; transform: scale(1.15); }
 .cardp { position: fixed; z-index: 30; width: 372px; max-width: 92vw; padding: var(--ui-pad); border-radius: var(--ui-panel-radius); background: var(--ui-panel-bg); border: 1px solid var(--ui-edge); color: inherit; font-size: 12px; }
 .cardp .clist { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ts, 76px), 1fr)); gap: 6px; max-height: 52vh; overflow: auto; }
 .cardp .clist.list { grid-template-columns: 1fr; gap: 2px; } .cardp .mtile.hl { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent); }
@@ -294,7 +294,7 @@ body.foldL #left, body.foldR #right, body.foldT #top { cursor: pointer; overflow
 .tpop { position: fixed; z-index: 30; width: 320px; max-width: 92vw; max-height: 78vh; overflow: auto; padding: 10px 2px 6px; border-radius: var(--ui-panel-radius); background: var(--ui-panel-bg); border: 1px solid var(--ui-edge); color: inherit; font-size: 12px; }
 .tpop .tph { display: flex; align-items: center; gap: 8px; padding: 0 var(--ui-pad) 6px; cursor: move; user-select: none; } .tpop .tph b { flex: 1; } .tpop .sec { padding-left: var(--ui-pad); padding-right: var(--ui-pad); } .tpop { resize: both; min-width: 200px; min-height: 80px; }
 
-/* ===== Shack ===== */
+/* ===== Workers ===== */
 .cm { padding: 4px 6px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
 .cm-u { background: color-mix(in srgb, var(--color-accent) 18%, transparent); text-align: right; margin-left: 20%; }
 .cm-a { background: color-mix(in srgb, var(--color-text) 8%, transparent); margin-right: 20%; }

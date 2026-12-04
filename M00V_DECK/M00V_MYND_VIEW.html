@@ -32,9 +32,9 @@
                height: calc((var(--th) - 1px) / var(--tz)); zoom: var(--tz); overflow-x: auto; overflow-y: hidden; }
   body.foldT #top > .zm { display: none; } body.foldT #top { cursor: pointer; overflow: hidden; }
   .brand { display: flex; align-items: center; gap: 8px; margin-right: var(--space-4); white-space: nowrap; cursor: pointer; }
-  .brand .sigil { flex: none; width: 30px; height: 30px; }
+  .brand .sigil { flex: none; width: 32px; height: 32px; }
   .brand b { font-weight: 500; font-size: 15px; letter-spacing: -0.01em; }
-  .brand .mynd { font-size: 13px; writing-mode: vertical-lr; transform: rotate(180deg); line-height: 1; letter-spacing: .04em; }
+  .brand .mynd { font-size: 6px; letter-spacing: .1em; text-transform: uppercase; opacity: .42; writing-mode: vertical-rl; transform: rotate(180deg); margin-right: 3px; margin-left: 5px; user-select: none; }
   .z0 { position: relative; display: inline-block; font-size: inherit; }
   .z0::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0.09em; min-width: 1px; height: 0.86em; background: currentColor; border-radius: 1px; transform: translate(-50%, -50%) rotate(24deg); }
   .spacer { flex: 1; }
@@ -137,6 +137,49 @@
   .score.mid { background: color-mix(in srgb, #e0af68 20%, transparent); color: #e0af68; }
   .score.low { background: color-mix(in srgb, #f7768e 20%, transparent); color: #f7768e; }
 
+  /* workers (shack duplicate) */
+  .input { padding: 3px 6px; font: inherit; font-size: 12px; background: var(--ui-ctl-bg); color: var(--color-text); border: 1px solid var(--ui-ctl-edge); border-radius: var(--ui-radius); }
+  .shk { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; font-size: 12px; }
+  .shk .shrow { display: flex; gap: 4px; align-items: center; font-size: 11px; } .shk .shrow .input { padding: 3px 6px; font-size: 12px; }
+  .shk .shrow .btn { flex: 1; justify-content: center; padding: 3px 6px; font-size: 11px; min-height: var(--ui-ctl-h-sm); }
+  .tr { display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 4px; border-radius: 4px; cursor: default; user-select: none; }
+  .tr:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+  .tr.sel { background: var(--color-accent-900, color-mix(in srgb, var(--color-accent) 12%, transparent)); color: var(--color-accent-200, var(--color-accent)); }
+  .tr > i { font-size: 14px; color: var(--color-neutral-500); flex: none; }
+  .tr.sel > i { color: var(--color-accent-400, var(--color-accent)); }
+  .tr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr .meta { font-size: 11px; color: var(--color-neutral-500); white-space: nowrap; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+  .tr .x { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent;
+           color: var(--color-neutral-600); border-radius: 4px; cursor: pointer; font-size: 12px; padding: 0; }
+  .tr .x:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 9%, transparent); }
+  #wkCrew .tr { height: 24px; cursor: pointer; }
+  #wkMsgs { flex: 1; min-height: 60px; overflow-y: auto; padding: 2px; line-height: 1.4; }
+  #wkMsgs:empty::before { content: 'Hire a model, then give the Lead a Job or call it.'; opacity: .4; font-size: 11px; display: block; text-align: center; padding: 20px 0; }
+  .cm { padding: 4px 6px; border-radius: 6px; margin: 2px 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+  .cm-u { background: color-mix(in srgb, var(--color-accent) 18%, transparent); text-align: right; margin-left: 20%; }
+  .cm-a { background: color-mix(in srgb, var(--color-text) 8%, transparent); margin-right: 20%; }
+  .cm-c { border-left: 2px solid color-mix(in srgb, var(--color-accent) 50%, transparent); font-size: 11px; opacity: .85; margin-right: 10%; border-radius: 0; }
+
+  /* proxy panel */
+  .prx { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; font-size: 12px; }
+  .prx .shrow { display: flex; gap: 4px; align-items: center; font-size: 11px; }
+  .prx .tcat { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--ui-muted); margin: 8px 0 2px; }
+  .prx .tcat:first-child { margin-top: 0; }
+  .prx .tentry { display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 4px; font-size: 11px; cursor: default; }
+  .prx .tentry:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+  .prx .tentry .tn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prx .tentry .td { flex: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-neutral-500); font-size: 10px; }
+  .prx .tentry .rdy { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .prx .tentry .tbtn { border: 0; background: none; color: var(--color-accent); cursor: pointer; font-size: 12px; padding: 2px; border-radius: 4px; }
+  .prx .tentry .tbtn:hover { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+  .prx .tentry.active { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+  .prx .tentry.active .tn { color: var(--color-accent-300, var(--color-accent)); }
+  .prx .tlist { flex: 1; overflow-y: auto; min-height: 60px; }
+  .prx .pfilter { width: 100%; padding: 3px 6px; font: inherit; font-size: 11px; background: var(--ui-ctl-bg); color: var(--color-text); border: 1px solid var(--ui-ctl-edge); border-radius: var(--ui-radius); }
+  .prx .ptabs { display: flex; gap: 2px; }
+  .prx .ptabs button { flex: 1; border: 1px solid var(--ui-ctl-edge); background: transparent; color: var(--color-text); font: inherit; font-size: 11px; padding: 3px 6px; border-radius: var(--ui-radius); cursor: pointer; }
+  .prx .ptabs button.on { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); color: var(--color-accent-300, var(--color-accent)); }
+
   /* stage */
   #views { grid-area: stage; display: flex; position: relative; }
   .view { flex: 1; position: relative; min-width: 0; overflow: hidden; }
@@ -181,6 +224,7 @@
 </div></aside>
 
 <!-- content containers adopted into cells by JS -->
+<div id="workers" hidden></div>
 <div id="nav" hidden></div>
 <div id="types" class="types" hidden></div>
 <div id="levels" hidden></div>
@@ -526,11 +570,188 @@ document.getElementById('top').addEventListener('click', function () { if (ui.fT
 
 uiApply();
 
+// ===== Workers: local model chat (duplicate of M00V's Shack, renamed) =====
+var WK_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? location.protocol + '//' + location.hostname + ':8777' : 'http://127.0.0.1:8777';
+var wk = { models: [], active: null, serverUp: false, el: null, busy: false, stop: false, abort: null, polling: null, lead: { name: ui.leadName || 'Lead', job: '', msgs: [] }, hands: [], view: '@lead' };
+function wkThread(nm) { return nm === '@lead' ? wk.lead : wk.hands.find(function (h) { return h.name === nm; }); }
+function wkPost(path, body) { return fetch(WK_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t.slice(0, 200)); }); return r; }); }
+function wkReady() { return !!wk.active || (alert('Hire a model first'), false); }
+function wkCheck() { fetch(WK_URL + '/health').then(function (r) { return r.json(); }).then(function (j) { wk.serverUp = j.server === 'm00v'; wkStatus(); }).catch(function () { wk.serverUp = false; wkStatus(); }); }
+function wkRoll() {
+  wkCheck();
+  fetch(WK_URL + '/comm/models').then(function (r) { return r.json(); }).then(function (j) { wk.models = j.models || []; if (!wk.active) wk.active = (wk.models.find(function (m) { return m.status === 'loaded'; }) || {}).id || null; wkSelect(); }).catch(function () { wk.models = []; wkSelect(); });
+}
+function wkChannel(port) { var p = parseInt(port, 10); if (!p || p < 1 || p > 65535) return; WK_URL = WK_URL.replace(/:\d+$/, ':' + p); wk.active = null; wkRoll(); }
+function wkHire(id) {
+  if (!id) return; if (wk.active && wk.active !== id) wkFire();
+  wkPost('/comm/load', { model: id }).then(function () { wk.active = id; wkRoll(); }).catch(function (e) { alert('Could not hire ' + id + ': ' + e.message); });
+}
+function wkFire() { if (!wk.active) return; wkPost('/comm/unload', { model: wk.active }).catch(function () {}); wk.active = null; wkRoll(); }
+function wkScene() { return 'You are working in M00V-MYND, a directed-hypergraph viewer for a room-reconstruction pipeline. The deck has ' + (window.graphData ? window.graphData.nodes.length : '?') + ' cards.'; }
+function wkLeadBrief() {
+  var crew = wk.hands.length ? wk.hands.map(function (h) { return h.name + ' (job: ' + h.job + ')'; }).join('; ') : 'nobody yet';
+  return 'You are ' + wk.lead.name + ', the Lead on a job in M00V-MYND. ' + wkScene() + '\nYour Job: ' + (wk.lead.job || 'none given yet. Ask what it is.') + '\nCrew: ' + crew + '\nYou can HIRE name job, CALL name message, FIRE name. Write DONE when finished.';
+}
+function wkHandBrief(h) { return 'You are ' + h.name + ', a Hand on a crew in M00V-MYND. ' + wkScene() + ' The Lead gave you this job: ' + h.job + '. Do it and report back plainly and briefly.'; }
+function esc(s) { var d = document.createElement('span'); d.textContent = s; return d.innerHTML; }
+function wkAsk(t) {
+  var m = { role: 'assistant', content: '' }, ctrl = new AbortController(); wk.abort = ctrl; t.msgs.push(m);
+  return fetch(WK_URL + '/comm/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+    body: JSON.stringify({ model: wk.active, stream: true, max_tokens: 800, chat_template_kwargs: { enable_thinking: false }, messages: [{ role: 'system', content: t === wk.lead ? wkLeadBrief() : wkHandBrief(t) }].concat(t.msgs.slice(-20).map(function (x) { return { role: x.role, content: x.content }; })) }) })
+  .then(function (r) { var reader = r.body.getReader(), dec = new TextDecoder(), buf = '';
+    function read() { return reader.read().then(function (res) { if (res.done) return m.content;
+      buf += dec.decode(res.value, { stream: true }); var lines = buf.split('\n'); buf = lines.pop();
+      for (var i = 0; i < lines.length; i++) { var ln = lines[i]; if (!ln.startsWith('data: ') || ln === 'data: [DONE]') continue;
+        try { var d = JSON.parse(ln.slice(6)).choices[0].delta.content; if (d) { m.content += d; if (wk.view === (t === wk.lead ? '@lead' : t.name)) wkMsgs(); } } catch (e2) {} }
+      return read(); }); } return read(); })
+  .catch(function (e) { if (e.name !== 'AbortError') throw e; })
+  .then(function () { if (!m.content) { var i = t.msgs.indexOf(m); if (i >= 0) t.msgs.splice(i, 1); } wk.abort = null; return m.content || ''; });
+}
+var leadOrdersRe = /^(HIRE|CALL|FIRE)\s+(\S+)\s*(.*)/i;
+function wkLeadOrders(text) { var cmds = [], say = text; (text || '').split('\n').forEach(function (ln) { var m = ln.match(leadOrdersRe); if (m) cmds.push(m); }); return { cmds: cmds, say: say }; }
+function wkLeadRun() {
+  return wkAsk(wk.lead).then(function (said) {
+    var parsed = wkLeadOrders(said); if (!parsed.cmds.length || wk.stop) return;
+    var chain = Promise.resolve(), notes = [];
+    parsed.cmds.forEach(function (cmd) { chain = chain.then(function () {
+      if (wk.stop) return; var verb = cmd[1].toUpperCase(), name = cmd[2], text = cmd[3];
+      var h = wk.hands.find(function (x) { return x.name.toLowerCase() === name.toLowerCase(); });
+      if (verb === 'FIRE') { if (h) { wk.hands.splice(wk.hands.indexOf(h), 1); if (wk.view === h.name) wk.view = '@lead'; } wkCrew(); return; }
+      if (verb === 'HIRE') { if (h) return; wk.hands.push(h = { name: name, job: text, msgs: [] }); h.msgs.push({ role: 'user', content: 'Your job: ' + text, tag: wk.lead.name }); }
+      else if (verb === 'CALL') { if (!h) return; h.msgs.push({ role: 'user', content: text, tag: wk.lead.name }); }
+      wkCrew(); if (wk.view === h.name) wkMsgs();
+      return wkAsk(h).then(function (ans) { notes.push(h.name + ' says: ' + (ans || '(nothing)')); });
+    }); });
+    return chain.then(function () { if (notes.length) { wk.lead.msgs.push({ role: 'user', content: notes.join('\n'), tag: 'crew' }); wkMsgs(); return wkLeadRun(); } });
+  });
+}
+function wkGo(fn) { wk.busy = true; wk.stop = false; wkInput(); fn().catch(function (e) { if (e.name !== 'AbortError') alert('Workers: ' + e.message); }).then(function () { wk.busy = false; wkInput(); wkCrew(); wkMsgs(); }); }
+function wkSend(text) { text = text.trim(); if (!text || wk.busy || !wkReady()) return; var t = wkThread(wk.view) || wk.lead; t.msgs.push({ role: 'user', content: text }); wkMsgs(); wkGo(function () { return t === wk.lead ? wkLeadRun() : wkAsk(t); }); }
+function wkJob(text) { text = text.trim(); if (!text || wk.busy || !wkReady()) return; Object.assign(wk.lead, { job: text, msgs: [{ role: 'user', content: 'Here is the Job: ' + text }] }); wk.hands = []; wk.view = '@lead'; wkCrew(); wkMsgs(); wkGo(wkLeadRun); }
+function wkq(s) { return wk.el ? wk.el.querySelector(s) : null; }
+function wkStatus() { var d = wkq('#wkDot'); if (d) { d.style.background = wk.serverUp ? '#4ade80' : '#f87171'; d.title = wk.serverUp ? 'Model server is up' : 'Nothing answers on this channel'; } }
+function wkSelect() { wkCrew(); var s = wkq('#wkModel'); if (s) s.innerHTML = '<option value="">— pick a model —</option>' + wk.models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === wk.active ? ' selected' : '') + '>' + esc(m.id) + (m.status === 'loaded' ? ' · hired' : m.status === 'loading' ? ' · loading' : '') + '</option>'; }).join(''); }
+function wkCrew() {
+  var c = wkq('#wkCrew'); if (!c) return;
+  var r = function (t, icon, pad, fire) { var k = t === wk.lead ? '@lead' : t.name; return '<div class="tr' + (wk.view === k ? ' sel' : '') + '" data-th="' + esc(k) + '" style="padding-left:' + pad + 'px"><i class="ph ' + icon + '"></i><span class="nm">' + esc(t.name) + '</span><span class="meta">' + esc(t === wk.lead ? wk.active || 'no model hired' : t.job || 'no job') + '</span>' + (fire ? '<button class="x" data-fire="' + esc(t.name) + '" title="Fire ' + esc(t.name) + '"><i class="ph ph-x"></i></button>' : '') + '</div>'; };
+  c.innerHTML = r(wk.lead, 'ph-clipboard-text', 4, false) + wk.hands.map(function (h) { return r(h, 'ph-hand', 22, true); }).join('');
+}
+function wkMsgs() {
+  var b = wkq('#wkMsgs'), t = wkThread(wk.view) || wk.lead; if (!b) return;
+  b.innerHTML = t.msgs.map(function (m) { return m.tag ? '<div class="cm cm-c"><b>' + m.tag + '</b> ' + esc(m.content) + '</div>' : '<div class="cm cm-' + (m.role === 'user' ? 'u' : 'a') + '">' + esc(m.content) + '</div>'; }).join(''); b.scrollTop = b.scrollHeight;
+  var inp = wkq('#wkIn'); if (inp) inp.placeholder = 'Call ' + (t.name || 'Lead') + '…';
+}
+function wkInput() { var i = wkq('#wkIn'), b = wkq('#wkSend'); if (i) i.disabled = wk.busy; if (b) b.innerHTML = '<i class="ph ' + (wk.busy ? 'ph-stop-circle' : 'ph-paper-plane-tilt') + '"></i>'; }
+function workersPanel() {
+  var d = document.createElement('div'); d.className = 'shk';
+  d.innerHTML = '<div class="shrow"><span id="wkDot" style="width:8px;height:8px;border-radius:50%;background:#f87171;flex:none"></span>' +
+    '<label style="flex:none;opacity:.6">Channel</label><input id="wkPort" class="input" type="number" min="1" max="65535" value="' + WK_URL.split(':').pop() + '" style="width:62px;flex:none">' +
+    '<select id="wkModel" class="input" style="flex:1;min-width:0"></select></div>' +
+    '<div class="shrow"><button class="btn btn-secondary" id="wkHire"><i class="ph ph-user-plus"></i>Hire</button><button class="btn btn-secondary" id="wkFire"><i class="ph ph-user-minus"></i>Fire</button><button class="btn btn-secondary" id="wkRoll"><i class="ph ph-arrows-clockwise"></i>Roll</button></div>' +
+    '<div class="shrow"><i class="ph ph-clipboard-text" style="opacity:.6"></i><input id="wkJob" class="input" placeholder="Job for the Lead" style="flex:1;min-width:0"><button class="hbtn" id="wkJobGo"><i class="ph ph-play"></i></button></div>' +
+    '<div id="wkCrew"></div><div id="wkMsgs"></div>' +
+    '<div class="shrow"><input id="wkIn" class="input" placeholder="Call Lead…" style="flex:1;min-width:0"><button class="hbtn" id="wkSend"><i class="ph ph-paper-plane-tilt"></i></button></div>';
+  wk.el = d;
+  d.querySelector('#wkHire').addEventListener('click', function () { wkHire(d.querySelector('#wkModel').value); });
+  d.querySelector('#wkFire').addEventListener('click', wkFire);
+  d.querySelector('#wkRoll').addEventListener('click', wkRoll);
+  d.querySelector('#wkPort').addEventListener('change', function (e) { wkChannel(e.target.value); });
+  d.querySelector('#wkJobGo').addEventListener('click', function () { wkJob(d.querySelector('#wkJob').value); });
+  d.querySelector('#wkJob').addEventListener('keydown', function (e) { if (e.key === 'Enter') wkJob(d.querySelector('#wkJob').value); });
+  d.querySelector('#wkSend').addEventListener('click', function () { if (wk.busy) { wk.stop = true; if (wk.abort) wk.abort.abort(); return; } wkSend(d.querySelector('#wkIn').value); d.querySelector('#wkIn').value = ''; });
+  d.querySelector('#wkIn').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); d.querySelector('#wkSend').click(); } });
+  d.querySelector('#wkCrew').addEventListener('click', function (e) {
+    var f = e.target.closest('[data-fire]'); if (f) { if (!wk.busy) { wk.hands = wk.hands.filter(function (h) { return h.name !== f.dataset.fire; }); if (wk.view === f.dataset.fire) wk.view = '@lead'; wkCrew(); wkMsgs(); } return; }
+    var r = e.target.closest('[data-th]'); if (r && wk.view !== r.dataset.th) { wk.view = r.dataset.th; wkCrew(); wkMsgs(); }
+  });
+  wkCrew(); wkMsgs(); wkRoll();
+  clearInterval(wk.polling); wk.polling = setInterval(wkCheck, 15000);
+  return d;
+}
+
+// ===== Proxy: tool lifecycle manager (port 5180) =====
+var px = { master: {}, active: {}, toolsets: [], up: false, tab: 'all', filter: '' };
+function pxFetch(path) { return fetch(path).then(function (r) { return r.json(); }).catch(function () { return null; }); }
+function pxRefresh() {
+  Promise.all([pxFetch('/proxy/master'), pxFetch('/proxy/active'), pxFetch('/proxy/health'), pxFetch('/proxy/toolsets')]).then(function (res) {
+    if (res[0]) px.master = (res[0].mcpServers || res[0]);
+    if (res[1]) px.active = (res[1].mcpServers || res[1]);
+    px.up = !!(res[2] && (res[2].server || res[2].up));
+    px.toolsets = res[3] || [];
+    pxDraw();
+  });
+}
+function pxDraw() {
+  var el = px.el; if (!el) return;
+  var dot = el.querySelector('#pxDot'); if (dot) { dot.style.background = px.up ? '#4ade80' : '#f87171'; dot.title = px.up ? 'Proxy up on 5180' : 'Proxy not responding'; }
+  var allBtn = el.querySelector('[data-pt="all"]'); if (allBtn) allBtn.textContent = 'All (' + Object.keys(px.master).length + ')';
+  var list = el.querySelector('#pxList'); if (!list) return;
+  var tools = px.tab === 'active' ? px.active : px.master;
+  var cats = {}, filter = px.filter.toLowerCase();
+  for (var name in tools) {
+    var t = tools[name];
+    if (filter && name.toLowerCase().indexOf(filter) < 0 && (t.description || '').toLowerCase().indexOf(filter) < 0 && (t.category || '').toLowerCase().indexOf(filter) < 0 && ((t.tags || []).join(' ')).toLowerCase().indexOf(filter) < 0) continue;
+    var cat = t.category || 'other';
+    if (!cats[cat]) cats[cat] = [];
+    cats[cat].push({ name: name, t: t });
+  }
+  if (px.tab === 'presets') {
+    list.innerHTML = px.toolsets.length ? px.toolsets.map(function (s) {
+      return '<div class="tentry"><span class="tn"><b>' + esc(s.name) + '</b></span><span class="td">' + s.tools + ' tools' + (s.description ? ' — ' + esc(s.description) : '') + '</span></div>';
+    }).join('') : '<div style="opacity:.4;text-align:center;padding:16px;font-size:11px">No saved toolsets</div>';
+    return;
+  }
+  var html = '';
+  var catOrder = Object.keys(cats).sort();
+  for (var ci = 0; ci < catOrder.length; ci++) {
+    var c = catOrder[ci], entries = cats[c];
+    html += '<div class="tcat">' + esc(c) + ' (' + entries.length + ')</div>';
+    for (var ei = 0; ei < entries.length; ei++) {
+      var e = entries[ei], isActive = !!px.active[e.name], rdy = e.t.ready;
+      var cardId = e.t.cardId || '';
+      html += '<div class="tentry' + (isActive ? ' active' : '') + '" data-tool="' + esc(e.name) + '" title="' + esc(e.t.description || '') + (cardId ? '\nCard: ' + cardId : '') + (e.t.source ? '\nSource: ' + e.t.source : '') + '">' +
+        '<span class="rdy" style="background:' + (isActive ? '#4ade80' : rdy ? '#e0af68' : '#555') + '"></span>' +
+        '<span class="tn">' + esc(e.name) + '</span>' +
+        '<span class="td">' + esc(e.t.description || '') + '</span>' +
+        '</div>';
+    }
+  }
+  list.innerHTML = html || '<div style="opacity:.4;text-align:center;padding:16px;font-size:11px">No tools found</div>';
+}
+function proxyPanel() {
+  var d = document.createElement('div'); d.className = 'prx';
+  d.innerHTML = '<div class="shrow"><span id="pxDot" style="width:8px;height:8px;border-radius:50%;background:#f87171;flex:none"></span>' +
+    '<span style="flex:none;opacity:.6;font-size:11px">Proxy :5180</span><span style="flex:1"></span>' +
+    '<button class="hbtn" id="pxRefresh" title="Refresh"><i class="ph ph-arrows-clockwise"></i></button></div>' +
+    '<div class="ptabs"><button class="on" data-pt="all">All (' + Object.keys(px.master).length + ')</button><button data-pt="active">Active</button><button data-pt="presets">Presets</button></div>' +
+    '<input class="pfilter" placeholder="Filter tools…" id="pxFilter">' +
+    '<div class="tlist" id="pxList"></div>';
+  px.el = d;
+  d.querySelector('#pxRefresh').addEventListener('click', pxRefresh);
+  d.querySelector('#pxFilter').addEventListener('input', function (e) { px.filter = e.target.value; pxDraw(); });
+  d.querySelector('.ptabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pt]'); if (!b) return;
+    px.tab = b.dataset.pt;
+    d.querySelectorAll('.ptabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    pxDraw();
+  });
+  d.querySelector('#pxList').addEventListener('click', function (e) {
+    var te = e.target.closest('[data-tool]'); if (!te) return;
+    var name = te.dataset.tool;
+    if (window.graphData) {
+      var card = window.graphData.nodes.find(function (n) { return n.id === 'tool:' + name; });
+      if (card) { show(A, card); side(); return; }
+    }
+  });
+  pxRefresh();
+  return d;
+}
+
 // ===== Cells: dock bar with reorderable, undockable sections (from M00V app.js initDock) =====
-var CELLS = [['nav', 'Navigate', 'ph-compass', 'bNav'], ['types', 'Types', 'ph-circles-three', 'bTypes'], ['levels', 'Levels', 'ph-stack', 'bLevels'], ['entry', 'Entry', 'ph-info', 'bEntry']];
+var CELLS = [['workers', 'Workers', 'ph-clipboard-text', 'bWorkers'], ['proxy', 'Proxy', 'ph-plugs-connected', 'bProxy'], ['nav', 'Navigate', 'ph-compass', 'bNav'], ['types', 'Types', 'ph-circles-three', 'bTypes'], ['levels', 'Levels', 'ph-stack', 'bLevels'], ['entry', 'Entry', 'ph-info', 'bEntry']];
 
 ui.cells = ui.cells || {};
-for (var ci = 0; ci < CELLS.length; ci++) ui.cells[CELLS[ci][0]] = Object.assign({ on: true, h: CELLS[ci][0] === 'entry' ? 300 : 180 }, ui.cells[CELLS[ci][0]]);
+for (var ci = 0; ci < CELLS.length; ci++) ui.cells[CELLS[ci][0]] = Object.assign({ on: true, h: CELLS[ci][0] === 'workers' ? 380 : CELLS[ci][0] === 'proxy' ? 320 : CELLS[ci][0] === 'entry' ? 300 : 180 }, ui.cells[CELLS[ci][0]]);
 
 var dock = document.getElementById('dock');
 var dkbar = document.createElement('div'); dkbar.className = 'dkbar'; dock.appendChild(dkbar);
@@ -573,6 +794,8 @@ function cellFloat(name, on, at) {
 
 // content elements that go into each cell
 var cellBodies = {
+  workers: workersPanel(),
+  proxy: proxyPanel(),
   nav: document.getElementById('nav') || document.createElement('div'),
   types: document.getElementById('types') || document.createElement('div'),
   levels: document.getElementById('levels') || document.createElement('div'),
