@@ -1,0 +1,539 @@
+https://huggingface.co/riship-nv/RGCN
+RGCN is a GNN that can be used to learn node embeddings for Graphs. These embeddings can be used for downstream learning tasks.
+riship-nv/RGCN
+
+https://huggingface.co/drzo/unicosys-hypergraph
+Unicosys Hypergraph Knowledge Model
+A trainable knowledge graph embedding model encoding the unified evidence hypergraph for Case 2025-137857.
+drzo/unicosys-hypergraph
+
+https://huggingface.co/sagawa/ReactionT5v1-forward
+sagawa/ReactionT5v1-forward
+https://github.com/sagawatatsuya/ReactionT5
+
+https://huggingface.co/ncfrey/ChemGPT-1.2B
+ncfrey/ChemGPT-1.2B
+
+https://huggingface.co/Kylan12/qwen-quantum
+Kylan12/qwen-quantum
+
+https://huggingface.co/thelamapi/next-1b
+thelamapi/next-1b
+
+https://huggingface.co/ziyux123/chefnmr2
+ziyux123/chefnmr2
+https://github.com/ml-struct-bio/chefnmr2
+
+TabPFN-3.5 is a transformer-based foundation model that uses in-context learning to solve tabular prediction problems in a forward pass. One checkpoint serves both classification and regression.
+https://huggingface.co/Prior-Labs/tabpfn_3_5
+Prior-Labs/tabpfn_3_5
+https://github.com/PriorLabs/TabPFN.
+
+Connect crystals, spectra, biological sequences, and biosignals to language models through trained projectors.
+https://huggingface.co/internlm/Sage-SciPerception
+internlm/Sage-SciPerception
+https://github.com/InternLM/Sage-SciPerception
+
+https://huggingface.co/Godseye1311/UniHyena-checkpoints
+Godseye1311/UniHyena-checkpoints
+
+https://huggingface.co/papers/2507.21990
+ChemDFM-R: An Chemical Reasoner LLM Enhanced with Atomized Chemical Knowledge
+https://huggingface.co/papers/2601.02075
+MDAgent2: Large Language Model for Code Generation and Knowledge Q&A in Molecular Dynamics
+
+https://huggingface.co/collections/ai-chem/chemx
+https://github.com/ai-chem/ChemX
+
+https://huggingface.co/AI4Chem
+https://huggingface.co/AI4Chem/ChemLLM-7B-Chat-1_5-DPO
+https://huggingface.co/AI4Chem/ChemLLM-7B-Chat-1_5-SFT
+
+MBZUAI/ChemLab-Assets
+https://huggingface.co/datasets/MBZUAI/ChemLab-Assets/tree/main/outputs
+
+AIMNet2: A Neural Network Potential to Meet your Neutral, Charged, Organic, and Elemental-Organic Needs
+https://github.com/isayevlab/aimnetcentral
+
+https://huggingface.co/papers/2601.02075
+MDAgent2: Large Language Model for Code Generation and Knowledge Q&A in Molecular Dynamics
+
+https://huggingface.co/dptech/Uni-Mol-Models
+dptech/Uni-Mol-Models
+
+https://huggingface.co/microsoft/bioemu
+microsoft/bioemu
+https://github.com/microsoft/bioemu
+
+
+https://huggingface.co/dptech/Uni-Mol-Models
+dptech/Uni-Mol-Models
+https://github.com/deepmodeling/Uni-Mol
+
+TorchSim: A new PyTorch-based molecular dynamics engine
+https://github.com/torchsim/torch-sim
+
+https://huggingface.co/IQuestLab/IQuest-UBio-MolFM-V1.5
+IQuestLab/IQuest-UBio-MolFM-V1.5
+https://github.com/IQuestLab/UBio-MolFM
+
+https://huggingface.co/isayevlab
+https://github.com/isayevlab
+
+https://opencatalystproject.org/
+https://github.com/facebookresearch/fairchem
+The Open Catalyst 2025 (OC25) Dataset and Models for Solid-Liquid Interfaces
+
+https://huggingface.co/facebook/UMA
+
+https://huggingface.co/seyonec/ChemBERTa-zinc-base-v1
+seyonec/ChemBERTa-zinc-base-v1
+
+https://huggingface.co/ziyux123/chefnmr2
+ziyux123/chefnmr2
+
+https://huggingface.co/Prior-Labs/tabpfn_3_5
+Prior-Labs/tabpfn_3_5
+https://github.com/PriorLabs/TabPFN
+
+https://huggingface.co/internlm/Sage-SciPerception
+internlm/Sage-SciPerception
+https://github.com/InternLM/Sage-SciPerception
+
+https://umap-learn.readthedocs.io/en/latest/
+https://github.com/lmcinnes/umap
+
+https://github.com/isayevlab/aimnetcentral
+isayevlab
+aimnetcentral
+
+https://huggingface.co/papers/2507.21990
+ChemDFM-R: An Chemical Reasoner LLM Enhanced with Atomized Chemical Knowledge
+https://github.com/OpenDFM/ChemFG-Tool
+
+https://github.com/OpenDFM
+
+https://github.com/OpenDFM/SciEval
+OpenDFM/SciEval
+https://github.com/OpenDFM/Rememberer
+https://huggingface.co/OpenDFM
+
+Boosting LLM's Molecular Structure Elucidation with Knowledge Enhanced Tree Search Reasoning
+Published on Jun 28, 2025
+https://github.com/HICAI-ZJU/K-MSE
+
+Training a Scientific Reasoning Model for Chemistry
+ChemVLR: Prioritizing Reasoning in Perception for Chemical Vision-Language Understanding
+Evaluating the Progression of Large Language Model Capabilities for Small-Molecule Drug Design
+Learning Adaptive Reasoning Paths for Efficient Visual Reasoning
+https://github.com/RunRiotComeOn/AVR
+
+https://huggingface.co/futurehouse/ether0
+futurehouse/ether0
+redponike/ether0-GGUF
+
+https://huggingface.co/papers/2506.08446
+A Survey on Large Language Models for Mathematical Reasoning
+https://huggingface.co/papers/2506.01710
+Reasoning-Table: Exploring Reinforcement Learning for Table Reasoning
+https://github.com/MJinXiang/Reasoning-Table
+
+
+Pasted text.txt
+
+Lets make a note to explore incorporating these as tools and inference models for research, reasoning, and simulation: ""
+
+Saved to tools-ml-models-to-explore.md in the BIOSYS project memory — organized into categories: retrosynthesis/reaction prediction, molecular embeddings, chemistry LLMs/reasoners, NMR/spectral, MD/simulation, GNNs, tabular ML, reasoning, and dimensionality reduction.
+
+A few that jump out as highest-priority for your existing threads:
+
+ReactionT5 + ChemDFM-R — direct complements to AiZynthFinder for forward prediction and reasoning over your synthesis routes
+AIMNet2 + TorchSim — neural potentials + PyTorch MD engine could feed your simulation layer without heavyweight classical MD setup
+ChefNMR2 + Sage-SciPerception — spectral prediction/interpretation tools that close the loop between synthesis and analytical verification
+TabPFN-3.5 — zero-shot tabular prediction via in-context learning is interesting for your .biosys card data (yield prediction, condition optimization) without training a custom model
+UMA / OC25 — Facebook's universal atomistic model and the solid-liquid interface dataset are relevant if you push toward catalyst or electrode work
+
+What's the integration vector you're thinking — local inference via GGUF/ONNX where possible, or API-wrapped, or wired into the AERA agent layer as callable tools?
+
+""https://huggingface.co/riship-nv/RGCN
+RGCN is a GNN that can be used to learn node embeddings for Graphs. These embeddings can be used for downstream learning tasks.
+riship-nv/RGCN
+
+https://huggingface.co/drzo/unicosys-hypergraph
+Unicosys Hypergraph Knowledge Model
+A trainable knowledge graph embedding model encoding the unified evidence hypergraph for Case 2025-137857.
+drzo/unicosys-hypergraph
+
+https://huggingface.co/sagawa/ReactionT5v1-forward
+sagawa/ReactionT5v1-forward
+https://github.com/sagawatatsuya/ReactionT5
+
+https://huggingface.co/ncfrey/ChemGPT-1.2B
+ncfrey/ChemGPT-1.2B
+
+https://huggingface.co/Kylan12/qwen-quantum
+Kylan12/qwen-quantum
+
+https://huggingface.co/thelamapi/next-1b
+thelamapi/next-1b
+
+https://huggingface.co/ziyux123/chefnmr2
+ziyux123/chefnmr2
+https://github.com/ml-struct-bio/chefnmr2
+
+TabPFN-3.5 is a transformer-based foundation model that uses in-context learning to solve tabular prediction problems in a forward pass. One checkpoint serves both classification and regression.
+https://huggingface.co/Prior-Labs/tabpfn_3_5
+Prior-Labs/tabpfn_3_5
+https://github.com/PriorLabs/TabPFN.
+
+Connect crystals, spectra, biological sequences, and biosignals to language models through trained projectors.
+https://huggingface.co/internlm/Sage-SciPerception
+internlm/Sage-SciPerception
+https://github.com/InternLM/Sage-SciPerception
+
+https://huggingface.co/Godseye1311/UniHyena-checkpoints
+Godseye1311/UniHyena-checkpoints
+
+https://huggingface.co/papers/2507.21990
+ChemDFM-R: An Chemical Reasoner LLM Enhanced with Atomized Chemical Knowledge
+https://huggingface.co/papers/2601.02075
+MDAgent2: Large Language Model for Code Generation and Knowledge Q&A in Molecular Dynamics
+
+https://huggingface.co/collections/ai-chem/chemx
+https://github.com/ai-chem/ChemX
+
+https://huggingface.co/AI4Chem
+https://huggingface.co/AI4Chem/ChemLLM-7B-Chat-1_5-DPO
+https://huggingface.co/AI4Chem/ChemLLM-7B-Chat-1_5-SFT
+
+MBZUAI/ChemLab-Assets
+https://huggingface.co/datasets/MBZUAI/ChemLab-Assets/tree/main/outputs
+
+AIMNet2: A Neural Network Potential to Meet your Neutral, Charged, Organic, and Elemental-Organic Needs
+https://github.com/isayevlab/aimnetcentral
+
+https://huggingface.co/papers/2601.02075
+MDAgent2: Large Language Model for Code Generation and Knowledge Q&A in Molecular Dynamics
+
+https://huggingface.co/dptech/Uni-Mol-Models
+dptech/Uni-Mol-Models
+
+https://huggingface.co/microsoft/bioemu
+microsoft/bioemu
+https://github.com/microsoft/bioemu
+
+https://huggingface.co/dptech/Uni-Mol-Models
+dptech/Uni-Mol-Models
+https://github.com/deepmodeling/Uni-Mol
+
+TorchSim: A new PyTorch-based molecular dynamics engine
+https://github.com/torchsim/torch-sim
+
+https://huggingface.co/IQuestLab/IQuest-UBio-MolFM-V1.5
+IQuestLab/IQuest-UBio-MolFM-V1.5
+https://github.com/IQuestLab/UBio-MolFM
+
+https://huggingface.co/isayevlab
+https://github.com/isayevlab
+
+https://opencatalystproject.org/
+https://github.com/facebookresearch/fairchem
+The Open Catalyst 2025 (OC25) Dataset and Models for Solid-Liquid Interfaces
+
+https://huggingface.co/facebook/UMA
+
+https://huggingface.co/seyonec/ChemBERTa-zinc-base-v1
+seyonec/ChemBERTa-zinc-base-v1
+
+https://huggingface.co/ziyux123/chefnmr2
+ziyux123/chefnmr2
+
+https://huggingface.co/Prior-Labs/tabpfn_3_5
+Prior-Labs/tabpfn_3_5
+https://github.com/PriorLabs/TabPFN
+
+https://huggingface.co/internlm/Sage-SciPerception
+internlm/Sage-SciPerception
+https://github.com/InternLM/Sage-SciPerception
+
+https://umap-learn.readthedocs.io/en/latest/
+https://github.com/lmcinnes/umap
+
+https://github.com/isayevlab/aimnetcentral
+isayevlab
+aimnetcentral
+
+https://huggingface.co/papers/2507.21990
+ChemDFM-R: An Chemical Reasoner LLM Enhanced with Atomized Chemical Knowledge
+https://github.com/OpenDFM/ChemFG-Tool
+
+https://github.com/OpenDFM
+
+https://github.com/OpenDFM/SciEval
+OpenDFM/SciEval
+https://github.com/OpenDFM/Rememberer
+https://huggingface.co/OpenDFM
+
+Boosting LLM's Molecular Structure Elucidation with Knowledge Enhanced Tree Search Reasoning
+Published on Jun 28, 2025
+https://github.com/HICAI-ZJU/K-MSE
+
+Training a Scientific Reasoning Model for Chemistry
+ChemVLR: Prioritizing Reasoning in Perception for Chemical Vision-Language Understanding
+Evaluating the Progression of Large Language Model Capabilities for Small-Molecule Drug Design
+Learning Adaptive Reasoning Paths for Efficient Visual Reasoning
+https://github.com/RunRiotComeOn/AVR
+
+https://huggingface.co/futurehouse/ether0
+futurehouse/ether0
+redponike/ether0-GGUF
+
+https://huggingface.co/papers/2506.08446
+A Survey on Large Language Models for Mathematical Reasoning
+https://huggingface.co/papers/2506.01710
+Reasoning-Table: Exploring Reinforcement Learning for Table Reasoning
+https://github.com/MJinXiang/Reasoning-Table""
+
+The first two also see4m quite important to hypergraph reasoning
+
+Good call — RGCN for learning node embeddings on your Neo4j graph and the Unicosys hypergraph model for higher-order relational reasoning are both direct fits for the knowledge-graph layer. Let me flag them.
+
+Updated — both flagged as high priority in the graph/hypergraph section, with notes on why (RGCN over the Neo4j BIOSYS graph for compound/reaction/pathway embeddings, Unicosys for multi-relational hypergraph reasoning).
+
+Those two plus ChemDFM-R form a pretty natural stack: hypergraph structure → learned embeddings → chemical reasoning queries against the embedded space. Want to start with a feasibility check on any of these, or queue them for a dedicated eval session?
+
+Not yet. Lets do a deep dive on the most fit SOTA local models that we can use as the orchestrator. search huggingface and check the latest benchmarks
+
+Starting a deep search on SOTA local orchestrator models — looking at tool-use benchmarks, reasoning capabilities, and what's actually runnable on your hardware. Let me check your compute setup first, then hit the searches.
+
+Dual 3090 NVLink = 48GB VRAM. That's the envelope. Now let me hit the searches.
+
+Excellent — comprehensive picture now. Here's the synthesis.
+
+SOTA Local Orchestrator Models for BIOSYS — Nov 2026
+
+Your envelope: dual RTX 3090 NVLink = 48GB VRAM (unified pool via NVLink).
+
+The Clear Winner: Qwen3.8-27B
+
+Released August 14, 2026 under Apache 2.0, it's a dense 27B vision-language model with 262K native context extensible to 1M. This is the newest iteration of the model family that has dominated local agent work all year. 
+morphllm
+
+Why it's the pick:
+
+The composite LuminaBench index tells the story: Qwen3.6-27B sat at 42.2 (rank #67); Qwen3.8-27B lands at 67.3, rank #19 overall. That's a generational jump in four months. 
+unifically
+This is not a "smarter at everything" release — it's aimed squarely at agents that read screens, use tools, and write code across many steps. Exactly your use case. 
+orcarouter
+It scores 61.7 on SWE-bench Pro and 73.0 on Terminal-Bench 2.1. 
+morphllm
+VRAM: At Q4_K_M, Qwen3.6-27B (same architecture) needs ~16.8 GB. At Q8, ~29 GB. On 48GB NVLink you can run Q8 or even BF16 with moderate context — no quantization penalty. 
+dev
+Natively multimodal: text, image, video input — text output, with 256K context and reasoning modes. 
+datalearner
+Strong Runner-Up: Qwen3.6-35B-A3B (MoE)
+
+35B total / 3B active MoE. Its advantage is a strong balance between speed and capability, especially for local agents, tool use, and coding workflows. 
+knightli
+
+Community reports on RTX 3090 show it running well, with users switching from Qwen3.5-27B dense to this for better tool calling results at the same speed. 
+sentinel-team
+At Q8 it needs ~38GB — fits your 48GB envelope. The speed advantage is real: inference looks closer to a 3B dense model since only 3B params activate per token. 
+knightli
+Trade-off: Stable dense-model behavior favors Qwen3.6-27B; faster response with agents and tool use favors 35B-A3B. 
+knightli
+Code-Specific Variant: Qwen3-Coder 30B-A3B
+
+Posts 71.4% on SWE-Bench Verified — the highest score of any sub-30B open-weight model — and holds tool-calling fidelity across the full 256K context. Already the go-to in scientific agent tooling — genomix-cli defaults to qwen3-coder:30b for bioinformatics MCP workflows. 
+bestllmfor
+pypi
+
+What About the BFCL Leaders?
+BFCL-V4 leaderboard is led by Qwen3.7 Max (API-only), with Qwen3.5-397B-A17B as the top open model at rank #3. 397B doesn't fit locally. 
+llm-stats
+BFCL-v3 is topped by GLM-4.5 from Zhipu AI. But GLM-4.5 needs 8×H100 for BF16 inference — the Air variant (106B/12B active) still needs 32-64GB GPU setups. The Air might squeeze onto 48GB quantized, but it's not battle-tested locally like Qwen. 
+llm-stats
+novita
+Llama 3.3 70B leads on parallel-call reliability at ~97% well-formed calls, but needs ~42GB at Q4. Fits your 48GB but just barely, and slow per-token rate makes long agent loops painful. 
+promptquorum
+Recommended Architecture for BIOSYS
+Role	Model	Quant	VRAM	Why
+Primary orchestrator	Qwen3.8-27B	Q8_0 or BF16	~29-54GB	Best agent/tool-use at this size, multimodal, Apache 2.0
+Fast specialist router	Qwen3.6-35B-A3B	Q4_K_M	~21GB	MoE speed for high-frequency tool dispatch
+Code/MCP specialist	Qwen3-Coder 30B-A3B	Q4_K_M	~18GB	When the orchestrator needs to write/debug pipeline code
+
+You can't run two simultaneously on 48GB at high quality, but a two-model router setup in vLLM or llama-swap gets you 80% of the quality at 40% of the latency cost — swap between orchestrator and specialist as needed. 
+bestllmfor
+
+Plain language: Qwen3.8-27B is the best local brain you can run right now. It fits comfortably on your dual 3090s at full precision, it's specifically trained for agent loops and tool calling, and it's Apache-licensed. The MoE variants (35B-A3B, Coder 30B-A3B) are faster for burst tool-call sequences but slightly less reliable on complex multi-step reasoning.
+
+Decision question: Do you want to set up Qwen3.8-27B as the primary orchestrator now via Ollama/vLLM and wire it into an MCP-based agent harness, or first spec out the tool-calling schema for the chemistry models on the evaluation list?
+
+Sources:
+
+Best Local LLM for Agents (vdf.ai)
+Best Local Models for Tool Calling 2026
+BFCL-V4 Leaderboard
+Qwen3.8-27B Benchmarks (Morphllm)
+Qwen3.8-27B (Unifically)
+Qwen3.6 VRAM Table (KnightLi)
+Qwen3.8-27B (DataLearner)
+
+Keep in mind we're going to need some overhead, as we're going to start needing to incorporate neural models as part of or simulation steps. Also, we're going to need to incorporate recursive improvement as well
+
+Good points — if the orchestrator also needs to share VRAM with neural potentials (AIMNet2, Uni-Mol), MD engines (TorchSim), and spectral models (ChefNMR2) running as inference steps during a simulation pipeline, plus a self-improvement loop, the 48GB envelope gets tight fast with a 27B dense model at Q8.
+
+That reframes the question. Let me do a proper deep dive on this — specifically looking at efficient orchestrator architectures that leave room for co-resident inference models, recursive self-improvement frameworks for scientific agents, and how MoE models behave under shared-VRAM conditions with other neural models.
+
+Local scientific agent orchestrator architecture
+Research complete
+•
+331 sources
+•
+5m 15s
+Given access to: “Google Drive”
+
+I've finished your report on running a local scientific agent orchestrator on two RTX 3090s. The main recommendation is to run Qwen3.5-9B with llama.cpp on GPU 0 (about 9.5 GB at Q8_0) and put the specialists on GPU 1: AIMNet2, Uni-Mol2, ReactionT5v2 and ChefNMR2, each behind its own MCP server.
+
+Why not a MoE orchestrator: the 30–35B-A3B models keep all their weights in memory, about 19–22 GB at Q4. That takes up almost a whole card unless you move the experts to system RAM with --n-cpu-moe, which slows things down. Qwen3.5-9B also scores higher on tool calling (BFCL-V4 66.1, TAU2 79.1).
+Running everything side by side: use llama.cpp rather than vLLM, which reserves a fixed share of GPU memory up front. Keep models in separate processes on separate GPUs instead of using CUDA MPS, because MPS doesn't isolate memory and one crashing process can bring down the others. NVLink doesn't combine the two cards' memory. The specialists' weights are small; what can blow up memory is their working memory on big batches, so cap batch and molecule sizes.
+Self-improvement: start now with Hermes Agent's skills and DSPy/GEPA prompt tuning plus logging every agent run. Score those runs automatically with chemistry checks (RDKit validity, AIMNet2 convergence, forward/retro round trips, ChefNMR2 confidence). Once you have a few hundred scored runs and a fixed regression test set, add weekly LoRA training in the style of OpenClaw-RL. slime and OpenAI Agent RFT are useful as designs but won't run on 48 GB.
+Existing projects to reuse: ChemLint (about 150 cheminformatics tools as an MCP server), ChefNMR2's MCP tool, ChemMCP, chem-agent and Qwen Code + ToolUniverse.
+
+Some figures are less certain. The Qwen3.5-9B benchmarks come from the vendor's model card, though an independent tracker shows the same numbers. Qwen3.6-35B-A3B has no published tool-calling score. ChefNMR2's model size and AIMNet2's parameter counts aren't confirmed by primary sources.
+
+Local Scientific Agent Orchestrator on 2x RTX 3090: Architecture Report, November 2026
+Document 
+
+We also need to seriously consider incorporating: 
+https://github.com/sakanaai/evo-memory
+https://github.com/zhaosnw/evo_mem
+https://github.com/devopsdymyr/Evo-Memory
+https://github.com/SakanaAI/AI-Scientist-v2
+https://github.com/SakanaAI/continuous-thought-machines
+https://github.com/SakanaAI/ShinkaEvolve
+https://github.com/SakanaAI/evolutionary-model-merge
+https://github.com/SakanaAI/text-to-lora
+https://github.com/SakanaAI/mass
+https://github.com/SakanaAI/vllm-hyperkv
+https://github.com/SakanaAI/sparser-faster-llms
+https://github.com/SakanaAI/LanguageEvolution
+https://github.com/SakanaAI/doc-to-lora
+https://github.com/SakanaAI/repo
+https://github.com/SakanaAI/fast-weight-product-key-memory
+https://github.com/SakanaAI/DroPE
+https://github.com/SakanaAI/continuous-thought-machines
+https://github.com/SakanaAI/neuroevolution-for-ai
+https://github.com/openai/neural-mmo
+https://github.com/CodeReclaimers/neat-python
+https://github.com/nnaisense/evotorch
+https://github.com/colgreen/sharpneat
+https://github.com/EMI-Group/tensorneat
+https://github.com/adaptive-intelligent-robotics/QDax
+https://github.com/SakanaAI/asal
+https://github.com/SakanaAI/self-adaptive-llms
+https://github.com/SakanaAI/evolutionary-model-merge
+https://github.com/SakanaAI/fast-weight-product-key-memory
+https://github.com/roandejager/Hillock
+https://github.com/michaelhuo2030/office-memory
+
+This is a serious stack. These repos form a coherent meta-layer: evolutionary self-improvement, adaptive memory, autonomous research, and efficiency primitives. Let me catalog them properly and then map them onto the architecture.
+
+Cataloged. Now here's how these map onto the architecture:
+
+How These Fit: Three Layers of Self-Evolution
+
+The repos you flagged aren't a shopping list — they form a coherent evolutionary stack that sits on top of the orchestrator architecture from the research report. Here's the layering:
+
+Layer 1: Runtime Efficiency (makes everything else fit in 48GB)
+
+These are the enablers — without them, the evolution and memory layers can't co-exist with the specialist models:
+
+vllm-hyperkv — KV-cache compression. If the orchestrator's context window is the VRAM bottleneck (and it will be during long multi-step synthesis planning), this directly recovers headroom for co-resident models.
+sparser-faster-llms — structured pruning of the orchestrator itself. A Qwen3.5-9B pruned to effective 6B with maintained tool-call fidelity changes the math entirely.
+DroPE — positional encoding dropping. Buys you longer effective context without the memory cost.
+Layer 2: Evolutionary Self-Improvement (replaces brute-force RL)
+
+This is where SakanaAI's stack gets really interesting for your use case. Instead of the OpenClaw-RL approach (collect trajectories → LoRA RL weekly), you can do something more elegant:
+
+evolutionary-model-merge — evolve merged adapters from your scored chemistry trajectories. Instead of training a single LoRA, you evolve a population of adapter merges and select for chemistry task performance. Cheaper than RL, more exploratory.
+text-to-lora / doc-to-lora — generate specialist LoRA adapters directly from your chemistry protocols, SOP documents, or published papers. Your Vitaminic Route protocol doc becomes a LoRA. Your PSR discovery notes become a LoRA. Stack them.
+self-adaptive-llms — the orchestrator adjusts its own behavior based on task feedback without explicit retraining.
+evo-memory (all three variants) — the agent's memory itself evolves. Failed synthesis paths get deprioritized; successful tool-call sequences get reinforced; the memory structure adapts to what actually helps.
+ShinkaEvolve + neuroevolution-for-ai — the meta-framework for running the evolution itself.
+Layer 3: Autonomous Research Loop (the endgame)
+AI-Scientist-v2 — this is the full loop: hypothesis generation → experiment design → execution → analysis → paper writing. Wire it behind your MCP tool layer and the orchestrator becomes an autonomous chemist.
+continuous-thought-machines — non-discrete internal reasoning. For multi-step synthesis planning where the reasoning chain isn't naturally tokenizable (thermodynamic landscapes, reaction coordinate optimization), this architecture might outperform chain-of-thought.
+asal — open-ended evolution of artificial life. Applied to your chemistry domain: evolve populations of synthesis strategies, not just optimize a single one.
+Layer 4: The Neuroevolution Substrate
+
+The NEAT/EvoTorch/TensorNEAT/QDax cluster is infrastructure for evolving the topology of the neural components themselves:
+
+evotorch (GPU-accelerated, PyTorch) — your primary evolution engine. Runs on the same CUDA stack as everything else.
+tensorneat — NEAT on GPU tensors. Evolve small controller networks that route between your specialist models.
+QDax (JAX) — Quality-Diversity search. Instead of finding one good synthesis plan, find a diverse archive of viable plans across different constraint dimensions (cost, yield, safety, available reagents). MAP-Elites over synthesis space.
+neural-mmo — multi-agent competitive environment. If you ever run multiple BIOSYS agent instances competing to find better synthesis routes, this is the substrate.
+The Critical Insight
+
+What you're building isn't just "an agent with some chemistry tools." It's a self-evolving research organism where:
+
+The orchestrator (Qwen3.5-9B) dispatches tool calls to specialist models
+Specialist LoRAs get evolved from your own protocols and results (text-to-lora, doc-to-lora, evolutionary-model-merge)
+The agent's memory adapts based on what works (evo-memory)
+The routing/planning network itself can be neuroevolved (evotorch/tensorneat)
+The whole system runs an autonomous research loop (AI-Scientist-v2)
+Efficiency primitives (hyperkv, sparsity, DroPE) keep it all within 48GB
+
+fast-weight-product-key-memory is the sleeper pick here — it's an efficient associative memory that could replace or augment the Neo4j graph for fast pattern-matching during synthesis planning, and it lives natively in the GPU memory space.
+
+Plain language: You're not building a chatbot that knows chemistry. You're building a thing that gets better at chemistry by doing chemistry, where the improvement is evolutionary rather than supervised. The SakanaAI stack gives you the mutation/selection/adaptation machinery. The neuroevolution frameworks give you the topology search. The efficiency tools make it fit on your hardware.
+
+Decision: Do you want to start by wiring the base orchestrator (Qwen3.5-9B + MCP chemistry tools), or go straight to speccing out the evolutionary layer on top?
+
+Create a Claude Doc from your last answer.
+
+The docs batch tool is hitting a transient classifier error — retrying hasn't cleared it. Let me build this as an artifact instead so you have it now, and we can port it to a Claude Doc when the tool comes back.
+
+BIOSYS[Self-Evolving Agent Architecture]
+Artifact
+·Only you
+
+Published — BIOSYS Self-Evolving Agent Architecture is up. It covers the full four-layer evolutionary stack, VRAM budget, the self-improvement pipeline, and every repo with links. Edit inline or drop comments and I'll revise.
+
+Lets revise to make sure we're staying modular and flexible with our architecture (i.e when we say "The orchestrator (Qwen3.5-9B) dispatches tool calls to specialist models" an agent looking at this will assume that Qwen3.5-9B is the ONLY model that can be orchestrator, but our system needs to be flexible, the vision of this is that it can use the best model for the role/task that it works, as models will continue to improve and therefore the model the system uses will need to adapt as well) so we just need to make sure we use language that allows flexibility and modularity and can continue to incorporate the best tool/llm/information/etc for the process (Qwen3.5 is likely already outdated, because of the pace that everything is unfolding rn). So we need to keep how we approach this and how we write about it general
+
+BIOSYS[Self-Evolving Agent Architecture]
+Artifact
+·Only you
+
+Updated. Key changes:
+
+Every reference to a specific model is now a slot defined by role, interface, and constraints — not by model name
+Added a "Slots, Not Models" design principle card at the top explaining the philosophy
+The VRAM budget is now a "Reference Configuration" explicitly labeled as a snapshot that will change, with generic slot descriptions
+The critical insight box talks about "evolvable slots" rather than naming any model
+Added a "Continuous" step to the self-improvement pipeline: benchmark new model releases against current slot fills, swap when beaten
+All layer descriptions use role language ("whatever model fills the orchestrator slot") instead of model names
+
+The architecture now reads as a system that consumes models rather than being any particular model.
+
+One more revise. 48GB is what we have on this machine, but that's just a budget, the same way that an inventory is a budget, or equip is a budget (the GPUS are equip right?) so lets make sure when we talk about this we keep it generalizable in all regards (for example, when we say the SakanaAI ecosystem, we should say instead WHAT the SakanaAI ecosystem IS as a module, then note that we're using SakanaAI as the module, but in the language, we need to keep it modular, because a new "SakanaAI" might appears that's more efficient in that role, right? the same for the hardware, system is just what we're running it on rn, but if we run it on a server somewhere with vast amounts of compute, OR we port it to an edge device and run it, the system architecture should stay intacty and adapt to the budget it has right? so we need to maintain that flexiblity and modularity in everything we output, even these documents
+
+Exactly right — the architecture is the invariant; hardware, model ecosystems, and specific tools are all budget items that get swapped. Let me do a thorough pass.
+
+Good — I can see every place that still names a specific implementation as if it's the architecture. Let me do a full pass: the overview section, the layer descriptions, the insight box, the base layer, and the repo tables all need to separate role from current fill.
+
+BIOSYS[Self-Evolving Agent Architecture]
+Artifact
+·Only you
+
+Revised. The whole document now treats everything as a budget:
+
+"Everything Is a Budget" card replaces the old "Slots, Not Models" — compute, models, toolkits, and inventory are all explicitly called out as swappable budget items
+Layer descriptions now define each layer as a functional module with named sub-roles, then note current fills in italics as point-in-time choices
+Slot architecture table expresses constraints as fractions of available budget, not fixed GB numbers — scales from edge to cloud without changing the spec
+Reference configuration is explicitly labeled "this is the receipt, not the architecture"
+Repo tables reorganized by module with a Sub-Role / Current Fill / Source structure — evaluation of replacements matches against the sub-role, not the repo
+MCP tools listed by functional role with current fills in italics
+Self-improvement pipeline adds a "Continuous" step for benchmarking new releases against slot incumbents
+Zero hardcoded model names, framework names, or hardware specs in the architectural language itself
