@@ -794,7 +794,7 @@ def graph(recs: dict[str, dict], level: str | None = None) -> dict:
             "lists": [r for r in recs.values() if r["t"] == "LYST" and r.get("parent") == level]}
 
 
-PAGES = {"/": ("M00V_DECK_VIEW.html", "text/html; charset=utf-8")}
+PAGES = {"/": ("M00V_MYND_VIEW.html", "text/html; charset=utf-8")}
 
 
 def server(mynd: Path, port: int) -> ThreadingHTTPServer:
@@ -808,14 +808,28 @@ def server(mynd: Path, port: int) -> ThreadingHTTPServer:
                 if path == "/graph":
                     level = qs.get("level", [None])[0]
                     code, ctype, body = 200, "application/json", json.dumps(graph(load(mynd), level)).encode()
+                elif path == "/deck":
+                    code, ctype, body = 200, "application/x-ndjson", mynd.read_bytes()
+                elif path == "/deck/info":
+                    cards = load(mynd)
+                    code, ctype, body = 200, "application/json", json.dumps({"path": str(mynd), "cards": len(cards)}).encode()
                 elif path in PAGES:
                     name, ctype = PAGES[path]
                     code, body = 200, (HERE / name).read_bytes()
                 elif path.startswith("/lib/"):
-                    fp = HERE / path.lstrip("/")
-                    if fp.exists() and fp.resolve().is_relative_to(HERE / "lib"):
+                    fp = HERE / "M00V_DECK_LIB" / path[len("/lib/"):]
+                    if fp.exists() and fp.resolve().is_relative_to(HERE / "M00V_DECK_LIB"):
                         ext = fp.suffix
                         ctype = {".js": "text/javascript", ".css": "text/css"}.get(ext, "application/octet-stream")
+                        code, body = 200, fp.read_bytes()
+                    else:
+                        code, ctype, body = 404, "text/plain; charset=utf-8", b"not served"
+                elif path.startswith(("/assets/", "/M00V_DESIGN-SYSTEM/", "/vendor/")):
+                    root = HERE.parent
+                    fp = root / path.lstrip("/")
+                    if fp.exists() and fp.is_file() and fp.resolve().is_relative_to(root):
+                        ext = fp.suffix
+                        ctype = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}.get(ext, "application/octet-stream")
                         code, body = 200, fp.read_bytes()
                     else:
                         code, ctype, body = 404, "text/plain; charset=utf-8", b"not served"

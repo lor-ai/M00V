@@ -2,76 +2,123 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>M00V DECK</title>
-<link rel="icon" href="data:,">
+<title>M00V · MYND</title>
+<link rel="icon" href="/assets/m00v-mynd-sigil-003.svg">
+<link rel="stylesheet" href="/M00V_DESIGN-SYSTEM/M00V_DS_NOCTURNE.css">
+<link rel="stylesheet" href="/vendor/phosphor/style.css">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #d8dee9;
-               font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-  #side { position: fixed; top: 0; left: 0; bottom: 0; width: 310px; box-sizing: border-box; padding: 14px 16px;
-          overflow-y: auto; background: #0d1017; border-right: 1px solid #232836; }
-  #views { position: fixed; top: 0; bottom: 0; left: 310px; right: 0; display: flex; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { display: grid; grid-template-columns: 310px minmax(0,1fr); grid-template-rows: 42px minmax(0,1fr) 26px;
+         grid-template-areas: "top top" "side stage" "status status"; font-size: 12px; line-height: 1.5; }
+
+  #top { grid-area: top; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);
+         background: var(--color-surface); border-bottom: 1px solid var(--color-neutral-800); z-index: 3; }
+  .brand { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+  .brand img { width: 24px; height: 24px; border-radius: 4px; }
+  .brand b { font-weight: 500; font-size: 15px; letter-spacing: -0.01em; }
+  .brand span { font-size: 12px; color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+  .z0 { position: relative; display: inline-block; }
+  .z0::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0.09em; min-width: 1px; height: 0.86em; background: currentColor; border-radius: 1px; transform: translate(-50%, -50%) rotate(24deg); }
+  .tb { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border-radius: 8px;
+        border: 1px solid transparent; background: transparent; color: var(--color-text); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .tb i { font-size: 16px; }
+  .tb:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+  .tb.on { color: var(--color-accent-300); border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
+  .tb.icon { width: 30px; padding: 0; justify-content: center; }
+  .sep { width: 1px; height: 20px; background: var(--color-neutral-800); margin: 0 var(--space-2); }
+
+  #side { grid-area: side; overflow-y: auto; background: var(--color-bg); border-right: 1px solid var(--color-neutral-800);
+          padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+  .sec-h { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 58%, transparent); margin: 12px 0 4px; }
+  .sec-h:first-child { margin-top: 0; }
+  .types i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 0; }
+  .types span { margin-right: 8px; white-space: nowrap; font-size: 11px; }
+  .counts { color: color-mix(in srgb, var(--color-text) 55%, transparent); margin-bottom: 4px; font-size: 11px; }
+  #nav { margin: 0 0 4px; }
+  #nav .crumb { cursor: pointer; color: color-mix(in srgb, var(--color-text) 58%, transparent); font-size: 12px; }
+  #nav .crumb:hover { color: var(--color-text); }
+  #nav .crumb.here { color: var(--color-text); font-weight: 600; cursor: default; }
+  #nav .nsep { color: var(--color-neutral-700); margin: 0 4px; }
+  ul.lists { list-style: none; padding: 0; margin: 0; }
+  ul.lists li { padding: 4px 6px; border: 1px solid var(--color-neutral-800); border-radius: 6px; margin-bottom: 3px; cursor: pointer; font-size: 11px; }
+  ul.lists li:hover { border-color: color-mix(in srgb, var(--color-accent) 50%, transparent); }
+  ul.lists li.on { border-color: var(--color-accent); color: var(--color-accent-300); }
+  ul.lists li.none { border: 0; color: var(--color-neutral-500); cursor: default; }
+  .row { display: flex; gap: 8px; margin-bottom: 2px; font-size: 12px; }
+  .row b { flex: 0 0 54px; color: var(--color-neutral-500); font-weight: normal; }
+  .row span { overflow-wrap: anywhere; }
+  blockquote { margin: 3px 0 6px; padding-left: 8px; border-left: 2px solid var(--color-neutral-800); color: color-mix(in srgb, var(--color-text) 70%, transparent); font-size: 11px; }
+  .hint { color: var(--color-accent-300); font-size: 11px; margin: 2px 0; }
+  .score { display: inline-block; padding: 0 6px; border-radius: 3px; font-weight: bold; font-size: 11px; }
+  .score.high { background: color-mix(in srgb, #9ece6a 20%, transparent); color: #9ece6a; }
+  .score.mid { background: color-mix(in srgb, #e0af68 20%, transparent); color: #e0af68; }
+  .score.low { background: color-mix(in srgb, #f7768e 20%, transparent); color: #f7768e; }
+
+  #views { grid-area: stage; display: flex; position: relative; }
   .view { flex: 1; position: relative; min-width: 0; overflow: hidden; }
-  .view + .view { border-left: 1px solid #232836; }
+  .view + .view { border-left: 1px solid var(--color-neutral-800); }
   .view[hidden] { display: none; }
   .view .g { position: absolute; top: 0; left: 0; }
   .view > canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
   .view .title { position: absolute; top: 10px; left: 14px; z-index: 5; pointer-events: none;
-                 font-size: 11px; letter-spacing: 2px; color: #7b8496; }
-  .view .title b { color: #e6e9f0; }
-  h1 { margin: 0; font-size: 18px; letter-spacing: 3px; color: #ffb454; }
-  h2 { margin: 18px 0 6px; font-size: 11px; letter-spacing: 2px; color: #7b8496; }
-  h2 b { color: #e6e9f0; }
-  .counts { color: #7b8496; margin-bottom: 6px; }
-  #error { position: fixed; left: 8px; right: 8px; bottom: 8px; padding: 8px; z-index: 20;
-           border: 1px solid #ff4d4d; background: #0b0d12; color: #ff8080; white-space: pre-wrap; }
-  ul, ol { margin: 0; padding-left: 18px; }
-  ul.lists { list-style: none; padding: 0; }
-  ul.lists li { padding: 4px 6px; border: 1px solid #232836; border-radius: 4px; margin-bottom: 4px; cursor: pointer; }
-  ul.lists li.on { border-color: #ffb454; color: #ffb454; }
-  ul.lists li.none { border: 0; color: #7b8496; cursor: default; }
-  .row { display: flex; gap: 8px; margin-bottom: 3px; }
-  .row b { flex: 0 0 62px; color: #7b8496; font-weight: normal; }
-  .row span { overflow-wrap: anywhere; }
-  blockquote { margin: 4px 0 8px; padding-left: 8px; border-left: 2px solid #232836; color: #a9b1c6; }
-  .types i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 5px 0 0; }
-  .types span { margin-right: 10px; white-space: nowrap; }
-  .hint { color: #bb9af7; font-size: 11px; margin: 4px 0; }
-  .score { display: inline-block; padding: 0 6px; border-radius: 3px; font-weight: bold; }
-  .score.high { background: #1a3a1a; color: #9ece6a; }
-  .score.mid { background: #3a3a1a; color: #e0af68; }
-  .score.low { background: #3a1a1a; color: #f7768e; }
-  #nav { margin: 10px 0 0; }
-  #nav .crumb { cursor: pointer; color: #7b8496; }
-  #nav .crumb:hover { color: #d8dee9; }
-  #nav .crumb.here { color: #e6e9f0; font-weight: bold; cursor: default; }
-  #nav .sep { color: #3a4154; margin: 0 5px; }
+                 font-size: 10.5px; letter-spacing: 2px; color: var(--color-neutral-500); text-transform: uppercase; }
+  .view .title b { color: var(--color-text); }
+
+  #status { grid-area: status; display: flex; align-items: center; gap: var(--space-6); padding: 0 var(--space-4); font-size: 11px;
+            background: var(--color-surface); border-top: 1px solid var(--color-neutral-800); color: var(--color-neutral-400); white-space: nowrap; overflow: hidden; }
+  #sDeck { color: var(--color-accent-300); }
+
+  #error { position: fixed; left: 8px; right: 8px; bottom: 34px; padding: 8px 12px; z-index: 20; border-radius: 8px;
+           border: 1px solid #f7768e; background: var(--color-surface); color: #f7768e; white-space: pre-wrap; font-size: 11px; }
+
+  * { scrollbar-width: thin; scrollbar-color: var(--color-accent-700) transparent; }
+  ol { margin: 4px 0; padding-left: 18px; font-size: 11px; }
 </style>
 </head>
 <body>
+
+<header id="top">
+  <div class="brand">
+    <img src="/assets/m00v-mynd-sigil-003.svg" alt="">
+    <b>M<span class="z0">0</span><span class="z0">0</span>V</b>
+    <span>MYND</span>
+  </div>
+  <div class="sep"></div>
+  <button class="tb" id="bLoad" title="Load a different deck (.jsonl)"><i class="ph ph-folder-open"></i></button>
+  <button class="tb" id="bDownload" title="Download current deck"><i class="ph ph-download-simple"></i></button>
+  <div class="sep"></div>
+  <button class="tb icon" id="bFit" title="Fit graph to view"><i class="ph ph-frame-corners"></i></button>
+</header>
+
 <aside id="side">
-  <h1>M00V DECK</h1>
   <div id="nav"></div>
-  <h2>TYPE</h2>
+  <div class="sec-h">Type</div>
   <div class="types" id="types"></div>
   <div id="levels"></div>
-  <h2>ENTRY</h2>
+  <div class="sec-h">Entry</div>
   <div id="entry"></div>
 </aside>
+
 <div id="views">
   <div class="view" id="viewA"><div class="title"></div><div class="g"></div><canvas></canvas></div>
   <div class="view" id="viewB" hidden><div class="title"></div><div class="g"></div><canvas></canvas></div>
 </div>
+
+<footer id="status">
+  <span id="sDeck"></span>
+  <span style="flex:1"></span>
+  <span id="sCounts"></span>
+</footer>
+
 <div id="error" hidden></div>
+
 <script src="/lib/3d-force-graph.min.js"></script>
 <script>
-// Two levels at a time, never more. LEFT is the level we are at; RIGHT is the card of it we have expanded.
-// Right-click a card on the right: go deeper (the right moves to the left, the card opens on the right).
-// Right-click a centre card: come back out (the left moves to the right, the level above it opens on the left).
-// Right-click another card on the left: expand that one on the right instead. At the root alone, one view.
 var $ = function (id) { return document.getElementById(id); };
 var COLOR = {root: '#e6e9f0', source: '#ffb454', process: '#bb9af7', thing: '#7aa2f7', state: '#9ece6a', ACX: '#f7768e', missing: '#ff4d4d'};
 var LINK_C = {'in': '#5b6b8c', out: '#f7768e', says: '#6b5a3a', holds: '#2c3345'};
 var WORD = {ACX: 'action'};
+var BG = getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim() || '#161826';
 function colorOf(n) { return COLOR[n.t === 'ACX' ? 'ACX' : n.kind] || '#c0caf5'; }
 function nameOf(n) { return (n.t === 'ACX' ? n.act : n.name) || n.id; }
 function short(s, k) { k = k || 44; return s.length > k ? s.slice(0, k - 1) + '…' : s; }
@@ -82,22 +129,48 @@ function el(tag, text, cls) { var e = document.createElement(tag); if (text != n
 function row(k, v) { var d = el('div', null, 'row'); d.append(el('b', k), el('span', v)); return d; }
 function flows(l) { return l.role === 'in' || l.role === 'out'; }
 
-var path = [{id: null, name: 'root'}];   // root … the level on the left, the card expanded on the right
-var seats = {};                          // where each level's cards sat, so a level keeps its shape when it changes sides
+var path = [{id: null, name: 'root'}];
+var seats = {};
 function seatKey(level) { return level == null ? ' root' : level; }
 
 for (var k in COLOR) {
   var s = el('span'), i = el('i'); i.style.background = COLOR[k]; s.append(i, WORD[k] || k); $('types').append(s);
 }
 
-// ── one view: one level, its own card pinned at the centre ──
+fetch('/deck/info', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
+  $('sDeck').textContent = d.path.split('/').pop() + ' · ' + d.cards + ' cards';
+}).catch(function () {});
+
+$('bLoad').addEventListener('click', function () {
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.jsonl';
+  inp.addEventListener('change', function () {
+    if (!inp.files.length) return;
+    var f = inp.files[0], reader = new FileReader();
+    reader.onload = function () {
+      fetch('/deck', {method: 'POST', headers: {'Content-Type': 'application/x-ndjson'}, body: reader.result})
+        .then(function (r) { if (!r.ok) throw new Error('upload failed'); path = [{id: null, name: 'root'}]; layout(); return fetch('/deck/info', {cache: 'no-store'}); })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { $('sDeck').textContent = d.path.split('/').pop() + ' · ' + d.cards + ' cards'; })
+        .catch(function (e) { $('error').textContent = 'Load failed: ' + e.message; $('error').hidden = false; });
+    };
+    reader.readAsText(f);
+  });
+  inp.click();
+});
+$('bDownload').addEventListener('click', function () {
+  fetch('/deck').then(function (r) { return r.blob(); }).then(function (b) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'M00V_DECK_DATA.jsonl'; a.click(); URL.revokeObjectURL(a.href);
+  });
+});
+$('bFit').addEventListener('click', function () { A.fit(600); B.fit(600); });
+
 function View(box) {
   var v = this;
   this.box = box; this.title = box.querySelector('.title'); this.cv = box.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
-  this.level = undefined;   // undefined: showing nothing
+  this.level = undefined;
   this.name = ''; this.open = null; this.last = ''; this.lit = null; this.litId = null; this.lists = []; this.counts = ''; this.refit = true;
   this.G = new ForceGraph3D(box.querySelector('.g'))
-    .backgroundColor('#0b0d12')
+    .backgroundColor(BG)
     .showNavInfo(false)
     .nodeLabel(function () { return ''; })
     .nodeVal(valOf)
@@ -113,8 +186,6 @@ function View(box) {
     .onBackgroundClick(function () { show(v, null); });
   this.G.d3Force('link').distance(function (l) { return l.role === 'says' ? 80 : l.role === 'holds' ? 55 : 30; });
   this.G.d3Force('charge').strength(function (n) { return n.center ? -260 : n.t === 'ACX' ? -30 : -120; });
-  // Standard orbit controls: left-drag rotate, right-drag pan, scroll zoom (default ForceGraph3D behaviour)
-  // Double-click a node dives into it; single-click selects + centres orbit on the node
   var dblTimer = null, dblNode = null;
   this.G.onNodeClick(function (n) {
     show(v, n); v.orbitTo(n);
@@ -126,12 +197,12 @@ function View(box) {
 View.prototype.inLit = function (l) { return this.lit && this.lit.has(idOf(l.source)) && this.lit.has(idOf(l.target)); };
 View.prototype.byId = function () { return new Map(this.G.graphData().nodes.map(function (n) { return [n.id, n]; })); };
 View.prototype.redraw = function () { this.G.nodeColor(this.G.nodeColor()).linkColor(this.G.linkColor()).linkDirectionalParticles(this.G.linkDirectionalParticles()); };
-View.prototype.keep = function () {      // remember where this level's cards sit
+View.prototype.keep = function () {
   if (this.level === undefined) return;
   var seat = seats[seatKey(this.level)] = {};
   this.G.graphData().nodes.forEach(function (n) { if (n.x !== undefined) seat[n.id] = [n.x, n.y, n.z]; });
 };
-View.prototype.set = function (level, name, open) {   // show a level; `open` is the card of it expanded on the other side
+View.prototype.set = function (level, name, open) {
   this.name = name; this.open = open;
   this.title.replaceChildren(el('b', name));
   if (level !== this.level) {
@@ -148,7 +219,7 @@ View.prototype.pull = function () {
   fetch(asked != null ? '/graph?level=' + encodeURIComponent(asked) : '/graph', {cache: 'no-store'})
     .then(function (r) { return r.text().then(function (text) { if (!r.ok) throw new Error(text); return text; }); })
     .then(function (text) {
-      if (asked !== v.level) return;          // an answer for a level this view has already left
+      if (asked !== v.level) return;
       $('error').hidden = true;
       if (text === v.last) return;
       v.last = text;
@@ -157,39 +228,37 @@ View.prototype.pull = function () {
         var o = old.get(n.id), was = seat[n.id];
         if (o) ['x', 'y', 'z', 'vx', 'vy', 'vz'].forEach(function (k) { n[k] = o[k]; });
         else if (was) { n.x = was[0]; n.y = was[1]; n.z = was[2]; seated++; }
-        if (n.center) { n.fx = 0; n.fy = 0; n.fz = 0; }   // the level's own card holds the middle
+        if (n.center) { n.fx = 0; n.fy = 0; n.fz = 0; }
       });
       v.G.graphData({nodes: g.nodes, links: g.links});
       v.lists = g.lists;
       var count = function (t) { return g.nodes.filter(function (n) { return n.t === t && !n.center; }).length; };
       v.counts = [many(g.lists.length, 'LIST', 'LISTS'), many(count('NTRY'), 'ENTRY', 'ENTRIES'), many(count('ACX'), 'ACTION', 'ACTIONS')].join(' · ');
+      updateCounts();
       side();
       if (v.refit) { v.refit = false; setTimeout(function () { v.fit(600); }, seated ? 300 : 1500); }
     })
-    .catch(function (e) {   // the boundary to the server: show the whole message where it can't be missed
+    .catch(function (e) {
       $('error').textContent = String(e.message || e);
       $('error').hidden = false;
     });
 };
 View.prototype.orbitTo = function (n) {
-  // Smoothly move the orbit target to a node so the camera orbits around it (like BIOSYS-VIZ selectNode → frameCluster)
   if (!n || n.x === undefined) return;
-  var cam = this.G.camera(), ctl = this.G.controls();
+  var ctl = this.G.controls();
   var dur = 300, start = Date.now();
   var ox = ctl.target.x, oy = ctl.target.y, oz = ctl.target.z;
   var tx = n.x, ty = n.y, tz = n.z;
   (function step() {
     var t = Math.min(1, (Date.now() - start) / dur);
-    t = t * (2 - t);  // ease-out
+    t = t * (2 - t);
     ctl.target.set(ox + (tx - ox) * t, oy + (ty - oy) * t, oz + (tz - oz) * t);
     if (t < 1) requestAnimationFrame(step);
   })();
 };
 View.prototype.fit = function (ms) {
   if (this.box.hidden) return;
-  // Centre orbit target on the centre node (0,0,0) then zoom to fit the whole graph
-  var ctl = this.G.controls();
-  ctl.target.set(0, 0, 0);
+  this.G.controls().target.set(0, 0, 0);
   this.G.zoomToFit(ms, Math.min(this.w, this.h) / 7);
 };
 View.prototype.size = function () {
@@ -201,8 +270,8 @@ View.prototype.size = function () {
   this.cv.style.width = this.w + 'px'; this.cv.style.height = this.h + 'px';
   this.ctx.setTransform(d, 0, 0, d, 0, 0);
   this.G.width(this.w).height(this.h);
-  try { this.G.controls().handleResize(); } catch(e) {}   // TrackballControls must know the new screen rect
-  clearTimeout(this.sized);   // a view that changed size shows its whole level again, once the size has settled
+  try { this.G.controls().handleResize(); } catch(e) {}
+  clearTimeout(this.sized);
   if (this.last) this.sized = setTimeout(function () { v.fit(400); }, 300);
 };
 View.prototype.labels = function () {
@@ -210,11 +279,10 @@ View.prototype.labels = function () {
   var v = this, ctx = this.ctx, G = this.G, w = this.w, h = this.h;
   ctx.clearRect(0, 0, w, h);
   var cam = G.camera(), V = cam.position.constructor, mid = cam.position.length();
-  ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
+  ctx.font = '11px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.lineWidth = 3;
-  ctx.strokeStyle = '#0b0d12';
-  // Labels never overlap: the centre and the expanded card first, then states, actions, things; nearer before farther.
+  ctx.strokeStyle = BG;
   var rank = function (n) { return n.center || n.id === v.open ? 0 : n.kind === 'process' || n.kind === 'source' ? 1 : n.kind === 'state' ? 2 : n.t === 'ACX' ? 3 : 4; };
   var seen = G.graphData().nodes.filter(function (n) { return n.x !== undefined && !(v.lit && !v.lit.has(n.id) && !n.center && n.id !== v.open); })
     .map(function (n) { var p = new V(n.x, n.y, n.z), far = p.distanceTo(cam.position); return {n: n, far: far, p: p.project(cam)}; })
@@ -238,53 +306,40 @@ View.prototype.labels = function () {
 
 var A = new View($('viewA')), B = new View($('viewB'));
 
-// ── the two views follow the path: its last two levels, or the root alone ──
+function updateCounts() { $('sCounts').textContent = A.counts || ''; }
+
 function layout() {
   var here = path[path.length - 1], above = path[path.length - 2];
   if (!above) { B.clear(); $('viewB').hidden = true; A.set(here.id, here.name, null); }
   else { $('viewB').hidden = false; A.set(above.id, above.name, here.id); B.set(here.id, here.name, null); }
   A.size(); B.size();
-  // TrackballControls caches screen rect — must refresh after views show/hide/resize
-  requestAnimationFrame(function () {
-    A.size(); B.size();
+  requestAnimationFrame(function () { A.size(); B.size();
     try { A.G.controls().handleResize(); } catch(e) {}
     try { B.G.controls().handleResize(); } catch(e) {}
   });
-  $('entry').replaceChildren();
-  side();
+  $('entry').replaceChildren(); side();
 }
 function into(view, n) {
   if (n.center) { out(); return; }
   var card = {id: n.id, name: nameOf(n)};
-  if (view === A && path.length > 1) {          // another card of the level on the left: expand that one instead
-    if (path[path.length - 1].id === n.id) return;
-    path[path.length - 1] = card;
-  } else path.push(card);                       // deeper
+  if (view === A && path.length > 1) { if (path[path.length - 1].id === n.id) return; path[path.length - 1] = card; }
+  else path.push(card);
   layout();
 }
 function out() { if (path.length > 1) { path.pop(); layout(); } }
 function jump(i) { if (i < path.length - 1) { path = path.slice(0, i + 1); layout(); } }
-
 function names(ids, m) { return (ids || []).map(function (x) { return nameOf(m.get(x) || {id: x}); }).join(' · ') || '—'; }
 
 function show(view, n) {
-  var c = $('entry'), m = view.byId();
-  c.replaceChildren();
+  var c = $('entry'), m = view.byId(); c.replaceChildren();
   if (!n) return;
   c.append(row(n.t === 'ACX' ? WORD.ACX : n.kind, nameOf(n)));
   if (n.center) { if (path.length > 1) c.append(el('div', 'double-click to come back out', 'hint')); }
   else c.append(el('div', 'double-click to expand · ' + (n.has_children ? n.has_children + ' inside' : 'empty'), 'hint'));
   if (n.t === 'ACX') {
-    if (n.score != null) {
-      var r = row('score', '');
-      r.lastChild.append(el('span', String(n.score), 'score ' + (n.score >= 70 ? 'high' : n.score >= 40 ? 'mid' : 'low')));
-      c.append(r);
-    }
+    if (n.score != null) { var r = row('score', ''); r.lastChild.append(el('span', String(n.score), 'score ' + (n.score >= 70 ? 'high' : n.score >= 40 ? 'mid' : 'low'))); c.append(r); }
     c.append(row('in', names(n.from, m)), row('out', names(n.to, m)));
-    (n.evidence || []).forEach(function (e) {
-      c.append(row(e.kind, e.agrees === true ? 'agrees' : e.agrees === false ? 'disagrees' : '—'));
-      if (e.quote) c.append(el('blockquote', e.quote));
-    });
+    (n.evidence || []).forEach(function (e) { c.append(row(e.kind, e.agrees === true ? 'agrees' : e.agrees === false ? 'disagrees' : '—')); if (e.quote) c.append(el('blockquote', e.quote)); });
   } else {
     if (n.act) c.append(row('does', n.act));
     if (n.takes) c.append(row('takes', n.takes.join(', ')));
@@ -295,43 +350,34 @@ function show(view, n) {
 }
 
 function light(view, l) {
-  var m = view.byId();
-  $('entry').replaceChildren();
+  var m = view.byId(); $('entry').replaceChildren();
   if (view.litId === l.id) { view.lit = null; view.litId = null; }
   else {
     view.lit = new Set(l.acx); view.litId = l.id;
     var ol = el('ol');
-    l.acx.forEach(function (a) {
-      var n = m.get(a);
-      if (n) (n.from || []).concat(n.to || []).forEach(function (x) { view.lit.add(x); });
-      ol.append(el('li', n ? n.act + ' → ' + names(n.to, m) : a + ' (missing)'));
-    });
+    l.acx.forEach(function (a) { var n = m.get(a); if (n) (n.from || []).concat(n.to || []).forEach(function (x) { view.lit.add(x); }); ol.append(el('li', n ? n.act + ' → ' + names(n.to, m) : a + ' (missing)')); });
     $('entry').append(row('list', l.name), ol);
   }
-  view.redraw();
-  side();
+  view.redraw(); side();
 }
 
 function side() {
   var nav = $('nav'); nav.replaceChildren();
   path.forEach(function (p, i) {
-    if (i) nav.append(el('span', '▸', 'sep'));
+    if (i) nav.append(el('span', '▸', 'nsep'));
     var c = el('span', p.name, 'crumb' + (i === path.length - 1 ? ' here' : ''));
-    c.onclick = function () { jump(i); };
-    nav.append(c);
+    c.onclick = function () { jump(i); }; nav.append(c);
   });
   var levels = $('levels'); levels.replaceChildren();
   [[A, path.length > 1 ? 'LEFT · ' : ''], [B, 'RIGHT · ']].forEach(function (pair) {
-    var view = pair[0];
-    if (view.level === undefined) return;
-    var h = el('h2', pair[1]); h.append(el('b', view.name)); levels.append(h);
+    var view = pair[0]; if (view.level === undefined) return;
+    var h = el('div', pair[1], 'sec-h'); h.append(el('b', view.name)); levels.append(h);
     levels.append(el('div', view.counts || '…', 'counts'));
     var ul = el('ul', null, 'lists'); levels.append(ul);
     if (!view.lists.length) ul.append(el('li', 'no lists here', 'none'));
     view.lists.forEach(function (l) {
       var li = el('li', l.name + ' · ' + l.acx.length + ' steps', view.litId === l.id ? 'on' : '');
-      li.onclick = function () { light(view, l); };
-      ul.append(li);
+      li.onclick = function () { light(view, l); }; ul.append(li);
     });
   });
 }
@@ -339,17 +385,9 @@ function side() {
 var _resizeTick = 0;
 function frame() {
   requestAnimationFrame(frame); A.labels(); B.labels();
-  // TrackballControls cache the screen rect — refresh periodically so both views stay interactive
-  if (++_resizeTick % 30 === 0) {
-    try { A.G.controls().handleResize(); } catch(e) {}
-    try { B.G.controls().handleResize(); } catch(e) {}
-  }
+  if (++_resizeTick % 30 === 0) { try { A.G.controls().handleResize(); } catch(e) {} try { B.G.controls().handleResize(); } catch(e) {} }
 }
-addEventListener('resize', function () {
-  A.size(); B.size();
-  try { A.G.controls().handleResize(); } catch(e) {}
-  try { B.G.controls().handleResize(); } catch(e) {}
-});
+addEventListener('resize', function () { A.size(); B.size(); try { A.G.controls().handleResize(); } catch(e) {} try { B.G.controls().handleResize(); } catch(e) {} });
 layout(); frame();
 setInterval(function () { A.pull(); B.pull(); }, 2000);
 </script>

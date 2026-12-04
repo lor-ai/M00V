@@ -25,7 +25,7 @@ Pattern: `PROJECT_CATEGORY_SUBCATEGORY`
 | `M00V_DECK_LOOP.py` | BIOSYS loop implementation |
 | `M00V_DECK_CATALOG.py` | Tool/representation catalog writer |
 | `M00V_DECK_DATA.jsonl` | Append-only card store |
-| `M00V_DECK_VIEW.html` | Force-graph viewer |
+| `M00V_MYND_VIEW.html` | MYND directed-hypergraph viewer |
 | `M00V_DECK_LAUNCH.sh` | Viewer launcher script |
 | `M00V_DATA/` | Source data (scans, photos) |
 | `M00V_DATA_KITCHEN/` | Kitchen-specific source data |
@@ -51,7 +51,7 @@ M00V/
     M00V_DECK_LOOP.py    ← full 9-step BIOSYS loop
     M00V_DECK_CATALOG.py ← registers 73 tools + 27 representations
     M00V_DECK_DATA.jsonl  ← append-only card store
-    M00V_DECK_VIEW.html  ← 3d-force-graph viewer
+    M00V_MYND_VIEW.html ← MYND directed-hypergraph viewer (Nocturne theme)
     M00V_DECK_LAUNCH.sh  ← starts viewer server
     M00V_DECK_SYSTEMS/   ← system hints for LLM steps
   M00V_DATA/             ← source data
@@ -72,6 +72,12 @@ M00V/
 ```
 
 ## Architecture
+
+**DECK vs MYND:** The **DECK** is *content* — cards, modules, slots, data.
+Things whose type is Architecture/Furniture/Appliance/Item show in the
+Laydown and Lockbox (spatial + informational). The **MYND** is *process* —
+the directed hypergraph viewer/runner that creates tools, figures out spaces,
+populates Cards, and builds deterministic pipelines. Do not confuse the two.
 
 - Everything is a **Card** (NTRY) in a shared graph
 - Tools, representations, room objects, and stages are all Cards
@@ -134,3 +140,4 @@ python3 M00V_DECK/M00V_DECK_LOOP.py add <source-file> --system M00V_DECK/M00V_DE
 | Date | What |
 |------|------|
 | 2026-12-04 | Registered 73 tools + 27 representations as MYND Cards; implemented BIOSYS loop steps 5-9; reorganized folder structure to BIOSYS UPPERCASE conventions; created CLAUDE.md; ported BIOSYS-PROXY → M00V_PROXY with all 73 tools in master config |
+| 2026-12-04 | Rewrote MYND viewer (M00V_MYND_VIEW.html) with Nocturne design system, M00V-style topbar/sidebar/stage/status layout, sigil-003 branding, deck loading/download, breadcrumb nav; clarified DECK vs MYND distinction in CLAUDE.md; added "New blank" layout button |
